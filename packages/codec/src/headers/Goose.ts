@@ -1,16 +1,7 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
 import TLV from 'node-tlv'
-import {
-    HexToFloat32,
-    HexToInt16,
-    HexToInt32,
-    HexToInt64,
-    HexToInt8,
-    HexToUInt16,
-    HexToUInt32,
-    HexToUInt8
-} from '../helper/HexToNumber'
+import {HexToFloat32, HexToUInt32} from '../helper/HexToNumber'
 import {
     Float32ToBERHex,
     Int16ToBERHex,
@@ -27,7 +18,6 @@ import {UInt32ToBERBuffer} from '../helper/NumberToBERBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
-import {GetBERIntegerLengthFromBuffer} from '../lib/GetBERIntegerLengthFromBuffer'
 
 enum ItemDataType {
     Boolean = 'Boolean',
@@ -65,7 +55,8 @@ type INT32DataItem = {
 }
 type INT64DataItem = {
     dataType: ItemDataType.INT64
-    value: bigint
+    //Decimal string (schema contentEncoding BIGINT) to keep full 64-bit precision
+    value: string
 }
 type INT8UDataItem = {
     dataType: ItemDataType.INT8U
@@ -800,7 +791,7 @@ export class Goose extends BaseHeader {
                         decode: (): void => {
                             const allDataTLV: TLV | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0xAB)
                             const dataTLVs: TLV[] = allDataTLV ? allDataTLV.getChild() : []
-                            const allData: DataItem[] = this.decodeDataTLVItem(dataTLVs)
+                            const allData: DataItem[] = this.decodeDataTLVItem(dataTLVs, this.instance.goosePdu.allData.getPath())
                             if (allData.length) this.instance.goosePdu.allData.setValue(allData)
                         },
                         encode: (): void => {
@@ -827,9 +818,10 @@ export class Goose extends BaseHeader {
      * @param dataTLVs
      * @protected
      */
-    protected decodeDataTLVItem(dataTLVs: TLV[]): DataItem[] {
+    protected decodeDataTLVItem(dataTLVs: TLV[], path: string): DataItem[] {
         const dataItems: DataItem[] = []
-        dataTLVs.forEach((dataTLV: TLV): void => {
+        dataTLVs.forEach((dataTLV: TLV, index: number): void => {
+            const itemPath: string = `${path}[${index}]`
             const length: number = dataTLV.getLength('number')
             const value: Buffer = dataTLV.getValue('buffer')
             switch (dataTLV.getTag('number')) {
@@ -841,74 +833,15 @@ export class Goose extends BaseHeader {
                 }
                     break
                 case 0x84: {
-                    switch (length) {
-                        case 2: {
-                            dataItems.push({
-                                dataType: ItemDataType.CODEDENUM,
-                                value: parseInt(value.toString('hex'), 16)
-                            })
-                        }
-                            break
-                        case 3: {
-                            dataItems.push({
-                                dataType: ItemDataType.Quality,
-                                value: parseInt(value.toString('hex'), 16).toString(2).padStart(24, '0')
-                            })
-                        }
-                            break
-                    }
+                    dataItems.push(this.decodeBitStringItem(value, itemPath))
                 }
                     break
                 case 0x85: {
-                    const integerRealLength: number = GetBERIntegerLengthFromBuffer(value)
-                    if (integerRealLength === 1) {
-                        dataItems.push({
-                            dataType: ItemDataType.INT8,
-                            value: HexToInt8(value.toString('hex'))
-                        })
-                    } else if (integerRealLength === 2) {
-                        dataItems.push({
-                            dataType: ItemDataType.INT16,
-                            value: HexToInt16(value.toString('hex'))
-                        })
-                    } else if (integerRealLength === 4) {
-                        dataItems.push({
-                            dataType: ItemDataType.INT32,
-                            value: HexToInt32(value.toString('hex'))
-                        })
-                    } else if (integerRealLength === 8) {
-                        dataItems.push({
-                            dataType: ItemDataType.INT64,
-                            value: HexToInt64(value.toString('hex'))
-                        })
-                    }
+                    dataItems.push(this.decodeSignedIntegerItem(value, itemPath))
                 }
                     break
                 case 0x86: {
-                    const unsignedIntegerRealLength: number = GetBERIntegerLengthFromBuffer(value)
-                    switch (unsignedIntegerRealLength) {
-                        case 1: {
-                            dataItems.push({
-                                dataType: ItemDataType.INT8U,
-                                value: HexToUInt8(value.toString('hex'))
-                            })
-                        }
-                            break
-                        case 2: {
-                            dataItems.push({
-                                dataType: ItemDataType.INT16U,
-                                value: HexToUInt16(value.toString('hex'))
-                            })
-                        }
-                            break
-                        case 4: {
-                            dataItems.push({
-                                dataType: ItemDataType.INT32U,
-                                value: HexToUInt32(value.toString('hex'))
-                            })
-                        }
-                            break
-                    }
+                    dataItems.push(this.decodeUnsignedIntegerItem(value, itemPath))
                 }
                     break
                 case 0x87: {
@@ -944,13 +877,80 @@ export class Goose extends BaseHeader {
                     const subDataTLVs: TLV[] = TLV.parseList(value)
                     dataItems.push({
                         dataType: ItemDataType.Structure,
-                        value: this.decodeDataTLVItem(subDataTLVs)
+                        value: this.decodeDataTLVItem(subDataTLVs, `${itemPath}.value`)
                     })
                 }
                     break
             }
         })
         return dataItems
+    }
+
+    /**
+     * Decode a BIT STRING (tag 0x84) data item
+     * CODED-ENUM is 2 octets and Quality 3 octets (the leading unused-bits octet included in the
+     * value). A 1-octet content is still a CODED-ENUM; longer bit strings are kept as a Quality bit
+     * string of the full content width so no bits are lost.
+     * @param value
+     * @param path
+     * @protected
+     */
+    protected decodeBitStringItem(value: Buffer, path: string): DataItem {
+        if (!value.length) {
+            this.recordError(path, 'Empty BIT STRING content, decoded as 0')
+            return {dataType: ItemDataType.CODEDENUM, value: 0}
+        }
+        if (value.length <= 2) return {dataType: ItemDataType.CODEDENUM, value: parseInt(value.toString('hex'), 16)}
+        return {
+            dataType: ItemDataType.Quality,
+            //BigInt so bit strings wider than 53 bits keep every bit.
+            value: BigInt(`0x${value.toString('hex')}`).toString(2).padStart(value.length * 8, '0')
+        }
+    }
+
+    /**
+     * Decode a signed BER INTEGER (tag 0x85) data item
+     * The content is two's complement (X.690 8.3), so a leading 00 is the sign-extension byte of a
+     * positive value and must be kept (00 c8 = +200). The data type is inferred from the content
+     * length since the minimal BER encoding carries no declared width.
+     * @param value
+     * @param path
+     * @protected
+     */
+    protected decodeSignedIntegerItem(value: Buffer, path: string): DataItem {
+        if (!value.length) {
+            this.recordError(path, 'Empty INTEGER content, decoded as 0')
+            return {dataType: ItemDataType.INT8, value: 0}
+        }
+        let intValue: bigint = BigInt(`0x${value.toString('hex')}`)
+        if (value[0] & 0x80) intValue -= 1n << BigInt(value.length * 8)
+        if (value.length === 1) return {dataType: ItemDataType.INT8, value: Number(intValue)}
+        if (value.length === 2) return {dataType: ItemDataType.INT16, value: Number(intValue)}
+        if (value.length <= 4) return {dataType: ItemDataType.INT32, value: Number(intValue)}
+        if (value.length > 8) this.recordError(path, 'INTEGER exceeds 64 bits')
+        return {dataType: ItemDataType.INT64, value: intValue.toString()}
+    }
+
+    /**
+     * Decode an unsigned BER INTEGER (tag 0x86) data item
+     * A leading 00 is dropped only when it is the mandatory positive-sign pad (next byte has its high
+     * bit set), so fixed-width encodings keep their declared width. The data type is then inferred
+     * from the remaining content length.
+     * @param value
+     * @param path
+     * @protected
+     */
+    protected decodeUnsignedIntegerItem(value: Buffer, path: string): DataItem {
+        if (!value.length) {
+            this.recordError(path, 'Empty INTEGER content, decoded as 0')
+            return {dataType: ItemDataType.INT8U, value: 0}
+        }
+        const content: Buffer = value.length > 1 && value[0] === 0x00 && value[1] & 0x80 ? value.subarray(1) : value
+        const uintValue: number = Number(BigInt(`0x${content.toString('hex')}`))
+        if (content.length === 1) return {dataType: ItemDataType.INT8U, value: uintValue}
+        if (content.length === 2) return {dataType: ItemDataType.INT16U, value: uintValue}
+        if (content.length > 4) this.recordError(path, 'Unsigned INTEGER exceeds 32 bits')
+        return {dataType: ItemDataType.INT32U, value: uintValue}
     }
 
     /**
@@ -1024,7 +1024,13 @@ export class Goose extends BaseHeader {
                         let codedEnumValue: number = dataItem.value
                         if (isNaN(codedEnumValue)) this.recordError(errorNodePath, 'Invalid CODED-ENUM value')
                         codedEnumValue = codedEnumValue ? codedEnumValue : 0
-                        return new TLV(0x84, Buffer.from(UInt16ToBERHex(codedEnumValue), 'hex'))
+                        if (codedEnumValue < 0 || codedEnumValue > 65535) {
+                            this.recordError(errorNodePath, 'Invalid CODED-ENUM value')
+                            codedEnumValue = Math.min(Math.max(codedEnumValue, 0), 65535)
+                        }
+                        //A BIT STRING, not an INTEGER: always 2 octets and never sign-padded, so it
+                        //re-decodes as CODED-ENUM (a 1-octet or 00-padded 3-octet form did not).
+                        return new TLV(0x84, Buffer.from(UInt16ToHex(codedEnumValue), 'hex'))
                     }
                     case ItemDataType.OCTETSTRING: {
                         const hexText: string = dataItem.value
@@ -1061,11 +1067,15 @@ export class Goose extends BaseHeader {
                         return new TLV(0x91, Buffer.from(timestamp.toString(16).padStart(8 * 2, '0'), 'hex'))
                     }
                     case ItemDataType.Quality: {
-                        const bitString: string = dataItem.value
-                        let intValue: number = parseInt(bitString, 2)
-                        if (isNaN(intValue)) this.recordError(errorNodePath, 'Invalid Quality value')
-                        intValue = intValue ? intValue : 0
-                        return new TLV(0x84, Buffer.from(intValue.toString(16).padStart(3 * 2, '0'), 'hex'))
+                        let bitString: string = `${dataItem.value}`
+                        if (!/^[01]+$/.test(bitString)) {
+                            this.recordError(errorNodePath, 'Invalid Quality value')
+                            bitString = '0'
+                        }
+                        //At least 3 octets; a wider bit string keeps its full width. BigInt + padStart
+                        //avoids the odd-length hex that Buffer.from(...,'hex') silently truncated.
+                        const octets: number = Math.max(3, Math.ceil(bitString.length / 8))
+                        return new TLV(0x84, Buffer.from(BigInt(`0b${bitString}`).toString(16).padStart(octets * 2, '0'), 'hex'))
                     }
                     case ItemDataType.Structure: {
                         return new TLV(0xa2, Buffer.concat(this.encodeDataTLVItem(dataItem.value).map((tlv: TLV): Buffer => Buffer.concat([tlv.bTag, tlv.bLength, tlv.bValue]))))

@@ -126,3 +126,148 @@ test('BUG4 GOOSE reserved1.reserved must survive encode without dropping its low
     const redecoded: CodecDecodeResult[] = await codec.decode(encoded.packet)
     assert.strictEqual((Layer(redecoded, 'goose').data as any).reserved1.reserved, 0x7FFF)
 })
+
+// BUG 5 (REAL): allData INTEGER (0x85 signed / 0x86 unsigned) decode stripped any leading 00
+// byte and only accepted content lengths 1/2/4/8, silently dropping everything else. A BER
+// INTEGER is two's complement, so 00 c8 is +200 (was decoded as INT8 -56), a zero value is the
+// single byte 00 (was dropped), and 3/5-byte minimal encodings (e.g. 100000) were dropped too.
+// The declared width is not on the wire, so the type is inferred from the content length.
+async function RoundTripAllData(allData: any[]): Promise<CodecDecodeResult> {
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/baseline').buffer)
+    const goose: any = Layer(decoded, 'goose').data
+    goose.length = 0
+    goose.goosePdu.numDatSetEntries = allData.length
+    goose.goosePdu.allData = allData
+    const encoded = await codec.encode(decoded)
+    return Layer(await codec.decode(encoded.packet), 'goose')
+}
+
+function SignedTypeFor(value: bigint): string {
+    if (value >= -128n && value <= 127n) return 'INT8'
+    if (value >= -32768n && value <= 32767n) return 'INT16'
+    if (value >= -2147483648n && value <= 2147483647n) return 'INT32'
+    return 'INT64'
+}
+
+function UnsignedTypeFor(value: number): string {
+    if (value <= 0xFF) return 'INT8U'
+    if (value <= 0xFFFF) return 'INT16U'
+    return 'INT32U'
+}
+
+test('BUG5 GOOSE allData signed INTEGER values must decode exactly without dropping items', async (): Promise<void> => {
+    const values: bigint[] = [0n, -1n, 127n, -128n, 128n, 200n, -200n, 32767n, -32768n, 32768n, 40000n, 100000n, -100000n, 2147483647n, -2147483648n, 5000000000n]
+    for (const value of values) {
+        const inputType: string = value >= -2147483648n && value <= 2147483647n ? 'INT32' : 'INT64'
+        const inputValue: number | string = inputType === 'INT64' ? value.toString() : Number(value)
+        const goose: CodecDecodeResult = await RoundTripAllData([{dataType: inputType, value: inputValue}, {dataType: 'Boolean', value: true}])
+        const items: any[] = (goose.data as any).goosePdu.allData
+        assert.strictEqual(items.length, 2, `INT ${value}: no item may be dropped`)
+        const expectedType: string = SignedTypeFor(value)
+        assert.deepStrictEqual(items[0], {dataType: expectedType, value: expectedType === 'INT64' ? value.toString() : Number(value)}, `INT ${value}`)
+        assert.deepStrictEqual(goose.errors, [], `INT ${value}: no errors`)
+    }
+    //INT64 -1 is minimally encoded as the single byte ff.
+    const int64Minus1: CodecDecodeResult = await RoundTripAllData([{dataType: 'INT64', value: '-1'}])
+    assert.deepStrictEqual((int64Minus1.data as any).goosePdu.allData, [{dataType: 'INT8', value: -1}])
+})
+
+test('BUG5 GOOSE allData unsigned INTEGER values must decode exactly without dropping items', async (): Promise<void> => {
+    const values: number[] = [0, 127, 128, 200, 255, 256, 65535, 65536, 70000, 4294967295]
+    for (const value of values) {
+        const goose: CodecDecodeResult = await RoundTripAllData([{dataType: 'INT32U', value: value}, {dataType: 'Boolean', value: true}])
+        const items: any[] = (goose.data as any).goosePdu.allData
+        assert.strictEqual(items.length, 2, `INT32U ${value}: no item may be dropped`)
+        assert.deepStrictEqual(items[0], {dataType: UnsignedTypeFor(value), value: value}, `INT32U ${value}`)
+        assert.deepStrictEqual(goose.errors, [], `INT32U ${value}: no errors`)
+    }
+})
+
+test('BUG5 GOOSE allData with a single zero-valued item must keep the allData field', async (): Promise<void> => {
+    for (const [dataType, expectedType] of [['INT8', 'INT8'], ['INT8U', 'INT8U'], ['INT32U', 'INT8U']]) {
+        const goose: CodecDecodeResult = await RoundTripAllData([{dataType: dataType, value: 0}])
+        assert.deepStrictEqual((goose.data as any).goosePdu.allData, [{dataType: expectedType, value: 0}], dataType)
+    }
+})
+
+//allData items (hex) wrapped into a goosePdu behind the baseline frame's eth + GOOSE header.
+function GooseFrameWithAllData(itemsHex: string): Buffer {
+    const allData: string = `ab${(itemsHex.length / 2).toString(16).padStart(2, '0')}${itemsHex}`
+    const pdu: string = `61${(allData.length / 2).toString(16).padStart(2, '0')}${allData}`
+    const frame: Buffer = Buffer.concat([LoadPacket('goose/baseline').buffer.subarray(0, 14 + 8), Buffer.from(pdu, 'hex')])
+    frame.writeUInt16BE(8 + pdu.length / 2, 14 + 2)
+    return frame
+}
+
+test('BUG5 GOOSE allData wire INTEGER encodings: sign byte kept, fixed width preserved', async (): Promise<void> => {
+    const goose: CodecDecodeResult = Layer(await codec.decode(GooseFrameWithAllData(
+        '850200c8' + '860100' + '860200c8' + '8603010000' + '8503fe7960' + '86020005' + '850500000000c8' + '850400000002'
+    )), 'goose')
+    assert.deepStrictEqual((goose.data as any).goosePdu.allData, [
+        {dataType: 'INT16', value: 200},
+        {dataType: 'INT8U', value: 0},
+        {dataType: 'INT8U', value: 200},
+        {dataType: 'INT32U', value: 65536},
+        {dataType: 'INT32', value: -100000},
+        {dataType: 'INT16U', value: 5},
+        {dataType: 'INT64', value: '200'},
+        //Fixed-width INT32 as sent by a real IED (PMS-PCS capture); previously dropped.
+        {dataType: 'INT32', value: 2}
+    ])
+    assert.deepStrictEqual(goose.errors.filter((e): boolean => e.path.startsWith('goosePdu.allData')), [])
+    //Minimally-encoded items are byte-perfect through decode -> encode.
+    await AssertRoundTrip(GooseFrameWithAllData('850200c8' + '860100' + '860200c8' + '8603010000' + '8503fe7960'))
+})
+
+test('BUG5 GOOSE allData empty / over-wide INTEGERs are kept and reported, not dropped', async (): Promise<void> => {
+    const goose: CodecDecodeResult = Layer(await AssertDecodeSurvives(GooseFrameWithAllData('8500' + '86050100000000')), 'goose')
+    assert.deepStrictEqual((goose.data as any).goosePdu.allData, [
+        {dataType: 'INT8', value: 0},
+        {dataType: 'INT32U', value: 4294967296}
+    ])
+    assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu.allData[0]' && e.message.includes('Empty INTEGER')), JSON.stringify(goose.errors))
+    assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu.allData[1]' && e.message.includes('exceeds 32 bits')), JSON.stringify(goose.errors))
+})
+
+// BUG 6 (REAL): allData BIT STRING (0x84) only decoded 2-octet CODED-ENUM / 3-octet Quality
+// contents and silently dropped every other length. On top of that the CODED-ENUM encoder used
+// the INTEGER minimal form (1 octet below 0x100, a 00 sign pad at or above 0x8000), so small
+// values were dropped and high values re-decoded as Quality; the Quality encoder emitted
+// odd-length hex for bit strings wider than 24 bits, which Buffer.from(...,'hex') truncated.
+test('BUG6 GOOSE allData CODED-ENUM values must survive encode -> decode', async (): Promise<void> => {
+    for (const value of [0, 5, 0xFF, 0x0340, 0x7FFF, 0x8000, 0xFFFF]) {
+        const goose: CodecDecodeResult = await RoundTripAllData([{dataType: 'CODED-ENUM', value: value}, {dataType: 'Boolean', value: true}])
+        const items: any[] = (goose.data as any).goosePdu.allData
+        assert.deepStrictEqual(items, [{dataType: 'CODED-ENUM', value: value}, {dataType: 'Boolean', value: true}], `CODED-ENUM ${value}`)
+        assert.deepStrictEqual(goose.errors, [], `CODED-ENUM ${value}: no errors`)
+    }
+})
+
+test('BUG6 GOOSE allData Quality bit strings must keep every bit through encode -> decode', async (): Promise<void> => {
+    const bitStrings: string[] = ['0'.repeat(24), '000000000010000000000000', '1'.repeat(24), '1' + '0'.repeat(31), '0'.repeat(39) + '1', '1'.repeat(64)]
+    for (const bitString of bitStrings) {
+        const goose: CodecDecodeResult = await RoundTripAllData([{dataType: 'Quality', value: bitString}, {dataType: 'Boolean', value: true}])
+        const items: any[] = (goose.data as any).goosePdu.allData
+        assert.deepStrictEqual(items, [{dataType: 'Quality', value: bitString}, {dataType: 'Boolean', value: true}], `Quality ${bitString}`)
+        assert.deepStrictEqual(goose.errors, [], `Quality ${bitString}: no errors`)
+    }
+})
+
+test('BUG6 GOOSE allData wire BIT STRINGs of any length are kept, empty is reported', async (): Promise<void> => {
+    const goose: CodecDecodeResult = Layer(await AssertDecodeSurvives(GooseFrameWithAllData(
+        '840103' + '84020340' + '8403030000' + '840400000001' + '8400'
+    )), 'goose')
+    assert.deepStrictEqual((goose.data as any).goosePdu.allData, [
+        {dataType: 'CODED-ENUM', value: 3},
+        {dataType: 'CODED-ENUM', value: 0x0340},
+        {dataType: 'Quality', value: '000000110000000000000000'},
+        {dataType: 'Quality', value: '0'.repeat(31) + '1'},
+        {dataType: 'CODED-ENUM', value: 0}
+    ])
+    const allDataErrors = goose.errors.filter((e): boolean => e.path.startsWith('goosePdu.allData'))
+    assert.strictEqual(allDataErrors.length, 1, JSON.stringify(allDataErrors))
+    assert.strictEqual(allDataErrors[0].path, 'goosePdu.allData[4]')
+    assert.ok(allDataErrors[0].message.includes('Empty BIT STRING'))
+    //Canonical-width items are byte-perfect through decode -> encode.
+    await AssertRoundTrip(GooseFrameWithAllData('84020340' + '8403030000' + '840400000001' + '84028000'))
+})
