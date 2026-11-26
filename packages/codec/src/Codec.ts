@@ -75,6 +75,9 @@ export class Codec {
      */
     readonly #heuristicChildren: Map<string, {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null}[]> = new Map()
 
+    /** Memoised childDiscriminator() for encode-time inference (parent\0child → discriminator). */
+    readonly #discriminatorCache: Map<string, {field: string, value: string | number} | null> = new Map()
+
     /**
      * The RawData catch-all. Not part of the dispatch table or heuristic list;
      * used explicitly as the final fallback so decode never fails.
@@ -148,6 +151,7 @@ export class Codec {
         this.#rangeTable.clear()
         this.#codecConstructorById.clear()
         this.#heuristicChildren.clear()
+        this.#discriminatorCache.clear()
         for (const codecModuleConstructor of this.HEADER_CODECS) {
             //Read PROTOCOL_ID once (the getter builds a throwaway instance) and register it for O(1)
             //encode lookup; keep the first registration so this matches the old `.find` first-match.
@@ -348,8 +352,7 @@ export class Codec {
                 if (e instanceof CodecSchemaValidateError) e.layerIndex = layerIndex
                 throw e
             }
-            this.#inferDiscriminator(codecModule, validated, inputs[layerIndex + 1])
-            codecModule.instance = new FlexibleObject(validated)
+            codecModule.instance = new FlexibleObject(this.#inferDiscriminator(codecModule, validated, inputs[layerIndex + 1]))
             await codecModule.encode()
             reports.push(codecModule)
             codecData.startPos = codecModule.endPos
@@ -370,18 +373,31 @@ export class Codec {
      * When none of a layer's producer fields (in an inferred namespace) was supplied, set the one that
      * routes decode to the next input layer, e.g. eth.etherType = '0800' before ipv4 — the value
      * childDiscriminator() would suggest. A layer whose child is matched by content (LLC after eth)
-     * derives its own value instead (see EthernetII's 802.3 length).
+     * derives its own value instead (see EthernetII's 802.3 length). The value goes on a shallow copy:
+     * the caller's input object is left as given, so re-encoding it after the next layer changes infers
+     * again instead of replaying a stale "explicit" value.
      * @private
      */
-    #inferDiscriminator(codecModule: CodecModule, data: HeaderTreeNode, next: CodecEncodeInput | undefined): void {
-        if (!next || !data || typeof data !== 'object') return
+    #inferDiscriminator(codecModule: CodecModule, data: HeaderTreeNode, next: CodecEncodeInput | undefined): HeaderTreeNode {
+        if (!next || !data || typeof data !== 'object') return data
         const fields: Record<string, unknown> = data as Record<string, unknown>
         const producers: DemuxProducer[] = codecModule.demuxProducers.filter((producer: DemuxProducer): boolean => Codec.#INFERRED_NAMESPACES.includes(producer.namespace))
-        if (!producers.length) return
-        if (producers.some((producer: DemuxProducer): boolean => fields[producer.field] !== undefined)) return
-        const discriminator: {field: string, value: string | number} | null = this.childDiscriminator(codecModule.id, next.id)
-        if (!discriminator || !producers.some((producer: DemuxProducer): boolean => producer.field === discriminator.field)) return
-        fields[discriminator.field] = discriminator.value
+        if (!producers.length) return data
+        if (producers.some((producer: DemuxProducer): boolean => fields[producer.field] !== undefined)) return data
+        const discriminator: {field: string, value: string | number} | null = this.#childDiscriminatorCached(codecModule.id, next.id)
+        if (!discriminator || !producers.some((producer: DemuxProducer): boolean => producer.field === discriminator.field)) return data
+        return {...data, [discriminator.field]: discriminator.value} as HeaderTreeNode
+    }
+
+    /**
+     * childDiscriminator() memoised per parent/child pair for the encode path: it reverses the whole
+     * dispatch table, which is too much work to repeat for every encoded layer. Cleared with the table.
+     * @private
+     */
+    #childDiscriminatorCached(parentLayerId: string, childLayerId: string): {field: string, value: string | number} | null {
+        const key: string = `${parentLayerId}\u0000${childLayerId}`
+        if (!this.#discriminatorCache.has(key)) this.#discriminatorCache.set(key, this.childDiscriminator(parentLayerId, childLayerId))
+        return this.#discriminatorCache.get(key)!
     }
 
     /**

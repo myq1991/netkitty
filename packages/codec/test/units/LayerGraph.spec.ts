@@ -253,3 +253,16 @@ test('eth/vlan before LLC with etherType omitted carries the IEEE 802.3 length',
         assert.deepStrictEqual((await codec.decode(result.packet)).map((layer: CodecDecodeResult): string => layer.id).slice(0, ids.length), ids)
     }
 })
+
+// An editor keeps its layer objects and re-encodes them after edits: an inferred discriminator must
+// not be written back into them, or the next encode would replay it as an explicit (stale) value.
+test('an inferred discriminator is not written back into the caller input', async (): Promise<void> => {
+    const inputs: {id: string, data: any}[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'udp', data: {}}]
+    assert.strictEqual((await codec.encode(inputs)).packet.subarray(12, 14).toString('hex'), '0800')
+    assert.deepStrictEqual(inputs.map((input: {id: string, data: any}): any => input.data), [{}, {}, {}])
+    inputs[1] = {id: 'ipv6', data: {}}
+    assert.strictEqual((await codec.encode(inputs)).packet.subarray(12, 14).toString('hex'), '86dd')
+    const llc: {id: string, data: any}[] = [{id: 'eth', data: {}}, {id: 'llc', data: {dsap: 0x42, ssap: 0x42}}, {id: 'stp', data: {}}]
+    await codec.encode(llc)
+    assert.deepStrictEqual(llc[0].data, {})
+})
