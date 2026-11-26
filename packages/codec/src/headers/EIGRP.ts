@@ -5,6 +5,7 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /** One EIGRP TLV: a 2-byte Type, a 2-byte Length (the whole TLV octet count incl. this 4-byte header)
@@ -23,8 +24,9 @@ type EigrpTlv = {type: number, length: number, value: string}
  * OSPF #available) — a lying Length near the end never reads into a trailing FCS/padding. TLV values are
  * kept verbatim as hex (per-TLV route/parameter bodies are opaque here), so every TLV round-trips
  * byte-for-byte; the Length is honored when supplied (a crafted TLV may lie) else derived from the value
- * byte count. The Checksum is honored verbatim, never recomputed (encode is a faithful executor). A
- * well-formed packet round-trips byte-for-byte. Leaf header — TLV sub-structures are not sub-decoded.
+ * byte count. The Checksum is computed over the whole EIGRP packet when left out (no pseudo-header, over
+ * IPv4 or IPv6), else written as given. A well-formed packet round-trips byte-for-byte. Leaf header —
+ * TLV sub-structures are not sub-decoded.
  */
 export class EIGRP extends BaseHeader {
 
@@ -62,9 +64,33 @@ export class EIGRP extends BaseHeader {
                 //==== Fixed 20-byte header ====
                 version: this.fieldUInt('version', 0, 1, 'Version'),
                 opcode: this.fieldUInt('opcode', 1, 1, 'Opcode'),
-                //Honored verbatim: the EIGRP checksum (ones-complement over the whole packet with the
-                //checksum field zeroed) is never recomputed, so a captured packet round-trips byte-for-byte.
-                checksum: this.fieldUInt('checksum', 2, 2, 'Checksum'),
+                //Internet checksum over the whole EIGRP packet (header + TLVs, checksum field zeroed),
+                //computed once every field is written when left out; a given value is written as given.
+                checksum: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: EIGRP): void {
+                        this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
+                    },
+                    encode: function (this: EIGRP): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            const checksum: number = this.instance.checksum.getValue(0)
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(2, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                        })
+                    }
+                },
                 flags: this.fieldUInt('flags', 4, 4, 'Flags'),
                 sequence: this.fieldUInt('sequence', 8, 4, 'Sequence'),
                 ack: this.fieldUInt('ack', 12, 4, 'Acknowledge'),

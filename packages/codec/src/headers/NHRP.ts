@@ -5,6 +5,7 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -22,7 +23,7 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * driven by ar$shtl and the per-entry CIE type/length octets) and carry cross-field context, so this
  * codec keeps them verbatim as `body` hex (byte-perfect) and does not sub-decode them. Packet Length is
  * auto-computed from the body on encode when not supplied, else honored verbatim (a crafted packet may
- * lie); the checksum is honored verbatim, never recomputed (encode is a faithful executor). The body is
+ * lie); likewise the checksum is computed over the whole NHRP packet when left out. The body is
  * bounded by both Packet Length and the enclosing IP payload, so trailing bytes are left to the codec's
  * recursion / RawData. A well-formed packet round-trips byte-for-byte.
  */
@@ -102,9 +103,33 @@ export class NHRP extends BaseHeader {
                         this.writeBytes(10, UInt16ToBuffer(value))
                     }
                 },
-                //Honored verbatim: the NHRP checksum (ones-complement over the whole packet) is never
-                //recomputed, so a captured packet round-trips byte-for-byte.
-                checksum: this.fieldUInt('checksum', 12, 2, 'Checksum'),
+                //Internet checksum over the whole NHRP packet from the Fixed Header on (RFC 2332 §5.2.0.1),
+                //computed once every field is written when left out; a given value is written as given.
+                checksum: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: NHRP): void {
+                        this.instance.checksum.setValue(BufferToUInt16(this.readBytes(12, 2)))
+                    },
+                    encode: function (this: NHRP): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            const checksum: number = this.instance.checksum.getValue(0)
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(12, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(12, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(12, UInt16ToBuffer(checksum))
+                        })
+                    }
+                },
                 extensionOffset: this.fieldUInt('extensionOffset', 14, 2, 'Extension Offset'),
                 opVersion: this.fieldUInt('opVersion', 16, 1, 'Version'),
                 opType: this.fieldUInt('opType', 17, 1, 'Operation Type'),

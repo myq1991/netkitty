@@ -1,0 +1,5 @@
+# PIMv2 Hello (RFC 7761 §4.9) over IPv6 (next header 103), fe80::2e0:18ff:fe98:2725 → ff02::d, one
+# Holdtime option (105s). The checksum 0x9ff4 (tshark: Good) covers the IPv6 pseudo-header.
+# source: IPv6 packet from a real capture, Wireshark sample capture pim-reg.cap frame 1 (BSD loopback
+# link type); the Ethernet header (33:33:00:00:00:0d ← 02:00:00:00:00:01) is synthetic.
+33330000000d02000000000186dd60000000000a6701fe8000000000000002e018fffe982725ff02000000000000000000000000000d20009ff4000100020069

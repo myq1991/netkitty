@@ -1,0 +1,7 @@
+# PIMv2 Register (RFC 7761 §4.9, type 1) over IPv6 from the DR 3ffe:8020:0:1:260:97ff:fe07:69ea to the RP
+# 3ffe:501:0:1c01:200:f8ff:fe03:d9c0, encapsulating an IPv6/UDP multicast data packet to ff05::9999.
+# The checksum 0xe859 (tshark: Good) covers only the 8-byte Register header plus the IPv6 pseudo-header
+# (upper-layer length 8), not the encapsulated packet.
+# source: IPv6 packet from a real capture, Wireshark sample capture pim-reg.cap frame 9 (BSD loopback
+# link type); the Ethernet header (02:00:00:00:00:02 ← 02:00:00:00:00:01) is synthetic.
+02000000000202000000000186dd60000000004367403ffe802000000001026097fffe0769ea3ffe050100001c010200f8fffe03d9c02100e85900000000600000000013113f3ffe050700000001020086fffe0580faff050000000000000000000000009999cd60270f0013e5d75b69746f6a756e5d202f77

@@ -1,0 +1,39 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "33:33:00:00:00:0d",
+      "smac": "02:00:00:00:00:01",
+      "etherType": "86dd"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv6",
+    "data": {
+      "version": 6,
+      "tclass": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "flow": 0,
+      "plen": 10,
+      "nxt": 103,
+      "hllm": 1,
+      "sip": "fe80:0000:0000:0000:02e0:18ff:fe98:2725",
+      "dip": "ff02:0000:0000:0000:0000:0000:0000:000d"
+    },
+    "errors": []
+  },
+  {
+    "id": "pim",
+    "data": {
+      "version": 2,
+      "type": 0,
+      "reserved": "00",
+      "checksum": 40948,
+      "body": "000100020069"
+    },
+    "errors": []
+  }
+]

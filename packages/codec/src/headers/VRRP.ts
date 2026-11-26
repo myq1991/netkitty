@@ -8,6 +8,7 @@ import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 
 /**
  * VRRP — Virtual Router Redundancy Protocol (v2 RFC 3768, v3 RFC 5798), carried directly over IP as
@@ -20,7 +21,8 @@ import {HexToBuffer} from '../helper/HexToBuffer'
  * The version is the high nibble of byte 0 and selects how bytes 4-5 and the trailer are interpreted;
  * version-specific fields no-op when the decoded version does not match, so on encode each octet is
  * written by exactly one field — a well-formed advertisement round-trips byte-for-byte. The checksum is
- * honored verbatim (not recomputed — it differs by version and, in v3, covers an IP pseudo-header).
+ * computed when left out (over the message for v2, over an IP pseudo-header plus the message for v3) and
+ * written as given otherwise.
  */
 export class VRRP extends BaseHeader {
 
@@ -46,6 +48,26 @@ export class VRRP extends BaseHeader {
         return this.packet.length - this.startPos
     }
 
+    /**
+     * The VRRP checksum: the Internet checksum of the whole VRRP message (v2, RFC 3768 §5.3.8); for v3
+     * (RFC 5798 §5.2.8) the pseudo-header of the nearest IPv4/IPv6 layer (protocol 112, upper-layer
+     * length = the message length) is prepended. Over IPv4 implementations differ: some leave the
+     * pseudo-header out, as v2 does, and so does Wireshark by default (vrrp.v3_checksum_as_in_v2).
+     * Called once every field is written, with the checksum still zero.
+     * @private
+     */
+    #calculateChecksum(): number {
+        const message: Buffer = this.packet.subarray(this.startPos, this.endPos)
+        const version: number = this.instance.version.getValue(2)
+        if (version !== 3) return InternetChecksum(message)
+        const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(112, message.length)
+        if (!pseudoHeader) {
+            this.recordError(this.instance.checksum.getPath(), 'Cannot compute VRRP v3 checksum: no IP layer beneath VRRP')
+            return 0
+        }
+        return InternetChecksum(pseudoHeader, message)
+    }
+
     static #schemaCache: ProtocolJSONSchema | undefined
 
     //Class-cached SCHEMA: field closures are plain functions taking dynamic `this` via .call(this), so
@@ -67,6 +89,7 @@ export class VRRP extends BaseHeader {
                     label: 'Version',
                     minimum: 0,
                     maximum: 15,
+                    default: 2,
                     decode: function (this: VRRP): void {
                         this.instance.version.setValue(this.readBits(0, 1, 0, 4))
                         const version: number = this.instance.version.getValue(0)
@@ -85,6 +108,7 @@ export class VRRP extends BaseHeader {
                     label: 'Type',
                     minimum: 0,
                     maximum: 15,
+                    default: 1,
                     decode: function (this: VRRP): void {
                         this.instance.type.setValue(this.readBits(0, 1, 4, 4))
                     },
@@ -122,6 +146,7 @@ export class VRRP extends BaseHeader {
                     label: 'Adver Int (seconds)',
                     minimum: 0,
                     maximum: 255,
+                    default: 1,
                     //v2 only: byte 5, advertisement interval in whole seconds (RFC 3768 §5.3.7).
                     decode: function (this: VRRP): void {
                         const version: number = this.instance.version.getValue(0)
@@ -197,21 +222,31 @@ export class VRRP extends BaseHeader {
                 },
                 checksum: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Checksum',
                     minimum: 0,
                     maximum: 65535,
-                    //Honoured verbatim (faithful executor): decode reads it, encode writes the same value
-                    //back untouched. VRRP checksums differ by version (v2 over the message only, v3 over
-                    //an IP pseudo-header too), so recomputation is left to the caller.
+                    //Left out, computed once every field is written (#calculateChecksum: v2 over the
+                    //message only, v3 over an IP pseudo-header too); a given value is written as given.
                     decode: function (this: VRRP): void {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(6, 2)))
                     },
                     encode: function (this: VRRP): void {
-                        let checksum: number = this.instance.checksum.getValue(0)
-                        checksum = checksum > 65535 ? 65535 : checksum
-                        checksum = checksum < 0 ? 0 : checksum
-                        this.instance.checksum.setValue(checksum)
-                        this.writeBytes(6, UInt16ToBuffer(checksum))
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            let checksum: number = this.instance.checksum.getValue(0)
+                            checksum = checksum > 65535 ? 65535 : checksum
+                            checksum = checksum < 0 ? 0 : checksum
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(6, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(6, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = this.#calculateChecksum()
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(6, UInt16ToBuffer(checksum))
+                        })
                     }
                 },
                 addresses: {

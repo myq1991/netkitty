@@ -4,6 +4,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
+import {BufferToUInt16} from '../helper/BufferToNumber'
+import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {DemuxProducer} from '../types/DemuxProducer'
 
 /**
@@ -11,9 +14,9 @@ import {DemuxProducer} from '../types/DemuxProducer'
  * decodes the 24-octet common header: an 8-bit Version (`version`, offset 0), an 8-bit Message Type
  * (`type`, offset 1; 1 Hello, 2 Database Description, 3 LS Request, 4 LS Update, 5 LS Ack), a 16-bit
  * Packet Length (`packetLength`, offset 2), the Source Router ID (`routerId`, IPv4, offset 4), the Area
- * ID (`areaId`, IPv4, offset 8), a 16-bit Checksum (`checksum`, offset 12, honored verbatim and never
- * recomputed so a captured packet round-trips), a 16-bit Auth Type (`auType`, offset 14) and the 8-octet
- * Authentication field (`auth`, hex, offset 16).
+ * ID (`areaId`, IPv4, offset 8), a 16-bit Checksum (`checksum`, offset 12), a 16-bit Auth Type (`auType`,
+ * offset 14) and the 8-octet Authentication field (`auth`, hex, offset 16). Packet Length and Checksum
+ * are computed on encode when left out and written as given otherwise.
  *
  * For a Hello (type 1) the body is decoded field-by-field: Network Mask (offset 24), 16-bit Hello Interval
  * (offset 28), 8-bit Options (offset 30), 8-bit Router Priority (offset 31), 32-bit Router Dead Interval
@@ -58,6 +61,19 @@ export class OSPF extends BaseHeader {
         return end
     }
 
+    /**
+     * The OSPFv2 checksum (RFC 2328 §A.3.1): the Internet checksum of the whole packet except the 64-bit
+     * Authentication field (bytes 16-23). With cryptographic authentication (AuType 2) the checksum is
+     * not calculated and is 0 (§D.4.3). Called once every field is written, with the checksum still zero.
+     * @private
+     */
+    #calculateChecksum(): number {
+        const auType: number = this.instance.auType.getValue(0)
+        if (auType === 2) return 0
+        const packet: Buffer = this.packet.subarray(this.startPos, this.endPos)
+        return InternetChecksum(packet.subarray(0, 16), packet.subarray(24))
+    }
+
     static #schemaCache: ProtocolJSONSchema | undefined
 
     //Class-cached SCHEMA (field closures are plain functions taking dynamic `this` via .call(this)).
@@ -73,7 +89,32 @@ export class OSPF extends BaseHeader {
                 //==== Common header (24 bytes, RFC 2328 §A.3.1) ====
                 version: this.fieldUInt('version', 0, 1, 'Version'),
                 type: this.fieldUInt('type', 1, 1, 'Message Type'),
-                packetLength: this.fieldUInt('packetLength', 2, 2, 'Packet Length'),
+                //The whole OSPF packet including this header; left out, the bytes actually written, filled
+                //once every field is encoded (before the checksum); a given value is written as given.
+                packetLength: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Packet Length',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: OSPF): void {
+                        this.instance.packetLength.setValue(BufferToUInt16(this.readBytes(2, 2)))
+                    },
+                    encode: function (this: OSPF): void {
+                        if (!this.isLeftOut(this.instance.packetLength)) {
+                            const packetLength: number = this.instance.packetLength.getValue(0)
+                            this.instance.packetLength.setValue(packetLength)
+                            this.writeBytes(2, UInt16ToBuffer(packetLength))
+                            return
+                        }
+                        this.instance.packetLength.setValue(0)
+                        this.writeBytes(2, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            this.instance.packetLength.setValue(this.length)
+                            this.writeBytes(2, UInt16ToBuffer(this.length))
+                        }, 1)
+                    }
+                },
                 routerId: {
                     type: 'string',
                     label: 'Source Router ID',
@@ -104,9 +145,33 @@ export class OSPF extends BaseHeader {
                         this.writeBytes(8, IPv4ToBuffer(areaId))
                     }
                 },
-                //Honored verbatim: the OSPF checksum (ones-complement over the packet excluding the
-                //authentication field) is never recomputed, so a captured packet round-trips byte-for-byte.
-                checksum: this.fieldUInt('checksum', 12, 2, 'Checksum'),
+                //Left out, computed after the Packet Length once every field is written
+                //(#calculateChecksum); a given value is written as given.
+                checksum: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: OSPF): void {
+                        this.instance.checksum.setValue(BufferToUInt16(this.readBytes(12, 2)))
+                    },
+                    encode: function (this: OSPF): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            const checksum: number = this.instance.checksum.getValue(0)
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(12, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(12, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = this.#calculateChecksum()
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(12, UInt16ToBuffer(checksum))
+                        }, 2)
+                    }
+                },
                 auType: this.fieldUInt('auType', 14, 2, 'Auth Type'),
                 auth: {
                     type: 'string',

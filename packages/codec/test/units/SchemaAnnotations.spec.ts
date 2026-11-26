@@ -305,7 +305,10 @@ const AUTO_CALCULATED_EXCEPTIONS: {[packetField: string]: string} = {
  * (the capture carries a wrong value, e.g. a checksum left to NIC offload). Keyed
  * `<packet> · <field>`; each entry says why.
  */
-const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {}
+const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
+    //Version 0 / IHL 4: tshark stops at the bogus IPv4 header; the bytes after it decode as PIM only by accident.
+    'ipv4/bogus-ihl4 · pim.checksum': 'the "PIM" bytes are header garbage behind a bogus IPv4 header and carry no PIM checksum'
+}
 
 /**
  * autoCalculated fields no capture in the corpus verifies, each with the oracle that covers it
