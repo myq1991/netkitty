@@ -54,6 +54,12 @@ export class SOCKS4 extends BaseHeader {
         return (this.instance.messageType.getValue('request') as string) === 'request'
     }
 
+    /** True for a SOCKS4a request: dstIp is 0.0.0.x with x != 0, so a domain follows the user-id. */
+    #isSocks4a(): boolean {
+        const octets: string[] = (this.instance.dstIp.getValue('') as string).split('.')
+        return octets.length === 4 && octets[0] === '0' && octets[1] === '0' && octets[2] === '0' && octets[3] !== '0'
+    }
+
     /**
      * Read a null-terminated latin1 string at `offset` (bounded by the captured length); returns its
      * value plus the offset one past the terminator (or the end of buffer if never terminated).
@@ -246,14 +252,15 @@ export class SOCKS4 extends BaseHeader {
                     }
                 },
                 //REQUEST shape (SOCKS4a): the null-terminated destination domain that follows the
-                //user-id when the client could not resolve the host (dstIp 0.0.0.x). Structured
-                //whenever bytes remain after the user-id terminator, so SOCKS4a round-trips exactly.
+                //user-id when the client could not resolve the host (dstIp 0.0.0.x, x != 0). Only
+                //decoded for such a SOCKS4a request, so bytes trailing a plain SOCKS4 request (e.g.
+                //padding) fall to raw instead of being misread as a domain; SOCKS4a round-trips exactly.
                 domain: {
                     type: 'string',
                     label: 'Domain',
                     default: '',
                     decode: function (this: SOCKS4): void {
-                        if (!this.#isRequest()) {
+                        if (!this.#isRequest() || !this.#isSocks4a()) {
                             this.instance.domain.setValue('')
                             return
                         }

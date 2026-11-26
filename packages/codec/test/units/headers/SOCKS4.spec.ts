@@ -94,3 +94,13 @@ test('SOCKS4: BIND request with empty userId is the 9-octet minimum, byte-perfec
     assert.strictEqual(socks4.userId, '', 'the empty user-id is just its null terminator')
     assert.strictEqual(socks4.domain, '', 'no SOCKS4a domain on a resolved-host request')
 })
+
+test('SOCKS4: bytes trailing a plain (non-4a) request fall to raw instead of being read as a domain', async (): Promise<void> => {
+    const request: Buffer = LoadPacket('socks4/request').buffer
+    for (const tail of ['deadbeef', '00000000']) {
+        const decoded: CodecDecodeResult[] = await AssertRoundTrip(Buffer.concat([request, Buffer.from(tail, 'hex')]))
+        AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'socks4', 'raw'])
+        assert.strictEqual(Layer(decoded, 'socks4').data.domain, '')
+        assert.deepStrictEqual(Layer(decoded, 'raw').data, {data: tail})
+    }
+})

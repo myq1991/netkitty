@@ -1,0 +1,46 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "ff:ff:ff:ff:ff:ff",
+      "smac": "00:00:00:00:00:01",
+      "etherType": "88b8"
+    },
+    "errors": []
+  },
+  {
+    "id": "goose",
+    "data": {
+      "appid": 1,
+      "length": 109,
+      "reserved1": {
+        "simulated": false,
+        "reserved": 0
+      },
+      "reserved2": {
+        "reserved": 0
+      },
+      "goosePdu": {
+        "gocbRef": "IED1LD0/LLN0$GO$gcb01",
+        "timeAllowedtoLive": 2000,
+        "datSet": "IED1LD0/LLN0$DataSet01",
+        "goID": "IED1LD0/LLN0.gcb01",
+        "t": "0",
+        "stNum": 1,
+        "sqNum": 0,
+        "simulation": false,
+        "confRev": 1,
+        "ndsCom": false,
+        "numDatSetEntries": 0
+      }
+    },
+    "errors": []
+  },
+  {
+    "id": "raw",
+    "data": {
+      "data": "00000000"
+    },
+    "errors": []
+  }
+]

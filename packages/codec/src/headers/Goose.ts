@@ -237,9 +237,10 @@ export class Goose extends BaseHeader {
                         try {
                             const buffer: Buffer = this.readBytes(8, readTLVBufferLength, true)
                             this.TLVInstance = TLV.parse(buffer)
-                            const tagWithLength: string[] = buffer.toString('hex').replace(this.TLVInstance.bValue.toString('hex'), '#').split('#')
-                            const tagWithLengthBytes: number = Math.max(...tagWithLength.map((value: string): number => Math.ceil(value.length / 2)))
-                            const TLVBufferLength: number = this.TLVInstance.bValue.length + tagWithLengthBytes
+                            //Consume exactly the outer TLV's own span (tag + length + value). Anything after
+                            //it (Ethernet padding, trailing bytes) is not part of the goosePdu and must be
+                            //left for the next layer (raw) so it survives re-encode.
+                            const TLVBufferLength: number = this.TLVInstance.bTag.length + this.TLVInstance.bLength.length + this.TLVInstance.bValue.length
                             this.TLVInstance = TLV.parse(this.readBytes(8, TLVBufferLength, false))
                         } catch (e) {
                             readTLVBufferLength -= 1

@@ -271,3 +271,10 @@ test('BUG6 GOOSE allData wire BIT STRINGs of any length are kept, empty is repor
     //Canonical-width items are byte-perfect through decode -> encode.
     await AssertRoundTrip(GooseFrameWithAllData('84020340' + '8403030000' + '840400000001' + '84028000'))
 })
+
+test('GOOSE: bytes trailing the goosePdu are left whole to raw, not partly swallowed', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('goose/trailing-bytes').buffer)
+    AssertLayers(decoded, ['eth', 'goose', 'raw'])
+    assert.strictEqual(Layer(decoded, 'goose').data.length, 109)
+    assert.deepStrictEqual(Layer(decoded, 'raw').data, {data: '00000000'})
+})
