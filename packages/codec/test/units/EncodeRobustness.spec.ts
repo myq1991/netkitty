@@ -240,7 +240,8 @@ test('IEC 104 S-frame left without apciType encodes the S-format bit (it encoded
 test('IEC 104 U-frame: an explicit controlField is kept when apciType is left out, and stays 4 octets', async (): Promise<void> => {
     const encode: (data: any) => Promise<CodecEncodeResult> = (data: any): Promise<CodecEncodeResult> => codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {}}, {id: 'IEC104_U_Frame', data: {startByte: 104, apduLength: 4, ...data}}])
     assert.strictEqual((await encode({controlField: '43000000'})).packet.subarray(54).toString('hex'), '680443000000')
-    assert.strictEqual((await encode({})).packet.subarray(54).toString('hex'), '680400000000')
+    //Both left out: the controlField default, STARTDT act.
+    assert.strictEqual((await encode({})).packet.subarray(54).toString('hex'), '680407000000')
     assert.strictEqual((await encode({apciType: 'U-Format Type:Test Frame Confirmation'})).packet.subarray(54).toString('hex'), '680483000000')
 })
 

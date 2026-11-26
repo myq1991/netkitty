@@ -69,21 +69,23 @@ export class IEC104_U_Frame extends BaseHeader {
                     })
                 }
             },
+            //Default 07000000 (STARTDT act): a U-frame needs both low bits of the first control octet set,
+            //which match() requires. The default sits here, not on apciType, which overrides this field
+            //when given and leaves it alone when left out.
             controlField: {
                 type: 'string',
                 label: 'Control Field',
+                default: '07000000',
                 decode: (): void => {
                     this.instance.controlField.setValue(BufferToHex(this.readBytes(2, 4)))
                 },
                 encode: (): void => {
-                    this.writeBytes(2, HexToBuffer(this.instance.controlField.getValue('00000000', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
+                    this.writeBytes(2, HexToBuffer(this.instance.controlField.getValue('07000000', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
                 }
             },
             apciType: {
                 type: 'string',
                 label: 'APCI Type',
-                minimum: 0,
-                maximum: 3,
                 decode: (): void => {
                     const uframeType: string = BufferToHex(this.readBytes(2, 4))
                     switch (uframeType) {

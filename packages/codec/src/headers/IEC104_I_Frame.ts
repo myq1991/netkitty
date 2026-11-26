@@ -125,8 +125,6 @@ export class IEC104_I_Frame extends BaseHeader {
             apciType: {
                 type: 'string',
                 label: 'APCI Type',
-                minimum: 0,
-                maximum: 3,
                 decode: (): void => {
                     const controlType: number = this.readBits(2, 1, 7, 1)
                     switch (controlType) {

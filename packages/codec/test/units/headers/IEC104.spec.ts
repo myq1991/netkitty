@@ -254,6 +254,26 @@ test('IEC104 I-frame built from defaults re-decodes as an I-frame', async (): Pr
     assert.strictEqual(frame.apduLength, 10)
 })
 
+// A U-frame or S-frame added with nothing filled in must re-open as that frame. The U-frame defaults to
+// STARTDT act (control 07000000), the S-frame to an acknowledgement of N(R) 0 (control 01000000). Only
+// controlField carries the default: a lone controlField survives, and a given apciType overrides it.
+test('IEC104 U-frame and S-frame built from defaults re-decode as themselves', async (): Promise<void> => {
+    const cases: [string, HeaderTreeNode, string, string][] = [
+        ['IEC104_U_Frame', {}, '680407000000', 'U-Format Type:Start Data Transfer Activation'],
+        ['IEC104_U_Frame', {controlField: '43000000'}, '680443000000', 'U-Format Type:Test Frame Activation'],
+        ['IEC104_U_Frame', {apciType: 'U-Format Type:Test Frame Confirmation'}, '680483000000', 'U-Format Type:Test Frame Confirmation'],
+        ['IEC104_S_Frame', {}, '680401000000', 'S-Format']
+    ]
+    for (const [id, data, apdu, apciType] of cases) {
+        const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 2404}}, {id: id, data: data}])
+        assert.strictEqual(packet.subarray(54).toString('hex'), apdu, `${id} ${JSON.stringify(data)}`)
+        const decoded: CodecDecodeResult[] = await codec.decode(packet)
+        assert.deepStrictEqual(decoded.map((layer: CodecDecodeResult): string => layer.id), ['eth', 'ipv4', 'tcp', id])
+        assert.strictEqual((Layer(decoded, id).data as any).apciType, apciType)
+        assert.deepStrictEqual(Layer(decoded, id).errors, [])
+    }
+})
+
 async function encodeIFrame(data: HeaderTreeNode): Promise<CodecEncodeResult> {
     return codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 2404}}, {id: 'IEC104_I_Frame', data: {
         messageTypeId: 1, causeOfTransmission: 3, asduAddressField: 1, ...data
