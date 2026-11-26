@@ -58,7 +58,7 @@ export class Babel extends BaseHeader {
             summary: 'Babel v${version} ${tlvs.length} TLVs',
             properties: {
                 //The Magic byte, always 42 (0x2a) for Babel — also the match signature on UDP 6696.
-                magic: this.fieldUInt('magic', 0, 1, 'Magic'),
+                magic: {...this.fieldUInt('magic', 0, 1, 'Magic'), default: 42},
                 //The protocol version, always 2 (RFC 8966).
                 version: this.fieldUInt('version', 1, 1, 'Version'),
                 //The octet count of the packet body (the TLV sequence) following this 4-byte header, NOT

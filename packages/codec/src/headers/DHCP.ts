@@ -53,7 +53,8 @@ export class DHCP extends BaseHeader {
                 chaddr: this.fieldHex('chaddr', 28, 16, 'Client Hardware Address'),
                 sname: this.fieldHex('sname', 44, 64, 'Server Host Name'),
                 file: this.fieldHex('file', 108, 128, 'Boot File Name'),
-                magicCookie: this.fieldHex('magicCookie', 236, 4, 'Magic Cookie'),
+                //Default 0x63825363: the DHCP Magic Cookie (RFC 2131 §3), and what match() requires.
+                magicCookie: {...this.fieldHex('magicCookie', 236, 4, 'Magic Cookie'), default: '63825363'},
                 options: {
                     type: 'array',
                     label: 'Options',

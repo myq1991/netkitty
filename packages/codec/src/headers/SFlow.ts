@@ -109,8 +109,10 @@ export class SFlow extends BaseHeader {
             type: 'object',
             summary: 'sFlow ${numSamples} samples',
             properties: {
-                version: SFlow.fieldUInt('version', 0, 4, 'Version'),
-                agentAddressType: SFlow.fieldUInt('agentAddressType', 4, 4, 'Agent Address Type'),
+                //Default 5: the sFlow v5 version, and what match() requires.
+                version: {...SFlow.fieldUInt('version', 0, 4, 'Version'), default: 5},
+                //Default 1 (IPv4): the agent address layout a left-out type is written with.
+                agentAddressType: {...SFlow.fieldUInt('agentAddressType', 4, 4, 'Agent Address Type'), default: 1},
                 //The only variable-length field of the fixed header: 4 bytes as a dotted quad for IPv4
                 //(type 1), 16 bytes kept verbatim as hex for IPv6 (type 2). Its length shifts every
                 //downstream offset, so all trailing fields compute their offset from #subAgentIdOffset().

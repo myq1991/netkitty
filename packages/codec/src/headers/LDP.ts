@@ -55,8 +55,8 @@ export class LDP extends BaseHeader {
             type: 'object',
             summary: 'LDP lsr=${lsrId}:${labelSpace}',
             properties: {
-                //Version of the LDP protocol; RFC 5036 defines version 1.
-                version: this.fieldUInt('version', 0, 2, 'Version'),
+                //Version of the LDP protocol; RFC 5036 defines version 1. Default 1: what match() requires.
+                version: {...this.fieldUInt('version', 0, 2, 'Version'), default: 1},
                 pduLength: {
                     type: 'integer',
                     autoCalculated: true,

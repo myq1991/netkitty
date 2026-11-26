@@ -72,7 +72,8 @@ export class SLMP extends BaseHeader {
             properties: {
                 //The 2-byte frame marker, kept in wire order (big-endian): 0x5000 (`50 00`) request,
                 //0xD000 (`D0 00`) response. Not little-endian — it is a fixed signature, not a value.
-                subheader: this.fieldUInt('subheader', 0, 2, 'Subheader'),
+                //Default 0x5000 (request): what match() requires.
+                subheader: {...this.fieldUInt('subheader', 0, 2, 'Subheader'), default: 0x5000},
                 networkNo: this.fieldUInt('networkNo', 2, 1, 'Network Number'),
                 stationNo: this.fieldUInt('stationNo', 3, 1, 'Station Number'),
                 //Request-destination Module I/O number (little-endian, e.g. 0x03FF = own station).

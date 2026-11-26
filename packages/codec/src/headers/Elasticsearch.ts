@@ -37,8 +37,9 @@ export class Elasticsearch extends BaseHeader {
             type: 'object',
             summary: 'Elasticsearch reqId=${requestId} len=${messageLength}',
             properties: {
-                //The 'ES' magic (0x4553) — kept verbatim as hex so any prefix still round-trips.
-                magic: this.fieldHex('magic', 0, 2, 'Magic'),
+                //The 'ES' magic (0x4553) — kept verbatim as hex so any prefix still round-trips. Default
+                //'ES': what match() requires.
+                magic: {...this.fieldHex('magic', 0, 2, 'Magic'), default: '4553'},
                 messageLength: {
                     type: 'integer',
                     autoCalculated: true,

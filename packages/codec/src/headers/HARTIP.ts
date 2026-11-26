@@ -54,8 +54,8 @@ export class HARTIP extends BaseHeader {
             summary: 'HART-IP type=${messageType} id=${messageId} seq=${sequenceNumber}',
             properties: {
                 //Protocol version — 1 for the current HART-IP specification. Kept verbatim so a crafted
-                //message with any version still round-trips.
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //message with any version still round-trips. Default 1: what match() requires.
+                version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 1},
                 //0 Request, 1 Response, 2 Publish/Notify, 3 NAK. Kept as a plain clamped byte (not an Ajv
                 //enum) so any non-conformant / crafted value decoded from the wire still re-encodes
                 //without throwing — decode never fails and encode is a faithful executor.

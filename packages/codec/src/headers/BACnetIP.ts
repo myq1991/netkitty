@@ -34,7 +34,8 @@ export class BACnetIP extends BaseHeader {
             type: 'object',
             summary: 'BACnet/IP func=${function}',
             properties: {
-                type: this.fieldHex('type', 0, 1, 'Type'),
+                //Default 0x81: the BVLC type of BACnet/IP, and what match() requires.
+                type: {...this.fieldHex('type', 0, 1, 'Type'), default: '81'},
                 'function': this.fieldUInt('function', 1, 1, 'Function'),
                 length: {
                     type: 'integer',

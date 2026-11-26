@@ -101,8 +101,9 @@ export class RTCP extends BaseHeader {
                     }
                 },
                 //Packet Type (200 SR .. 207 XR). A plain uint8 — no hard enum, so an unknown/future type
-                //still decodes and re-encodes (never-throws).
-                packetType: this.fieldUInt('packetType', 1, 1, 'Packet Type'),
+                //still decodes and re-encodes (never-throws). Default 201 (Receiver Report, complete with
+                //no report blocks): match() requires a type in 200..207.
+                packetType: {...this.fieldUInt('packetType', 1, 1, 'Packet Type'), default: 201},
                 length: {
                     type: 'integer',
                     autoCalculated: true,

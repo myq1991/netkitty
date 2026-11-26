@@ -71,12 +71,14 @@ export class MQTT extends BaseHeader {
             type: 'object',
             summary: 'MQTT type=${messageType}',
             properties: {
-                //First byte, high nibble (bits 7-4): the Control Packet type.
+                //First byte, high nibble (bits 7-4): the Control Packet type. Default 12 (PINGREQ, complete
+                //without a payload): match() rejects the reserved type 0.
                 messageType: {
                     type: 'integer',
                     label: 'Message Type',
                     minimum: 0,
                     maximum: 15,
+                    default: 12,
                     decode: function (this: MQTT): void {
                         this.instance.messageType.setValue(this.readBits(0, 1, 0, 4))
                     },

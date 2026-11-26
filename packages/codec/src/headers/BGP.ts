@@ -35,8 +35,9 @@ export class BGP extends BaseHeader {
             summary: 'BGP type=${type} len=${length}',
             properties: {
                 //The 16-byte Marker. In RFC 4271 (no authentication) it is all ones (0xFF); kept
-                //verbatim so any legacy/authenticated marker still round-trips.
-                marker: this.fieldHex('marker', 0, 16, 'Marker'),
+                //verbatim so any legacy/authenticated marker still round-trips. Default all ones: what
+                //match() requires.
+                marker: {...this.fieldHex('marker', 0, 16, 'Marker'), default: 'ff'.repeat(16)},
                 length: {
                     type: 'integer',
                     autoCalculated: true,

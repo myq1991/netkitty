@@ -58,9 +58,10 @@ export class KNXnetIP extends BaseHeader {
             properties: {
                 //Header Length — the size of this header in octets, 0x06 for the current KNXnet/IP spec.
                 //Kept as a plain clamped byte (honored verbatim) so a crafted frame still round-trips.
-                headerLength: this.fieldUInt('headerLength', 0, 1, 'Header Length'),
+                //Defaults 0x06 and 0x10 here and below: the signature match() requires.
+                headerLength: {...this.fieldUInt('headerLength', 0, 1, 'Header Length'), default: 0x06},
                 //Protocol Version — 0x10 (1.0) for the current spec. Kept verbatim.
-                protocolVersion: this.fieldUInt('protocolVersion', 1, 1, 'Protocol Version'),
+                protocolVersion: {...this.fieldUInt('protocolVersion', 1, 1, 'Protocol Version'), default: 0x10},
                 //Service Type Identifier (e.g. 0x0201 SEARCH_REQUEST, 0x0420 TUNNELLING_REQUEST). Kept as a
                 //plain clamped uint16 (NOT an Ajv enum) so any non-standard / crafted service type decoded
                 //from the wire still re-encodes without being rejected — decode never fails, encode faithful.
