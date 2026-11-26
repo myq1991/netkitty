@@ -148,10 +148,11 @@ export class IPv6HopByHopOptions extends BaseHeader {
                     this.instance.len.setValue(BufferToUInt8(this.readBytes(1, 1)))
                 },
                 encode: (): void => {
+                    const leftOut: boolean = this.isLeftOut(this.instance.len)
                     const len: number = this.instance.len.getValue(0)
                     this.instance.len.setValue(len)
                     this.writeBytes(1, UInt8ToBuffer(len))
-                    if (!len) {
+                    if (leftOut) {
                         this.addPostSelfEncodeHandler((): void => {
                             //Total header = 2 (nxt+len) + options area, and must be an integral
                             //multiple of 8 octets (RFC 8200 §4.3). items encode already padded the

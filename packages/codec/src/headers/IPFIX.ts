@@ -56,7 +56,7 @@ export class IPFIX extends BaseHeader {
                         //honored (a crafted message may lie); otherwise a placeholder is written now and
                         //the real total is filled in after every Set has encoded (post-self-encode).
                         const messageLength: number = this.instance.length.getValue(0)
-                        if (messageLength) {
+                        if (!this.isLeftOut(this.instance.length)) {
                             this.instance.length.setValue(messageLength)
                             this.writeBytes(2, UInt16ToBuffer(messageLength))
                         } else {

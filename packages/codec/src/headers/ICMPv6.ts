@@ -2,10 +2,9 @@ import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
-import {UInt16ToBuffer, UInt32ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
+import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {CodecModule} from '../types/CodecModule'
-import {IPv6ToBuffer} from '../helper/IPToBuffer'
 
 export class ICMPv6 extends BaseHeader {
 
@@ -14,20 +13,15 @@ export class ICMPv6 extends BaseHeader {
      * @protected
      */
     protected calculateIcmpv6Checksum(): number {
-        const ipv6Header: CodecModule | undefined = this.prevCodecModules.find((prevCodecModule: CodecModule): boolean => prevCodecModule.id === 'ipv6')
-        if (!ipv6Header) return 0
+        //The pseudo-header comes from the nearest IPv6 layer beneath (past extension headers or an
+        //IPv6-in-IPv6 tunnel's outer header).
         const messageBody: Buffer = Buffer.from(this.instance.message.getValue(''), 'hex')
-        const sip: string = ipv6Header.instance.sip.getValue('0000:0000:0000:0000:0000:0000:0000:0000')
-        const dip: string = ipv6Header.instance.dip.getValue('0000:0000:0000:0000:0000:0000:0000:0000')
-        const pseudoHeader: Buffer = Buffer.concat([
-            IPv6ToBuffer(sip),
-            IPv6ToBuffer(dip),
-            UInt32ToBuffer(messageBody.length + 4),
-            UInt8ToBuffer(0x00),
-            UInt8ToBuffer(0x00),
-            UInt8ToBuffer(0x00),
-            UInt8ToBuffer(0x3a)
-        ])
+        const ip: CodecModule | undefined = this.nearestIPModule()
+        const pseudoHeader: Buffer | undefined = ip && ip.id === 'ipv6' ? this.ipPseudoHeader(0x3a, messageBody.length + 4) : undefined
+        if (!pseudoHeader) {
+            this.recordError(this.instance.checksum.getPath(), 'Cannot compute ICMPv6 checksum: no IPv6 layer beneath ICMPv6')
+            return 0
+        }
 
         const icmpHeader: Buffer = Buffer.concat([
             UInt8ToBuffer(this.instance.type.getValue(0)),
@@ -89,10 +83,11 @@ export class ICMPv6 extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                 },
                 encode: (): void => {
+                    const leftOut: boolean = this.isLeftOut(this.instance.checksum)
                     let checksum: number = this.instance.checksum.getValue(0)
                     this.instance.checksum.setValue(checksum)
                     this.writeBytes(2, UInt16ToBuffer(checksum))
-                    if (!checksum) {
+                    if (leftOut) {
                         checksum = this.calculateIcmpv6Checksum()
                         this.instance.checksum.setValue(checksum)
                         this.writeBytes(2, UInt16ToBuffer(checksum))

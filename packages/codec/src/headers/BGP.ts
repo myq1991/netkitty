@@ -41,7 +41,9 @@ export class BGP extends BaseHeader {
                     type: 'integer',
                     autoCalculated: true,
                     label: 'Length',
-                    minimum: 19,
+                    //The field floor, not the 19-byte minimum message: a given value is written as
+                    //given (flagged when too short) so a malformed message can be crafted.
+                    minimum: 0,
                     maximum: 65535,
                     decode: function (this: BGP): void {
                         this.instance.length.setValue(BufferToUInt16(this.readBytes(16, 2)))
@@ -57,6 +59,7 @@ export class BGP extends BaseHeader {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
+                        if (value < 19) this.recordError(this.instance.length.getPath(), 'Length should be at least 19')
                         this.instance.length.setValue(value)
                         this.writeBytes(16, UInt16ToBuffer(value))
                     }

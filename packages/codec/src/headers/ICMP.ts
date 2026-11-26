@@ -83,10 +83,11 @@ export class ICMP extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                 },
                 encode: (): void => {
+                    const leftOut: boolean = this.isLeftOut(this.instance.checksum)
                     let checksum: number = this.instance.checksum.getValue(0)
                     this.instance.checksum.setValue(checksum)
                     this.writeBytes(2, UInt16ToBuffer(checksum))
-                    if (!checksum) {
+                    if (leftOut) {
                         checksum = this.calculateIcmpChecksum()
                         this.instance.checksum.setValue(checksum)
                         this.writeBytes(2, UInt16ToBuffer(checksum))

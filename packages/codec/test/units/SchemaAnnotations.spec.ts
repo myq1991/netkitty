@@ -307,6 +307,25 @@ const AUTO_CALCULATED_EXCEPTIONS: {[packetField: string]: string} = {
 }
 
 /**
+ * Corpus cases where deleting an autoCalculated field legitimately re-encodes to different bytes
+ * (the capture carries a wrong value, e.g. a checksum left to NIC offload). Keyed
+ * `<packet> · <field>`; each entry says why.
+ */
+const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {}
+
+/**
+ * autoCalculated fields no capture in the corpus verifies, each with the oracle that covers it
+ * instead (a tshark checksum-status test, or a hand-checked spec). Keyed `<layer>.<schema path>`.
+ */
+const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {}
+
+/**
+ * Fields that re-encode to their original value when left out without being computed from the packet
+ * (so they are deliberately not autoCalculated). Keyed `<layer>.<schema path>`; each entry says why.
+ */
+const NOT_AUTO_CALCULATED: {[field: string]: string} = {}
+
+/**
  * How to put an n-byte value into each byteAlignment field, on a well-formed base packet. Every
  * annotated field must have an entry (asserted below).
  */
@@ -426,6 +445,112 @@ test('autoCalculated: deleting the field re-encodes to bytes that re-decode to a
     const unexercised: string[] = annotated('autoCalculated').map((a: {id: string, schemaPath: string}): string => `${a.id}.${a.schemaPath}`).filter((field: string): boolean => !exercised.has(field))
     assert.deepStrictEqual(failures, [], `autoCalculated field(s) not computed when left out:\n  ${failures.join('\n  ')}`)
     assert.deepStrictEqual(unexercised, [], `autoCalculated field(s) never conclusively exercised — add a fixture or a CONSTRUCTED packet:\n  ${unexercised.join('\n  ')}`)
+})
+
+// The all-zero value of a scalar field: 0, or a hex string of zeros of the same length.
+function zeroOf(value: unknown, schema: any): unknown {
+    if (typeof value === 'number') return 0
+    if (typeof value === 'string' && schema && schema.contentEncoding === 'hex') return '0'.repeat(value.length)
+    return undefined
+}
+
+test('autoCalculated: deleting the field reproduces the bytes of a real capture', async (): Promise<void> => {
+    const failures: string[] = []
+    const verified: Set<string> = new Set()
+    for (const packet of await corpus()) {
+        //A constructed packet was itself produced by the encoder, so recomputing a field on it proves
+        //nothing about the algorithm; only captures are an independent oracle.
+        if (packet.name.startsWith('constructed: ')) continue
+        for (let i: number = 0; i < packet.layers.length; i++) {
+            const id: string = packet.layers[i].id
+            const root: any = SCHEMAS[id]
+            for (const node of dataNodes(root, packet.layers[i].data, root, [], '', false)) {
+                if (!node.schema || !node.schema.autoCalculated) continue
+                if (node.value === null || typeof node.value === 'object') continue
+                const field: string = `${id}.${node.schemaPath}`
+                if (AUTO_CALCULATED_BYTE_EXCEPTIONS[`${packet.name} · ${field}`]) continue
+                const layers: Layers = clone(packet.layers)
+                setPath(layers[i].data, node.path, undefined)
+                let hex: string
+                try {
+                    hex = await encodeHex(layers)
+                } catch (e) {
+                    hex = `encode threw: ${(e as Error).message}`
+                }
+                if (hex !== packet.hex) failures.push(`${packet.name} · ${field}`)
+                else verified.add(field)
+            }
+        }
+    }
+    const unverified: string[] = annotated('autoCalculated').map((a: {id: string, schemaPath: string}): string => `${a.id}.${a.schemaPath}`)
+        .filter((field: string): boolean => !verified.has(field) && !AUTO_CALCULATED_UNVERIFIED[field]).sort()
+    const stale: string[] = Object.keys(AUTO_CALCULATED_UNVERIFIED).filter((field: string): boolean => verified.has(field)).sort()
+    assert.deepStrictEqual(failures, [], `deleting an autoCalculated field did not reproduce the captured bytes:\n  ${failures.join('\n  ')}`)
+    assert.deepStrictEqual(unverified, [], `autoCalculated field(s) no capture verifies — add a real fixture, or list the field in AUTO_CALCULATED_UNVERIFIED with the oracle that covers it:\n  ${unverified.join('\n  ')}`)
+    assert.deepStrictEqual(stale, [], `AUTO_CALCULATED_UNVERIFIED entries a capture now verifies — remove them:\n  ${stale.join('\n  ')}`)
+})
+
+test('autoCalculated: an explicit value, zero included, is written as given', async (): Promise<void> => {
+    const failures: string[] = []
+    const exercised: Set<string> = new Set()
+    for (const packet of await corpus()) {
+        for (let i: number = 0; i < packet.layers.length; i++) {
+            const id: string = packet.layers[i].id
+            const root: any = SCHEMAS[id]
+            for (const node of dataNodes(root, packet.layers[i].data, root, [], '', false)) {
+                if (!node.schema || !node.schema.autoCalculated) continue
+                const zero: unknown = zeroOf(node.value, node.schema)
+                if (zero === undefined || node.value === zero) continue
+                const field: string = `${id}.${node.schemaPath}`
+                const layers: Layers = clone(packet.layers)
+                setPath(layers[i].data, node.path, zero)
+                //Checked on the bytes, not by re-decoding: a zero length legitimately changes how the
+                //rest re-decodes. Written as given, the packet keeps its size and the field's bytes
+                //change; unchanged bytes mean the zero was taken as "compute", a size change means it
+                //was not written in place.
+                let hex: string
+                try {
+                    hex = await encodeHex(layers)
+                } catch (e) {
+                    failures.push(`${packet.name} · ${field}: encode threw: ${(e as Error).message}`)
+                    continue
+                }
+                if (hex === packet.hex) failures.push(`${packet.name} · ${field}: explicit ${JSON.stringify(zero)} was recomputed`)
+                else if (hex.length !== packet.hex.length) failures.push(`${packet.name} · ${field}: explicit ${JSON.stringify(zero)} changed the packet size`)
+                else exercised.add(field)
+            }
+        }
+    }
+    const unexercised: string[] = annotated('autoCalculated').map((a: {id: string, schemaPath: string}): string => `${a.id}.${a.schemaPath}`).filter((field: string): boolean => !exercised.has(field)).sort()
+    assert.deepStrictEqual(failures, [], `explicit zero not written as given:\n  ${failures.join('\n  ')}`)
+    assert.deepStrictEqual(unexercised, [], `autoCalculated field(s) whose explicit zero no well-formed packet checks:\n  ${unexercised.join('\n  ')}`)
+})
+
+test('a field encode computes when it is left out is annotated autoCalculated', async (): Promise<void> => {
+    const missing: Set<string> = new Set()
+    for (const packet of await corpus()) {
+        for (let i: number = 0; i < packet.layers.length; i++) {
+            const id: string = packet.layers[i].id
+            const root: any = SCHEMAS[id]
+            for (const node of dataNodes(root, packet.layers[i].data, root, [], '', false)) {
+                if (!node.schema || node.schema.autoCalculated || node.schema.readOnly || node.underReadOnly) continue
+                if (node.schema.default !== undefined || node.schema.const !== undefined) continue
+                const zero: unknown = zeroOf(node.value, node.schema)
+                if (zero === undefined || node.value === zero) continue
+                const field: string = `${id}.${node.schemaPath}`
+                if (NOT_AUTO_CALCULATED[field]) continue
+                const layers: Layers = clone(packet.layers)
+                setPath(layers[i].data, node.path, undefined)
+                try {
+                    const layer: CodecEncodeInput | undefined = (await decodeLayers((await codec.encode(layers)).packet))[i]
+                    if (layer && layer.id === id && getPath(layer.data, node.path) === node.value) missing.add(field)
+                } catch (e) {
+                    //An omitted field that makes encode throw is not computed.
+                }
+            }
+        }
+    }
+    assert.deepStrictEqual([...missing].sort(), [], `field(s) computed when left out but not annotated autoCalculated:\n  ${[...missing].sort().join('\n  ')}`)
 })
 
 test('byteAlignment: a value of any length occupies a multiple of N bytes on the wire', async (): Promise<void> => {

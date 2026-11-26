@@ -41,7 +41,7 @@ test('UDP checksum-zero fixture: byte-perfect round-trip of stored 0xFFFF', asyn
 test('UDP recomputed checksum of zero must be transmitted as 0xFFFF', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('udp/checksum-zero').buffer)
     const udp: any = Layer(decoded, 'udp').data
-    udp.checksum = 0   // 0 => force the encoder to recompute the checksum
+    delete udp.checksum   // left out => the encoder recomputes the checksum
     const encoded = await codec.encode(decoded)
     const redecoded: CodecDecodeResult[] = await codec.decode(encoded.packet)
     assert.strictEqual((Layer(redecoded, 'udp').data as any).checksum, 0xFFFF,

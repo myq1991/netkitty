@@ -346,7 +346,10 @@ export class Codec {
             const codecModule: CodecModule = codecModuleConstructor.CREATE_INSTANCE(codecData, codecModules)
             let validated: HeaderTreeNode
             try {
-                validated = codecModule.validate(input.data)
+                //Ajv fills schema defaults into, and coerces types in, the object it validates. Work on
+                //a deep copy so the caller's input is never changed (re-encoding it later must not
+                //replay those defaults as explicit values).
+                validated = codecModule.validate(structuredClone(input.data))
             } catch (e) {
                 //Name the input layer by position too, so a caller can bind the error to its form.
                 if (e instanceof CodecSchemaValidateError) e.layerIndex = layerIndex

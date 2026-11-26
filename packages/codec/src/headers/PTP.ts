@@ -100,7 +100,9 @@ export class PTP extends BaseHeader {
                     type: 'integer',
                     autoCalculated: true,
                     label: 'Message Length',
-                    minimum: 34,
+                    //The field floor, not the 34-byte header: a given value is written as given
+                    //(flagged when too short) so a malformed message can be crafted.
+                    minimum: 0,
                     maximum: 65535,
                     decode: function (this: PTP): void {
                         this.instance.messageLength.setValue(BufferToUInt16(this.readBytes(2, 2)))
@@ -116,6 +118,7 @@ export class PTP extends BaseHeader {
                             this.recordError(this.instance.messageLength.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
+                        if (value < 34) this.recordError(this.instance.messageLength.getPath(), 'Message length should be at least 34')
                         this.instance.messageLength.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
                     }

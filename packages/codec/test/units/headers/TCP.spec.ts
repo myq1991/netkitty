@@ -44,8 +44,8 @@ test('TCP unaligned options must be padded to a 32-bit boundary', async (): Prom
         {option: 'MSS', mss: 1460},
         {option: 'Window-Scale', shift: 7}
     ]
-    tcp.hdrLen = 0        // 0 => auto-recompute Data Offset from the encoded header length
-    tcp.checksum = 0      // 0 => auto-recompute checksum over the new header
+    delete tcp.hdrLen     // left out => recompute Data Offset from the encoded header length
+    delete tcp.checksum   // left out => recompute the checksum over the new header
     const encoded = await codec.encode(decoded)
     // Read the Data Offset straight off the wire: ethernet(14) + IPv4 header, then TCP byte 12.
     const tcpStart: number = 14 + (encoded.packet[14] & 0x0f) * 4

@@ -102,10 +102,11 @@ export class IPv6 extends BaseHeader {
                     this.instance.plen.setValue(BufferToUInt16(this.readBytes(4, 2)))
                 },
                 encode: (): void => {
+                    const leftOut: boolean = this.isLeftOut(this.instance.plen)
                     const plen: number = this.instance.plen.getValue(0)
                     this.instance.plen.setValue(plen)
                     this.writeBytes(4, UInt16ToBuffer(plen))
-                    if (!plen) {
+                    if (leftOut) {
                         this.addPostPacketEncodeHandler((): void => {
                             let startCount: boolean = false
                             let totalLength: number = 0

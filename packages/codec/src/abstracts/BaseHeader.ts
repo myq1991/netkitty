@@ -16,7 +16,7 @@ import {UInt8ToBuffer, UInt16ToBuffer, UInt32ToBuffer, Int8ToBuffer} from '../he
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToIPv4} from '../helper/BufferToIP'
-import {IPv4ToBuffer} from '../helper/IPToBuffer'
+import {IPv4ToBuffer, IPv6ToBuffer} from '../helper/IPToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {UInt16ToHex} from '../helper/NumberToHex'
 
@@ -690,6 +690,58 @@ export abstract class BaseHeader {
             field.setValue(UInt16ToHex(Math.min(length, 0xffff)))
             this.writeBytes(offset, UInt16ToBuffer(Math.min(length, 0xffff)))
         })
+    }
+
+    /**
+     * True when `field` was left out of the encode input, which is what asks encode to calculate an
+     * autoCalculated length, count or checksum. Any value given, 0 included, is written as given, so a
+     * deliberately wrong value can still be crafted. An empty string counts as left out (a hex field
+     * has no bytes to write then). Read it at the top of the field's encode closure, before the closure
+     * writes a placeholder into the same node.
+     * @param field
+     * @protected
+     */
+    protected isLeftOut(field: FlexibleObject): boolean {
+        const value: unknown = field.getValue()
+        return value === undefined || value === null || value === ''
+    }
+
+    /**
+     * The nearest IPv4 or IPv6 layer beneath this one, skipping whatever sits in between (AH, IPv6
+     * extension headers, …); undefined when there is none.
+     * @protected
+     */
+    protected nearestIPModule(): CodecModule | undefined {
+        for (let i: number = this.prevCodecModules.length - 1; i >= 0; i--) {
+            const id: string = this.prevCodecModules[i].id
+            if (id === 'ipv4' || id === 'ipv6') return this.prevCodecModules[i]
+        }
+        return undefined
+    }
+
+    /**
+     * The pseudo-header an upper-layer checksum covers, built from the nearest IP layer beneath: for
+     * IPv4 source, destination, zero, protocol and the 16-bit upper-layer length (RFC 768 / 793); for
+     * IPv6 source, destination, the 32-bit length, three zero octets and the next header (RFC 8200
+     * section 8.1). undefined when no IP layer is beneath or its addresses are unusable.
+     * @param protocol the upper-layer protocol number (6 TCP, 17 UDP, …)
+     * @param upperLayerLength byte count the checksum covers above the pseudo-header
+     * @protected
+     */
+    protected ipPseudoHeader(protocol: number, upperLayerLength: number): Buffer | undefined {
+        const ip: CodecModule | undefined = this.nearestIPModule()
+        if (!ip) return undefined
+        const sourceIp: unknown = ip.instance.sip.getValue()
+        const destinationIp: unknown = ip.instance.dip.getValue()
+        if (typeof sourceIp !== 'string' || typeof destinationIp !== 'string') return undefined
+        try {
+            if (ip.id === 'ipv4') {
+                return Buffer.concat([IPv4ToBuffer(sourceIp), IPv4ToBuffer(destinationIp), UInt8ToBuffer(0), UInt8ToBuffer(protocol), UInt16ToBuffer(upperLayerLength)])
+            }
+            return Buffer.concat([IPv6ToBuffer(sourceIp), IPv6ToBuffer(destinationIp), UInt32ToBuffer(upperLayerLength), Buffer.alloc(3, 0), UInt8ToBuffer(protocol)])
+        } catch (e) {
+            return undefined
+        }
     }
 
     /**

@@ -42,7 +42,7 @@ test('STUN faithfully encodes a crafted indication with a reserved attribute nee
         {id: 'ipv4', data: {sip: '127.0.0.1', dip: '127.0.0.1', protocol: 17}},
         {id: 'udp', data: {srcport: 50000, dstport: 3478}},
         {id: 'stun', data: {
-            messageType: 0x0011, messageLength: 0, magicCookie: '2112a442',
+            messageType: 0x0011, magicCookie: '2112a442',
             transactionId: 'aabbccddeeff00112233445566',
             attributes: [
                 {type: 0x8022, value: '6869'},           // 2-byte value → 2 bytes padding
@@ -69,7 +69,7 @@ test('STUN preserves non-zero attribute padding for a byte-perfect round-trip', 
         {id: 'ipv4', data: {sip: '127.0.0.1', dip: '127.0.0.1', protocol: 17}},
         {id: 'udp', data: {srcport: 50000, dstport: 3478}},
         {id: 'stun', data: {
-            messageType: 0x0001, messageLength: 0, magicCookie: '2112a442',
+            messageType: 0x0001, magicCookie: '2112a442',
             transactionId: 'aabbccddeeff00112233445566',
             // 2-byte value → 2 pad bytes; set them non-zero (legal per §15).
             attributes: [{type: 0x8022, value: '6869', pad: 'abcd'}]
@@ -116,7 +116,7 @@ test('STUN is recognized off its well-known port via the magic cookie', async ()
         {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '127.0.0.1', dip: '127.0.0.1', protocol: 17}},
         {id: 'udp', data: {srcport: 55000, dstport: 55001}},
-        {id: 'stun', data: {messageType: 0x0001, messageLength: 0, magicCookie: '2112a442', transactionId: 'c925e106eedd60d36ee2bfa2', attributes: []}}
+        {id: 'stun', data: {messageType: 0x0001, magicCookie: '2112a442', transactionId: 'c925e106eedd60d36ee2bfa2', attributes: []}}
     ])
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
     AssertLayers(decoded, ['eth', 'ipv4', 'udp', 'stun'])

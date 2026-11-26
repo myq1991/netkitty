@@ -3,7 +3,7 @@ import {BaseHeader} from '../abstracts/BaseHeader'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToUInt16, BufferToUInt32, BufferToUInt64, BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt32ToBuffer, UInt64ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
-import {IPv6ToBuffer} from '../helper/IPToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {CodecModule} from '../types/CodecModule'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {UInt64ToHex} from '../helper/NumberToHex'
@@ -90,55 +90,14 @@ export class TCP extends BaseHeader {
      * @protected
      */
     protected calculateTCPChecksum(tcpHeaderBuffer: Buffer): number {
-        const tcpHeaderLength: number = tcpHeaderBuffer.length
-        //The checksum needs the IP pseudo-header from the layer below. Building a malformed
-        //stack (e.g. TCP with no IP beneath) is a legitimate use case, so record an error and
-        //skip the checksum rather than dereferencing a missing previous layer and throwing.
-        if (!this.prevCodecModule) {
+        //The pseudo-header comes from the nearest IPv4/IPv6 layer beneath, past AH or IPv6 extension
+        //headers. A TCP layer with no IP beneath is a legitimate crafted stack: record it and leave 0.
+        const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(6, tcpHeaderBuffer.length)
+        if (!pseudoHeader) {
             this.recordError(this.instance.checksum.getPath(), 'Cannot compute TCP checksum: no IP layer beneath TCP')
             return 0
         }
-        const ipVersion: number = this.prevCodecModule.instance.version.getValue()
-        let pseudoHeaderBuffer: Buffer = Buffer.from([])
-        const sourceIp: string = this.prevCodecModule.instance.sip.getValue()
-        const destinationIp: string = this.prevCodecModule.instance.dip.getValue()
-        if (ipVersion === 4) {
-            //4 Bytes
-            const sourceIPv4Buffer: Buffer = Buffer.from(sourceIp.split('.').map((value: string): number => parseInt(value)))
-            const destinationIPv4Buffer: Buffer = Buffer.from(destinationIp.split('.').map((value: string): number => parseInt(value)))
-            //IPv4 Pseudo header
-            pseudoHeaderBuffer = Buffer.concat([
-                sourceIPv4Buffer,
-                destinationIPv4Buffer,
-                UInt8ToBuffer(0), //Reserved field
-                UInt8ToBuffer(6), //Protocol type (TCP = 6)
-                Buffer.from([(tcpHeaderLength >> 8) & 0xFF]),
-                Buffer.from([tcpHeaderLength & 0xFF])
-            ])
-        } else if (ipVersion === 6) {
-            //16 Bytes
-            const sourceIPv6Buffer: Buffer = IPv6ToBuffer(sourceIp)
-            const destinationIPv6Buffer: Buffer = IPv6ToBuffer(destinationIp)
-            //IPv6 Pseudo header
-            pseudoHeaderBuffer = Buffer.concat([
-                sourceIPv6Buffer,
-                destinationIPv6Buffer,
-                UInt8ToBuffer(0), //Reserved field
-                UInt8ToBuffer(0), //Reserved field
-                UInt8ToBuffer(0), //Reserved field
-                UInt8ToBuffer(6), //Protocol type (TCP = 6)
-                Buffer.from([(tcpHeaderLength >> 8) & 0xFF]),
-                Buffer.from([tcpHeaderLength & 0xFF])
-            ])
-        } else {
-            return 0
-        }
-        const dataBuffer: Buffer = Buffer.concat([pseudoHeaderBuffer, tcpHeaderBuffer])
-        const data: Uint8Array = Uint8Array.from(dataBuffer)
-        let sum: number = 0
-        for (let i: number = 0; i < data.length; i += 2) sum += (data[i] << 8) + (data[i + 1] || 0)
-        while (sum >>> 16) sum = (sum & 0xFFFF) + (sum >>> 16)
-        return (~sum) & 0xFFFF
+        return InternetChecksum(pseudoHeader, tcpHeaderBuffer)
     }
 
     static #schemaCache: ProtocolJSONSchema | undefined
@@ -211,10 +170,10 @@ export class TCP extends BaseHeader {
                     this.instance.hdrLen.setValue(this.readBits(12, 1, 0, 4) * 4)
                 },
                 encode: function (this: TCP): void {
-                    const hdrLen: number = this.instance.hdrLen.getValue(0)
-                    if (hdrLen) {
+                    if (!this.isLeftOut(this.instance.hdrLen)) {
+                        const hdrLen: number = this.instance.hdrLen.getValue(0)
                         this.instance.hdrLen.setValue(hdrLen)
-                        this.writeBits(12, 1, 0, 4, hdrLen ? Math.floor(hdrLen / 4) : 0)
+                        this.writeBits(12, 1, 0, 4, Math.floor(hdrLen / 4))
                     } else {
                         this.addPostSelfEncodeHandler((): void => {
                             this.instance.hdrLen.setValue(Math.floor(this.length / 4) * 4)
@@ -391,13 +350,13 @@ export class TCP extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(16, 2)))
                 },
                 encode: function (this: TCP): void {
-                    const checksum: number = this.instance.checksum.getValue(0)
-                    if (checksum) {
+                    if (!this.isLeftOut(this.instance.checksum)) {
+                        const checksum: number = this.instance.checksum.getValue(0)
                         this.instance.checksum.setValue(checksum)
                         this.writeBytes(16, UInt16ToBuffer(checksum))
                     } else {
-                        this.instance.checksum.setValue(checksum)
-                        this.writeBytes(16, UInt16ToBuffer(checksum))
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(16, UInt16ToBuffer(0))
                         this.addPostPacketEncodeHandler((): void => {
                             //Calculate checksum after packet encoded
                             let startPos: number = 0

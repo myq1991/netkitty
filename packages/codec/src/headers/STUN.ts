@@ -59,7 +59,7 @@ export class STUN extends BaseHeader {
                     },
                     encode: function (this: STUN): void {
                         const messageLength: number = this.instance.messageLength.getValue(0)
-                        if (messageLength) {
+                        if (!this.isLeftOut(this.instance.messageLength)) {
                             this.instance.messageLength.setValue(messageLength)
                             this.writeBytes(2, UInt16ToBuffer(messageLength))
                         } else {

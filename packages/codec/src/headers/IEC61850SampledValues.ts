@@ -66,8 +66,8 @@ export class IEC61850SampledValues extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(2, 2)))
                 },
                 encode: (): void => {
-                    const length: number = this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                    if (length > 0) {
+                    if (!this.isLeftOut(this.instance.length)) {
+                        const length: number = this.instance.length.getValue(0)
                         this.instance.length.setValue(length)
                         this.writeBytes(2, UInt16ToBuffer(length))
                     } else {
@@ -154,7 +154,7 @@ export class IEC61850SampledValues extends BaseHeader {
                         //the original bytes means keeping it).
                         const rawBuffer: Buffer = Buffer.from(this.instance.svPdu.raw.getValue().toString(), 'hex')
                         this.writeBytes(8, rawBuffer)
-                        if (this.instance.length.getValue() > 0) return
+                        if (!this.isLeftOut(this.instance.length)) return
                         this.instance.length.setValue(8 + rawBuffer.length)
                         return
                     }
@@ -167,7 +167,7 @@ export class IEC61850SampledValues extends BaseHeader {
                      * Update the length only if it is not set
                      * Update length(APPID's length + Length's length + Reserved1's length + Reserved2's length + svPdu's length)
                      */
-                    if (this.instance.length.getValue() > 0) return
+                    if (!this.isLeftOut(this.instance.length)) return
                     this.instance.length.setValue(2 + 2 + 2 + 2 + svPduBuffer.length)
                 },
                 properties: {

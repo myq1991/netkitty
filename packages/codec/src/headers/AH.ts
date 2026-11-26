@@ -71,10 +71,11 @@ export class AH extends BaseHeader {
                         this.instance.payloadLen.setValue(BufferToUInt8(this.readBytes(1, 1)))
                     },
                     encode: function (this: AH): void {
+                        const leftOut: boolean = this.isLeftOut(this.instance.payloadLen)
                         const payloadLen: number = this.instance.payloadLen.getValue(0)
                         this.instance.payloadLen.setValue(payloadLen)
                         this.writeBytes(1, UInt8ToBuffer(payloadLen))
-                        if (!payloadLen) {
+                        if (leftOut) {
                             this.addPostSelfEncodeHandler((): void => {
                                 //Fixed prefix is 12 octets (3 words); total = 12 + ICV octets, and
                                 //Payload Len = totalWords - 2 = (12 + icvBytes)/4 - 2 = icvBytes/4 + 1.

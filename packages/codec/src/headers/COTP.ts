@@ -55,9 +55,8 @@ export class COTP extends BaseHeader {
                         this.instance.li.setValue(BufferToUInt8(this.readBytes(0, 1)))
                     },
                     encode: function (this: COTP): void {
-                        const provided: number = this.instance.li.getValue(0)
-                        let value: number = provided
-                        if (!value) {
+                        let value: number = this.instance.li.getValue(0)
+                        if (this.isLeftOut(this.instance.li)) {
                             const dt: boolean = COTP.#isDT(this.instance.pduType.getValue(0))
                             const headerRest: Buffer = HexToBuffer(this.instance.headerRest.getValue(''))
                             //pduType(1) + (DT ? the EOT/TPDU-NR octet(1) : 0) + verbatim header bytes.

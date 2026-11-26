@@ -71,18 +71,21 @@ export class IPv4 extends BaseHeader {
                 autoCalculated: true,
                 label: 'Header Length',
                 //The field floor (IHL 0), not the protocol minimum of 20: a decoded malformed header (IHL
-                //1–4) must re-encode. 0 means "compute"; a value below 20 is written as given, flagged.
+                //0–4) must re-encode. Left out means "compute"; a value below 20 is written as given, flagged.
                 minimum: 0,
                 maximum: 60,
                 decode: function (this: IPv4): void {
                     this.instance.hdrLen.setValue(this.readBits(0, 1, 4, 4) * 4)
                 },
                 encode: function (this: IPv4): void {
-                    let headerLength: number = this.instance.hdrLen.getValue(0)
-                    if (headerLength && headerLength < 20) this.recordError(this.instance.hdrLen.getPath(), 'Header length should be at least 20')
-                    if (headerLength) headerLength = headerLength ? Math.floor(headerLength / 4) : 0
-                    this.writeBits(0, 1, 4, 4, headerLength)
-                    if (!headerLength) this.addPostSelfEncodeHandler((): void => {
+                    if (!this.isLeftOut(this.instance.hdrLen)) {
+                        const headerLength: number = this.instance.hdrLen.getValue(0)
+                        if (headerLength < 20) this.recordError(this.instance.hdrLen.getPath(), 'Header length should be at least 20')
+                        this.writeBits(0, 1, 4, 4, Math.floor(headerLength / 4))
+                        return
+                    }
+                    this.writeBits(0, 1, 4, 4, 0)
+                    this.addPostSelfEncodeHandler((): void => {
                         this.instance.hdrLen.setValue(this.length)
                         this.writeBits(0, 1, 4, 4, Math.floor(this.length / 4))
                     }, 10)
@@ -130,12 +133,11 @@ export class IPv4 extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(2, 2)))
                 },
                 encode: function (this: IPv4): void {
-                    //This field's real value needs down stream codec invoke recode to fill
-                    const length: number = this.instance.length.getValue(0)
-                    if (length) {
-                        this.writeBytes(2, UInt16ToBuffer(length))
+                    //Left out: the total length is only known once every layer above is encoded
+                    if (!this.isLeftOut(this.instance.length)) {
+                        this.writeBytes(2, UInt16ToBuffer(this.instance.length.getValue(0)))
                     } else {
-                        this.writeBytes(2, UInt16ToBuffer(length))
+                        this.writeBytes(2, UInt16ToBuffer(0))
                         this.addPostPacketEncodeHandler((): void => {
                             let startCount: boolean = false
                             let totalLength: number = 0
@@ -260,15 +262,15 @@ export class IPv4 extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(10, 2)))
                 },
                 encode: function (this: IPv4): void {
-                    let checksum: number = this.instance.checksum.getValue(0)
-                    checksum = checksum > 65535 ? 65535 : checksum
-                    checksum = checksum < 0 ? 0 : checksum
-                    if (checksum) {
+                    if (!this.isLeftOut(this.instance.checksum)) {
+                        let checksum: number = this.instance.checksum.getValue(0)
+                        checksum = checksum > 65535 ? 65535 : checksum
+                        checksum = checksum < 0 ? 0 : checksum
                         this.instance.checksum.setValue(checksum)
                         this.writeBytes(10, UInt16ToBuffer(checksum))
                     } else {
-                        this.instance.checksum.setValue(checksum)
-                        this.writeBytes(10, UInt16ToBuffer(checksum))
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(10, UInt16ToBuffer(0))
                         this.addPostPacketEncodeHandler((): void => {
                             const calcChecksum: number = this.calculateIPv4Checksum(this.packet.subarray(this.startPos, this.endPos))
                             this.instance.checksum.setValue(calcChecksum)

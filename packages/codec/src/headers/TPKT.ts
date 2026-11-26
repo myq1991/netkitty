@@ -49,7 +49,7 @@ export class TPKT extends BaseHeader {
                         //derive it after every layer has encoded, summing this header plus all layers
                         //stacked on top of it — the same approach UDP uses for its length.
                         const length: number = this.instance.length.getValue(0)
-                        if (length) {
+                        if (!this.isLeftOut(this.instance.length)) {
                             this.instance.length.setValue(length)
                             this.writeBytes(2, UInt16ToBuffer(length))
                         } else {
