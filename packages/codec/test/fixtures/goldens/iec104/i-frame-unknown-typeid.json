@@ -83,12 +83,14 @@
       {
         "id": "IEC104_I_Frame",
         "path": "messageTypeId",
-        "message": "Unknown messageTypeId"
+        "message": "Unknown messageTypeId",
+        "severity": "error"
       },
       {
         "id": "IEC104_I_Frame",
         "path": "IOA",
-        "message": "Illegal Type Id"
+        "message": "Illegal Type Id",
+        "severity": "error"
       }
     ]
   }

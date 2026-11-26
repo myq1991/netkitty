@@ -75,7 +75,8 @@
       {
         "id": "tls-handshake",
         "path": "messagedata",
-        "message": "Failed to parse handshake body: handshake body overrun"
+        "message": "Failed to parse handshake body: handshake body overrun",
+        "severity": "error"
       }
     ]
   },

@@ -152,3 +152,35 @@ test('an exception inside a field closure or its post handler is attributed to t
         {path: 'late', message: 'Decode error: late decode boom'}
     ])
 })
+
+// Every recorded error carries a severity so a UI can tell a defaulted field from a real problem:
+// decode → error; encode → info for a defaulted ('Not Found') field, warning for an adjusted/odd value
+// still written, error for an internal failure or an unknown layer.
+test('recorded errors carry a severity by phase and kind', async (): Promise<void> => {
+    const encoded: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {version: 5}}, {id: 'no-such-layer', data: {}}])
+    const severityOf: (id: string, message: string) => string | undefined = (id: string, message: string): string | undefined => encoded.errors.find((error: CodecErrorInfo): boolean => error.id === id && error.message === message)?.severity
+    assert.strictEqual(severityOf('eth', 'Not Found'), 'info')
+    assert.strictEqual(severityOf('ipv4', 'Not Found'), 'info')
+    assert.strictEqual(severityOf('ipv4', 'IPv4 version should be 4'), 'warning')
+    assert.strictEqual(severityOf('no-such-layer', 'Unknown protocol id: no-such-layer'), 'error')
+    assert.ok(encoded.errors.every((error: CodecErrorInfo): boolean => !!error.severity))
+
+    const bogusVersion: CodecEncodeResult = await codec.encode([{id: 'eth', data: {etherType: '0800'}}, {id: 'ipv4', data: {version: 5}}])
+    const decoded: any[] = await codec.decode(bogusVersion.packet)
+    const decodeErrors: CodecErrorInfo[] = decoded.flatMap((layer: any): CodecErrorInfo[] => layer.errors)
+    assert.ok(decodeErrors.length > 0)
+    assert.ok(decodeErrors.every((error: CodecErrorInfo): boolean => error.severity === 'error'))
+
+    const throwing: CodecEncodeResult = await new Codec([Throwing as any]).encode([{id: 'eth', data: {etherType: '88b5'}}, {id: 'throwing', data: {}}])
+    assert.ok(throwing.errors.filter((error: CodecErrorInfo): boolean => error.id === 'throwing').every((error: CodecErrorInfo): boolean => error.severity === 'error'))
+})
+
+test('a defaulted field is reported as exactly "Not Found" by every header (TLS used "Not found")', async (): Promise<void> => {
+    const messages: Set<string> = new Set()
+    for (const id of ['tls-alert', 'tls-appdata', 'tls-ccsp', 'tls-handshake']) {
+        const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {}}, {id: id, data: {}}])
+        result.errors.filter((error: CodecErrorInfo): boolean => error.id === id).forEach((error: CodecErrorInfo): Set<string> => messages.add(error.message))
+    }
+    assert.ok(messages.has('Not Found'))
+    assert.ok(!messages.has('Not found'))
+})

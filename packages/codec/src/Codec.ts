@@ -319,7 +319,7 @@ export class Codec {
             const input: CodecEncodeInput = inputs[layerIndex]
             const codecModuleConstructor: CodecModuleConstructor | undefined = this.#codecConstructorById.get(input.id)
             if (!codecModuleConstructor) {
-                reports.push({id: input.id, path: '', message: `Unknown protocol id: ${input.id}`})
+                reports.push({id: input.id, path: '', message: `Unknown protocol id: ${input.id}`, severity: 'error'})
                 continue
             }
             const codecModule: CodecModule = codecModuleConstructor.CREATE_INSTANCE(codecData, codecModules)

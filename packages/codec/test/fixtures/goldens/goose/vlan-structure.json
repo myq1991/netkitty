@@ -71,7 +71,8 @@
       {
         "id": "goose",
         "path": "goosePdu.stNum",
-        "message": "This INTEGER value shall have a range of 1 to 4294967295"
+        "message": "This INTEGER value shall have a range of 1 to 4294967295",
+        "severity": "error"
       }
     ]
   }

@@ -1,7 +1,7 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {CodecModule} from '../types/CodecModule'
 import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
-import {CodecErrorInfo} from '../types/CodecErrorInfo'
+import {CodecErrorInfo, CodecErrorSeverity} from '../types/CodecErrorInfo'
 import {PostHandlerItem} from '../types/PostHandlerItem'
 import {SortPostHandlers} from '../lib/SortPostHandlers'
 import {CodecData} from '../types/CodecData'
@@ -194,6 +194,10 @@ export abstract class BaseHeader {
     #activeFieldIndex: number = -1
 
     #activeFieldPhase: 'encode' | 'decode' = 'decode'
+
+    //Whether this instance is decoding or encoding; picks the default severity of recorded errors.
+    //Stays set after encode()/decode() return, so packet-level post handlers (which run later) inherit it.
+    #phase: 'encode' | 'decode' = 'decode'
 
     /**
      * Turn on byte-range collection for a dissect pass (call before decode()). Additive and
@@ -658,14 +662,25 @@ export abstract class BaseHeader {
      * Record encode/decode error
      * @param path
      * @param message
+     * @param severity defaults by phase: every decode error is 'error'; on encode, a missing field that
+     *   fell back to its default ('Not Found') is 'info', an internal exception is 'error', and anything
+     *   else recorded while still writing the layer (clamped values, odd-but-encodable values) is 'warning'
      * @protected
      */
-    protected recordError(path: string, message: string): void {
+    protected recordError(path: string, message: string, severity?: CodecErrorSeverity): void {
         this.errors.push({
             id: this.id,
             path: path,
-            message: message
+            message: message,
+            severity: severity ? severity : this.#defaultSeverity(message)
         })
+    }
+
+    #defaultSeverity(message: string): CodecErrorSeverity {
+        if (this.#phase === 'decode') return 'error'
+        if (message === 'Not Found') return 'info'
+        if (message.startsWith('Encode error:')) return 'error'
+        return 'warning'
     }
 
     /**
@@ -759,6 +774,7 @@ export abstract class BaseHeader {
      * Decode packet header field by field
      */
     public async decode(): Promise<void> {
+        this.#phase = 'decode'
         const paths: string[] | null = this.#byteRanges ? [] : null
         const decodes: (() => void | Promise<void>)[] = this.getFieldCodecs(this.SCHEMA as ProtocolFieldJSONSchema, 'decode', true, [], paths)
         for (let i: number = 0; i < decodes.length; i++) {
@@ -801,6 +817,7 @@ export abstract class BaseHeader {
      * Encode packet header field by field
      */
     public async encode(): Promise<void> {
+        this.#phase = 'encode'
         const encodes: (() => void | Promise<void>)[] = this.getFieldCodecs(this.SCHEMA as ProtocolFieldJSONSchema, 'encode', false)
         for (let i: number = 0; i < encodes.length; i++) {
             const encode: () => void | Promise<void> = encodes[i]

@@ -40,7 +40,7 @@ export class TLS_ApplicationData extends BaseHeader {
 
                 },
                 encode: (): void => {
-                    const contentType: Buffer = UInt8ToBuffer(this.instance.contentType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not found')))
+                    const contentType: Buffer = UInt8ToBuffer(this.instance.contentType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     this.writeBytes(0, contentType)
 
                 }
@@ -81,7 +81,7 @@ export class TLS_ApplicationData extends BaseHeader {
 
                 },
                 encode: (): void => {
-                    const version: string = this.instance.version.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not found'))
+                    const version: string = this.instance.version.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (version) {
                         case TLSver.SSL_3_0: {
                             const version: Buffer = UInt16ToBuffer(768)
@@ -123,7 +123,7 @@ export class TLS_ApplicationData extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    const length: Buffer = UInt16ToBuffer(this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not found')))
+                    const length: Buffer = UInt16ToBuffer(this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     this.writeBytes(3, length)
                 }
             },
@@ -137,7 +137,7 @@ export class TLS_ApplicationData extends BaseHeader {
 
                 },
                 encode: (): void => {
-                    const appData: Buffer = HexToBuffer(this.instance.appData.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not found')))
+                    const appData: Buffer = HexToBuffer(this.instance.appData.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     this.writeBytes(5, appData)
                 }
             }

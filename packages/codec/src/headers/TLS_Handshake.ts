@@ -389,7 +389,7 @@ export class TLS_Handshake extends BaseHeader {
                 },
                 encode: (): void => {
 
-                    const contentType: Buffer = UInt8ToBuffer(this.instance.contentType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not found')))
+                    const contentType: Buffer = UInt8ToBuffer(this.instance.contentType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     this.writeBytes(0, contentType)
 
                 }
@@ -430,7 +430,7 @@ export class TLS_Handshake extends BaseHeader {
 
                 },
                 encode: (): void => {
-                    const version: string = this.instance.version.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not found'))
+                    const version: string = this.instance.version.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (version) {
                         case TLSver.SSL_3_0: {
                             const version: Buffer = UInt16ToBuffer(768)
@@ -472,7 +472,7 @@ export class TLS_Handshake extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    const length: Buffer = UInt16ToBuffer(this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not found')))
+                    const length: Buffer = UInt16ToBuffer(this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     this.writeBytes(3, length)
                 }
             },
@@ -617,7 +617,7 @@ export class TLS_Handshake extends BaseHeader {
                     this.instance.handshakeLength.setValue(BufferToUInt32(this.readBytes(6, 3)))
                 },
                 encode: (): void => {
-                    const length1: number = (this.instance.handshakeLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not found')))
+                    const length1: number = (this.instance.handshakeLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     const length2: string = length1.toString(16).padStart(6, '0')
                     const length3: Buffer = HexToBuffer(length2)
                     this.writeBytes(6, length3)
@@ -671,7 +671,7 @@ export class TLS_Handshake extends BaseHeader {
                     raw: {type: 'string', contentEncoding: 'hex', label: 'Unparsed Body'}
                 },
                 decode: (): void => {
-                    const handshakeLength: number = (this.instance.handshakeLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not found')))
+                    const handshakeLength: number = (this.instance.handshakeLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     //handshakeLength describes the whole (possibly reassembled) message, which may
                     //span multiple TLS records. The body carried by THIS record is bounded by the
                     //record-layer length minus the 4-byte handshake header (type + 3-byte length);
@@ -702,7 +702,7 @@ export class TLS_Handshake extends BaseHeader {
                     }
                     const handshakeType: string = this.instance.handshakeType.getValue()
                     const parts: Buffer[] = []
-                    parts.push(this.tlsVersionStringToBuffer(md.version.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not found'))))
+                    parts.push(this.tlsVersionStringToBuffer(md.version.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
                     parts.push(HexToBuffer(md.random.getValue('')))
                     const sessionId: Buffer = HexToBuffer(md.sessionId.getValue(''))
                     parts.push(UInt8ToBuffer(sessionId.length), sessionId)

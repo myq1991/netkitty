@@ -20,7 +20,7 @@ export {type CodecSchema} from './types/CodecSchema'
 export {type HeaderTreeNode} from './types/HeaderTreeNode'
 export {type CodecModuleConstructor} from './types/CodecModuleConstructor'
 export {type CodecModule} from './types/CodecModule'
-export {type CodecErrorInfo} from './types/CodecErrorInfo'
+export {type CodecErrorInfo, type CodecErrorSeverity} from './types/CodecErrorInfo'
 export {type NextLayer, type ConsistencyIssue} from './types/LayerGraph'
 export {type DissectionField, type DissectionLayer} from './types/Dissection'
 /**

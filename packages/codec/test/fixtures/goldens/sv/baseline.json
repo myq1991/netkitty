@@ -29,12 +29,14 @@
       {
         "id": "sv",
         "path": "svPdu",
-        "message": "Failed to parse Sampled Values PDU: Invalid length"
+        "message": "Failed to parse Sampled Values PDU: Invalid length",
+        "severity": "error"
       },
       {
         "id": "sv",
         "path": "svPdu.noASDU",
-        "message": "Not Found"
+        "message": "Not Found",
+        "severity": "error"
       }
     ]
   }
