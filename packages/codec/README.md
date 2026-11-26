@@ -65,8 +65,9 @@ Lengths, counts and checksums you leave out are computed, and a parent's demux f
 EtherType (`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap`), the IPv4 `protocol`, the IPv6 `nxt` — is filled
 from the layer that follows (eth before LLC gets the IEEE 802.3 length instead). A value you do supply,
 0 included, is always written as given, so a wrong checksum or length can be crafted on purpose. Leave a
-field out (do not send `''` or `null`: type coercion turns those into 0) to have it computed. `encode`
-works on copies: the input objects you pass are never changed.
+field out to have it computed: on an integer field `null` is coerced to 0 (and written as 0) and `''`
+fails validation, while on a hex field `''` and `null` count as left out. `encode` works on copies: the
+input objects you pass are never changed.
 
 ```ts
 const {packet} = await codec.encode([
