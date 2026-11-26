@@ -115,6 +115,54 @@ test('TLS ChangeCipherSpec record (real capture): decode + round-trip', async ()
     assert.strictEqual(ccs.change_cipher_spec_message, '01')
 })
 
+// A real ServerHelloDone on its own: its body is empty (RFC 5246 7.4.5). The decoded tree carries an
+// empty raw body, which re-encoded as a 6-octet Hello skeleton instead.
+test('TLS ServerHelloDone record (real capture): empty body decodes and round-trips', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('tls/server-hello-done').buffer)
+    const hs: any = Layer(decoded, 'tls-handshake').data
+    assert.strictEqual(hs.handshakeType, 'ServerHelloDone')
+    assert.strictEqual(hs.length, 4)
+    assert.strictEqual(hs.handshakeLength, 0)
+    assert.deepStrictEqual(hs.messagedata, {raw: ''})
+})
+
+// Only a ClientHello or ServerHello body is built from fields; any other handshake type writes its raw
+// body, empty when left out. A handshake built from nothing is a HelloRequest, whose body is empty
+// (RFC 5246 7.4.1.1): 16 0303 0004 | 00 000000.
+test('TLS handshake body follows the handshake type when messagedata is left out', async (): Promise<void> => {
+    const encode: (data: any) => Promise<CodecEncodeResult> = (data: any): Promise<CodecEncodeResult> => codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 443}}, {id: 'tls-handshake', data: data}])
+    assert.strictEqual((await encode({})).packet.subarray(54).toString('hex'), '160303000400000000')
+    const types: [string, string][] = [
+        ['HelloRequest', '00'], ['NewSessionTicket', '04'], ['EncryptedExtensions', '08'], ['Certificate', '0b'], ['ServerKeyExchange', '0c'],
+        ['CertificateRequest', '0d'], ['ServerHelloDone', '0e'], ['CertificateVerify', '0f'], ['ClientKeyExchange', '10'], ['Finished', '14'], ['3', '03']
+    ]
+    for (const [handshakeType, code] of types) {
+        const result: CodecEncodeResult = await encode({handshakeType: handshakeType})
+        assert.strictEqual(result.packet.subarray(54).toString('hex'), `1603030004${code}000000`, handshakeType)
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.severity !== 'info'), [], handshakeType)
+    }
+    //A raw body is written as given.
+    assert.strictEqual((await encode({handshakeType: 'Finished', messagedata: {raw: 'aabbcc'}})).packet.subarray(54).toString('hex'), '160303000714000003aabbcc')
+    //Hello fields given for another type are not written, and reported.
+    const misplaced: CodecEncodeResult = await encode({handshakeType: 'ServerHelloDone', messagedata: {version: 'TLS1.2', random: '00'.repeat(32)}})
+    assert.strictEqual(misplaced.packet.subarray(54).toString('hex'), '16030300040e000000')
+    assert.deepStrictEqual(misplaced.errors.filter((error: any): boolean => error.severity === 'warning').map((error: any): string => error.path), ['messagedata.version', 'messagedata.random'])
+})
+
+// A Hello built from its type alone fills the fixed-width fields left out with zeros of their size (a
+// 32-octet random, the null cipher suite and compression method), so it re-opens as a structured Hello.
+test('TLS ClientHello and ServerHello built from their type alone re-decode as structured Hellos', async (): Promise<void> => {
+    for (const [handshakeType, tail] of [['ClientHello', '00000000'], ['ServerHello', '00000000']]) {
+        const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 443}}, {id: 'tls-handshake', data: {handshakeType: handshakeType}}])
+        const code: string = handshakeType === 'ClientHello' ? '01' : '02'
+        assert.strictEqual(packet.subarray(54).toString('hex'), `160303002a${code}000026` + '0000' + '00'.repeat(32) + tail, handshakeType)
+        const layer: CodecDecodeResult = Layer(await codec.decode(packet), 'tls-handshake')
+        assert.deepStrictEqual(layer.errors, [], handshakeType)
+        assert.strictEqual((layer.data as any).messagedata.random, '00'.repeat(32), handshakeType)
+        assert.strictEqual((layer.data as any).messagedata.raw, undefined, `${handshakeType} must decode structured`)
+    }
+})
+
 // Every record Length (and the handshake / heartbeat inner lengths) left out is computed from what the
 // layer writes, so each capture re-encodes to its own bytes. Two records in one segment
 // (handshake-fragment) each count only their own body, not the record that follows.
@@ -125,7 +173,8 @@ test('TLS computes record lengths left out, reproducing the captures', async ():
         ['tls/record-2', ['length']],
         ['tls/clienthello', ['length', 'handshakeLength']],
         ['tls/heartbeat', ['length', 'payloadLength']],
-        ['tls/handshake-fragment', ['length']]
+        ['tls/handshake-fragment', ['length']],
+        ['tls/server-hello-done', ['length', 'handshakeLength']]
     ]
     for (const [name, fields] of cases) {
         const layers: CodecEncodeInput[] = await fixtureLayers(name)
@@ -152,13 +201,13 @@ test('TLS writes explicit lengths as given, zero included', async (): Promise<vo
 
 // A TLS record added with nothing filled in (content type and TLS 1.2 version default) re-opens as the
 // same record type with its computed length. Left-out bodies are empty, except the one-octet
-// ChangeCipherSpec message (default 0x01) and the ClientHello skeleton the handshake encoder writes.
+// ChangeCipherSpec message (default 0x01).
 test('TLS records built from defaults re-decode as themselves', async (): Promise<void> => {
     const expected: [string, {[field: string]: number}][] = [
         ['tls-alert', {length: 2}],
         ['tls-appdata', {length: 0}],
         ['tls-ccsp', {length: 1}],
-        ['tls-handshake', {length: 10, handshakeLength: 6}],
+        ['tls-handshake', {length: 4, handshakeLength: 0}],
         ['tls-heartbeat', {length: 3, payloadLength: 0}]
     ]
     for (const [id, lengths] of expected) {

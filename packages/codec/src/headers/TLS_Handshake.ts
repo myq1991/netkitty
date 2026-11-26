@@ -741,14 +741,26 @@ export class TLS_Handshake extends BaseHeader {
                         return
                     }
                     const handshakeType: string = this.instance.handshakeType.getValue()
+                    //Only a ClientHello or ServerHello body is built from fields. Any other type's body is
+                    //its raw bytes, empty when left out: a HelloRequest or ServerHelloDone has no body
+                    //(RFC 5246 7.4.1.1, 7.4.5). Hello fields given for it are reported, not written.
+                    if (handshakeType !== HandshakeType.Handshake_2 && handshakeType !== HandshakeType.Handshake_3) {
+                        for (const field of ['version', 'random', 'sessionId', 'cipherSuites', 'cipherSuite', 'compressionMethods', 'compressionMethod', 'extensions']) {
+                            if (!md[field].isUndefined()) this.recordError(md[field].getPath(), 'Only a ClientHello or ServerHello body carries this field, not written')
+                        }
+                        if (!this.isLeftOut(md.raw)) this.writeBytes(9, HexToBuffer(md.raw.getValue().toString()))
+                        return
+                    }
+                    //Left out, the fixed-width Hello fields are zeros of their size (a 32-octet random, the
+                    //null cipher suite and compression method), so the body still parses as a Hello.
                     const parts: Buffer[] = []
                     parts.push(this.tlsVersionStringToBuffer(md.version.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
-                    parts.push(HexToBuffer(md.random.getValue('')))
+                    parts.push(this.isLeftOut(md.random) ? Buffer.alloc(32, 0) : HexToBuffer(md.random.getValue()))
                     const sessionId: Buffer = HexToBuffer(md.sessionId.getValue(''))
                     parts.push(UInt8ToBuffer(sessionId.length), sessionId)
                     if (handshakeType === HandshakeType.Handshake_3) {
-                        parts.push(HexToBuffer(md.cipherSuite.getValue('')))
-                        parts.push(HexToBuffer(md.compressionMethod.getValue('')))
+                        parts.push(this.isLeftOut(md.cipherSuite) ? Buffer.alloc(2, 0) : HexToBuffer(md.cipherSuite.getValue()))
+                        parts.push(this.isLeftOut(md.compressionMethod) ? Buffer.alloc(1, 0) : HexToBuffer(md.compressionMethod.getValue()))
                     } else {
                         const cipherSuites: Buffer = Buffer.concat((md.cipherSuites.getValue([]) as string[]).map((code: string): Buffer => HexToBuffer(code)))
                         parts.push(UInt16ToBuffer(cipherSuites.length), cipherSuites)

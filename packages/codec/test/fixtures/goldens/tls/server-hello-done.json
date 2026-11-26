@@ -1,0 +1,81 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "00:00:00:00:00:00",
+      "smac": "00:00:00:00:00:00",
+      "etherType": "86dd"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv6",
+    "data": {
+      "version": 6,
+      "tclass": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "flow": 0,
+      "plen": 41,
+      "nxt": 6,
+      "hllm": 64,
+      "sip": "0000:0000:0000:0000:0000:0000:0000:0001",
+      "dip": "0000:0000:0000:0000:0000:0000:0000:0001"
+    },
+    "errors": []
+  },
+  {
+    "id": "tcp",
+    "data": {
+      "srcport": 389,
+      "dstport": 37386,
+      "seq": 1739314982,
+      "ack": 4262605256,
+      "hdrLen": 32,
+      "flags": {
+        "res": 0,
+        "ae": false,
+        "cwr": false,
+        "ece": false,
+        "urg": false,
+        "ack": true,
+        "push": true,
+        "rst": false,
+        "syn": false,
+        "fin": false
+      },
+      "window": 342,
+      "checksum": 49,
+      "urgPtr": 0,
+      "options": [
+        {
+          "option": "NOP"
+        },
+        {
+          "option": "NOP"
+        },
+        {
+          "option": "TS",
+          "tsval": 37269543,
+          "tsecr": 37269543
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "id": "tls-handshake",
+    "data": {
+      "contentType": 22,
+      "version": "TLS1.2",
+      "length": 4,
+      "handshakeType": "ServerHelloDone",
+      "handshakeLength": 0,
+      "messagedata": {
+        "raw": ""
+      }
+    },
+    "errors": []
+  }
+]

@@ -350,6 +350,7 @@ const CHECKSUM_NOT_CAPTURED: string[] = [
     'stun/binding-request',
     'stun/binding-response',
     'tls/change-cipher-spec',
+    'tls/server-hello-done',
     'syslog/rfc5424',
     'tacacs/authen-start',
     'tftp/read-request',

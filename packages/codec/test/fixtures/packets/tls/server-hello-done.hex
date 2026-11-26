@@ -1,0 +1,4 @@
+# TLS 1.2 ServerHelloDone record alone in a TCP segment (LDAP StartTLS over IPv6, tcp:389): 16 0303 0004 0e 000000, an empty body.
+# tshark: frame.protocols eth:ethertype:ipv6:tcp:tls, "Server Hello Done"; loopback TCP checksum offloaded (partial 0x0031, calculated 0xf147).
+# source: real capture, Wireshark sample ldap-ssl.pcapng frame 13 (filter: tls.handshake.type == 14)
+00000000000000000000000086dd600000000029064000000000000000000000000000000001000000000000000000000000000000010185920a67abd726fe1231c880180156003100000101080a0238b0270238b02716030300040e000000
