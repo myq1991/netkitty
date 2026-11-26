@@ -49,6 +49,8 @@ export class TLS_Heartbeat extends BaseHeader {
             version: {
                 type: 'string',
                 label: 'Version',
+                //Closed set: decode stores one of these names, or '0' for an unrecognized version.
+                enum: [...Object.values(TLSver), '0'],
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -103,6 +105,8 @@ export class TLS_Heartbeat extends BaseHeader {
                         }
                             break
                         default: {
+                            //'0' is what decode stores for an unrecognized version; anything else is not a version.
+                            if (`${version}` !== '0') this.recordError(this.instance.version.getPath(), `Unknown TLS version '${version}', encoded as 0`, 'error')
                             this.writeBytes(1, UInt16ToBuffer(0))
                         }
                     }
@@ -154,8 +158,11 @@ export class TLS_Heartbeat extends BaseHeader {
                         }
                             break
                         default: {
+                            //Not a known name: a numeric type (what decode stores for an unnamed one).
                             const heartbeatType1: number = parseInt(heartbeatType)
-                            this.writeBytes(5, UInt8ToBuffer(heartbeatType1))
+                            const known: boolean = /^\d+$/.test(`${heartbeatType}`) && heartbeatType1 <= 255
+                            if (!known) this.recordError(this.instance.heartbeatType.getPath(), `Unknown heartbeat type '${heartbeatType}', encoded as 0`, 'error')
+                            this.writeBytes(5, UInt8ToBuffer(known ? heartbeatType1 : 0))
                         }
                     }
                 }

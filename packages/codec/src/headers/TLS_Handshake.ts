@@ -397,6 +397,8 @@ export class TLS_Handshake extends BaseHeader {
             version: {
                 type: 'string',
                 label: 'Legacy Version',
+                //Closed set: decode stores one of these names, or '0' for an unrecognized version.
+                enum: [...Object.values(TLSver), '0'],
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -458,6 +460,8 @@ export class TLS_Handshake extends BaseHeader {
                         }
                             break
                         default: {
+                            //'0' is what decode stores for an unrecognized version; anything else is not a version.
+                            if (`${version}` !== '0') this.recordError(this.instance.version.getPath(), `Unknown TLS version '${version}', encoded as 0`, 'error')
                             this.writeBytes(1, UInt16ToBuffer(0))
                         }
                     }
@@ -601,8 +605,11 @@ export class TLS_Handshake extends BaseHeader {
                         }
                             break
                         default: {
+                            //Not a known name: a numeric type (what decode stores for an unnamed one).
                             const handshakeType1: number = parseInt(handshakeType)
-                            this.writeBytes(5, UInt8ToBuffer(handshakeType1))
+                            const known: boolean = /^\d+$/.test(`${handshakeType}`) && handshakeType1 <= 255
+                            if (!known) this.recordError(this.instance.handshakeType.getPath(), `Unknown handshake type '${handshakeType}', encoded as 0`, 'error')
+                            this.writeBytes(5, UInt8ToBuffer(known ? handshakeType1 : 0))
                         }
 
                     }

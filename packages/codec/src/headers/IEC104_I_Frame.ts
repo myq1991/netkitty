@@ -114,14 +114,18 @@ export class IEC104_I_Frame extends BaseHeader {
 
                 },
                 encode: (): void => {
-                    const controlType: string = this.instance.apciType.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    const controlType: string = this.instance.apciType.getValue('I-Format', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (controlType) {
                         case 'I-Format': {
                             this.writeBits(2, 1, 7, 1, 0)
                         }
                             break
                         default: {
-                            this.writeBits(5, 1, 7, 1, this.instance.apciType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
+                            //Not the label: the raw format bit decode stores for an illegal frame (0/1).
+                            //It lives in the first control octet (offset 2), like the I-Format case.
+                            const formatBit: number = /^[01]$/.test(`${controlType}`) ? Number(controlType) : NaN
+                            if (formatBit !== 0 && formatBit !== 1) this.recordError(this.instance.apciType.getPath(), `Unknown APCI type '${controlType}', encoded as I-Format`, 'error')
+                            this.writeBits(2, 1, 7, 1, formatBit === 1 ? 1 : 0)
                         }
                     }
                 }

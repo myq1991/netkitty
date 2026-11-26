@@ -48,6 +48,8 @@ export class TLS_ChangeCipherSpec extends BaseHeader {
             version: {
                 type: 'string',
                 label: 'Legacy Version',
+                //Closed set: decode stores one of these names, or '0' for an unrecognized version.
+                enum: [...Object.values(TLSver), '0'],
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -109,6 +111,8 @@ export class TLS_ChangeCipherSpec extends BaseHeader {
                         }
                             break
                         default: {
+                            //'0' is what decode stores for an unrecognized version; anything else is not a version.
+                            if (`${version}` !== '0') this.recordError(this.instance.version.getPath(), `Unknown TLS version '${version}', encoded as 0`, 'error')
                             this.writeBytes(1, UInt16ToBuffer(0))
                         }
                     }

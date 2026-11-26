@@ -100,7 +100,7 @@ export class IEC104_U_Frame extends BaseHeader {
                     }
                 },
                 encode: (): void => {
-                    const controlType: string = this.instance.apciType.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    const controlType: string = this.instance.apciType.getValue('00000000', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (controlType) {
                         case 'U-Format Type:Test Frame Activation': {
                             this.writeBytes(2, UInt32ToBuffer(1124073472))
@@ -127,7 +127,14 @@ export class IEC104_U_Frame extends BaseHeader {
                         }
                             break
                         default: {
-                            this.writeBytes(2, HexToBuffer(this.instance.apciType.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
+                            //Not a known label: the verbatim 4-octet control word decode stores for an
+                            //unrecognized U-frame. Anything else cannot be encoded; keep the 4-octet framing.
+                            if (/^[0-9a-fA-F]{8}$/.test(`${controlType}`)) {
+                                this.writeBytes(2, HexToBuffer(controlType))
+                            } else {
+                                this.recordError(this.instance.apciType.getPath(), `Unknown APCI type '${controlType}', control field encoded as 00000000`, 'error')
+                                this.writeBytes(2, Buffer.alloc(4, 0))
+                            }
                         }
                     }
                 }

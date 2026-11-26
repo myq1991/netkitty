@@ -66,10 +66,12 @@ export class GELF extends BaseHeader {
                 //Discriminant chosen at decode from the leading magic (chunked / gzip / uncompressed).
                 //It writes no bytes; on encode it is honored when supplied, else inferred from which
                 //form-specific fields are present (a chunk has a Message ID; a gzip form has payload).
-                //No enum: it never gates re-encoding of a decoded value.
+                //A closed enum: decode only ever yields these three, and any other value would match no
+                //form-specific field, silently encoding an empty layer.
                 form: {
                     type: 'string',
                     label: 'Form',
+                    enum: ['chunked', 'gzip', 'uncompressed'],
                     decode: function (this: GELF): void {
                         this.instance.form.setValue(this.#detectForm())
                     },
@@ -79,6 +81,9 @@ export class GELF extends BaseHeader {
                             if (this.instance.messageId.getValue() !== undefined) form = 'chunked'
                             else if (this.instance.payload.getValue() !== undefined) form = 'gzip'
                             else form = 'uncompressed'
+                        }
+                        if (form !== 'chunked' && form !== 'gzip' && form !== 'uncompressed') {
+                            this.recordError(this.instance.form.getPath(), `Unknown form '${form}', no GELF payload encoded`, 'error')
                         }
                         this.instance.form.setValue(form)
                     }

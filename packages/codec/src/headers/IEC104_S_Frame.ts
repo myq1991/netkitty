@@ -89,14 +89,17 @@ export class IEC104_S_Frame extends BaseHeader {
                     }
                 },
                 encode: (): void => {
-                    const controlType: string = this.instance.apciType.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    const controlType: string = this.instance.apciType.getValue('S-Format', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (controlType) {
                         case 'S-Format': {
                             this.writeBits(2, 1, 7, 1, 1)
                         }
                             break
                         default: {
-                            this.writeBits(2, 1, 7, 1, this.instance.apciType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
+                            //Not the label: the raw format bit decode stores for an illegal frame (0/1).
+                            const formatBit: number = /^[01]$/.test(`${controlType}`) ? Number(controlType) : NaN
+                            if (formatBit !== 0 && formatBit !== 1) this.recordError(this.instance.apciType.getPath(), `Unknown APCI type '${controlType}', encoded as S-Format`, 'error')
+                            this.writeBits(2, 1, 7, 1, formatBit === 0 ? 0 : 1)
                         }
                     }
                 }

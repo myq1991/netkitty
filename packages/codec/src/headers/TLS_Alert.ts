@@ -81,6 +81,8 @@ export class TLS_Alert extends BaseHeader {
             version: {
                 type: 'string',
                 label: 'Legacy Version',
+                //Closed set: decode stores one of these names, or '0' for an unrecognized version.
+                enum: [...Object.values(TLSver), '0'],
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -141,6 +143,8 @@ export class TLS_Alert extends BaseHeader {
                         }
                             break
                         default: {
+                            //'0' is what decode stores for an unrecognized version; anything else is not a version.
+                            if (`${version}` !== '0') this.recordError(this.instance.version.getPath(), `Unknown TLS version '${version}', encoded as 0`, 'error')
                             this.writeBytes(1, UInt16ToBuffer(0))
                         }
                     }
@@ -196,8 +200,10 @@ export class TLS_Alert extends BaseHeader {
                         }
                             break
                         default: {
+                            //Not a known name: a numeric level (what decode stores for an unnamed one).
                             const type1: number = parseInt(type, 10)
-                            this.writeBytes(5, UInt8ToBuffer(type1))
+                            if (!/^\d+$/.test(`${type}`) || type1 > 255) this.recordError(this.instance.levelType.getPath(), `Unknown alert level '${type}', encoded as 0`, 'error')
+                            this.writeBytes(5, UInt8ToBuffer(/^\d+$/.test(`${type}`) && type1 <= 255 ? type1 : 0))
                         }
                     }
                 }
@@ -526,8 +532,11 @@ export class TLS_Alert extends BaseHeader {
                         }
                             break
                         default: {
+                            //Not a known name: a numeric description (what decode stores for an unnamed one).
                             const type1: number = parseInt(type, 10)
-                            const type2: Buffer = UInt8ToBuffer(type1)
+                            const known: boolean = /^\d+$/.test(`${type}`) && type1 <= 255
+                            if (!known) this.recordError(this.instance.descriptionType.getPath(), `Unknown alert description '${type}', encoded as 0`, 'error')
+                            const type2: Buffer = UInt8ToBuffer(known ? type1 : 0)
                             this.writeBytes(6, type2)
                         }
                     }

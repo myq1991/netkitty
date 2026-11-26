@@ -184,3 +184,55 @@ test('a defaulted field is reported as exactly "Not Found" by every header (TLS 
     assert.ok(messages.has('Not Found'))
     assert.ok(!messages.has('Not found'))
 })
+
+// N9: a field whose value selects how a layer is encoded must not accept a value that selects nothing.
+// gelf.form is a closed set (decode only yields these three): an unknown form used to encode a 0-byte
+// GELF layer with no error, so the layer silently vanished on re-decode.
+test('GELF form is a closed enum; an unknown form is rejected instead of encoding an empty layer', async (): Promise<void> => {
+    const formSchema: any = codec.CODEC_SCHEMAS.find((codecSchema: any): boolean => codecSchema.id === 'gelf')!.schema.properties!.form
+    assert.deepStrictEqual(formSchema.enum, ['chunked', 'gzip', 'uncompressed'])
+    const stack: (form?: string) => {id: string, data: any}[] = (form?: string): {id: string, data: any}[] => [
+        {id: 'eth', data: {etherType: '0800'}}, {id: 'ipv4', data: {protocol: 17}}, {id: 'udp', data: {dstport: 12201}},
+        {id: 'gelf', data: form === undefined ? {message: '7b7d'} : {form: form, message: '7b7d'}}
+    ]
+    for (const form of ['test', 'zlib', 'plain']) {
+        await assert.rejects(codec.encode(stack(form)), (e: any): boolean => e.name === 'CodecSchemaValidateError' && e.layerId === 'gelf' && e.path === 'form')
+    }
+    for (const form of [undefined, 'uncompressed', 'chunked']) {
+        const result: CodecEncodeResult = await codec.encode(stack(form))
+        const decoded: any[] = await codec.decode(result.packet)
+        assert.ok(decoded.some((layer: any): boolean => layer.id === 'gelf'), `form ${form} should re-decode as gelf`)
+    }
+})
+
+// Name-valued fields whose domain is open (a known name, or the numeric code decode stores for an
+// unnamed one) cannot be a hard enum; an unrecognized name is reported as an error instead of being
+// silently encoded as 0.
+test('TLS / IEC 104 name fields report an unknown name instead of silently encoding 0', async (): Promise<void> => {
+    const tcpStack: {id: string, data: any}[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {}}]
+    const cases: {id: string, data: any, path: string}[] = [
+        {id: 'tls-alert', data: {levelType: 'bogus'}, path: 'levelType'},
+        {id: 'tls-alert', data: {descriptionType: 'bogus'}, path: 'descriptionType'},
+        {id: 'tls-handshake', data: {handshakeType: 'bogus'}, path: 'handshakeType'},
+        {id: 'tls-heartbeat', data: {heartbeatType: 'bogus'}, path: 'heartbeatType'},
+        {id: 'IEC104_I_Frame', data: {apciType: 'bogus'}, path: 'apciType'},
+        {id: 'IEC104_S_Frame', data: {apciType: 'bogus'}, path: 'apciType'},
+        {id: 'IEC104_U_Frame', data: {apciType: 'bogus'}, path: 'apciType'}
+    ]
+    for (const {id, data, path} of cases) {
+        const result: CodecEncodeResult = await codec.encode([...tcpStack, {id: id, data: data}])
+        assert.ok(result.errors.some((error: CodecErrorInfo): boolean => error.id === id && error.path === path && error.severity === 'error' && /^Unknown/.test(error.message)), `${id}.${path}`)
+    }
+    //A numeric code (what decode stores for an unnamed value) is still encoded verbatim, unreported.
+    const numeric: CodecEncodeResult = await codec.encode([...tcpStack, {id: 'tls-alert', data: {levelType: '7', descriptionType: '200'}}])
+    assert.deepStrictEqual(numeric.errors.filter((error: CodecErrorInfo): boolean => error.id === 'tls-alert' && /^Unknown/.test(error.message)), [])
+    assert.strictEqual(numeric.packet.subarray(54 + 5, 54 + 7).toString('hex'), '07c8')
+    //The record-level TLS version is a closed set (names, or '0' for an unrecognized one).
+    await assert.rejects(codec.encode([...tcpStack, {id: 'tls-alert', data: {version: 'TLS9'}}]), (e: any): boolean => e.path === 'version')
+})
+
+test('IEC 104 S-frame left without apciType encodes the S-format bit (it encoded the I-format bit)', async (): Promise<void> => {
+    const encode: (data: any) => Promise<CodecEncodeResult> = (data: any): Promise<CodecEncodeResult> => codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {}}, {id: 'IEC104_S_Frame', data: data}])
+    assert.strictEqual((await encode({})).packet.toString('hex'), (await encode({apciType: 'S-Format'})).packet.toString('hex'))
+    assert.strictEqual((await encode({})).packet.toString('hex') === (await encode({apciType: '0'})).packet.toString('hex'), false)
+})
