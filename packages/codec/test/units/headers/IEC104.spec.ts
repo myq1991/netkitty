@@ -253,3 +253,19 @@ test('IEC104 I-frame built from defaults re-decodes as an I-frame', async (): Pr
     assert.strictEqual(frame.startByte, 104)
     assert.strictEqual(frame.apduLength, 10)
 })
+
+// A fuzzed I-frame (from iec104/i-frame-mdp-tb): type id 40 (M_EP_TF_1) with the CP56Time2a day and month
+// at 0. Its decoded tree failed encode validation ("IOA[0].SPI must have required property 'SPI'": no IOA
+// variant matched) because the type-40 variant required SPE bits (SIE/SIF) decode never fills, and the
+// time fields rejected day and month 0. Types 38, 70 and 101 had the same mismatch between the variant's
+// field names and the ones decode fills; 39, 103, 107 and 126 only the day/month range.
+test('IEC104 decoded I-frame trees pass encode validation', async (): Promise<void> => {
+    const frame: string = 'ffffa5ffffff00112265445508004500003f00d64000400626b70a0055010a0000023039096400000001004100015018ffffd57d00006815000000002801030001007200008000000000002500'
+    for (const typeId of [40, 38, 39, 70, 101, 103, 107, 126]) {
+        const hex: string = frame.replace('6815000000002801', `681500000000${typeId.toString(16).padStart(2, '0')}01`)
+        const decoded: CodecDecodeResult[] = await codec.decode(Buffer.from(hex, 'hex'))
+        const item: any = (Layer(decoded, 'IEC104_I_Frame').data as any).IOA[0]
+        const {packet}: CodecEncodeResult = await codec.encode(decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data})))
+        assert.deepStrictEqual((Layer(await codec.decode(packet), 'IEC104_I_Frame').data as any).IOA[0], item, `type ${typeId}`)
+    }
+})

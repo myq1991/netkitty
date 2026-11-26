@@ -290,6 +290,9 @@ export class IEC104_I_Frame extends BaseHeader {
                     this.writeBytes(10, UInt16ToBuffer(number))
                 }
             },
+            //The CP56Time2a / CP16Time2a time fields accept their full wire width (milliseconds 16 bits,
+            //minutes 6, hours 5, day 5, month 4, year 7): a malformed frame decodes to e.g. day 0 or
+            //month 13 and must still re-encode, so calendar ranges are not enforced here.
             IOA: {
                 type: 'array',
                 label: 'Information Object Address',
@@ -796,13 +799,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -820,7 +823,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -831,7 +834,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -843,14 +846,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'SPI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -900,13 +903,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -924,7 +927,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -935,7 +938,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -947,14 +950,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'DPI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1016,13 +1019,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1040,7 +1043,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1051,7 +1054,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1063,14 +1066,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'VTI', 'T', 'OV', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1126,13 +1129,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1150,7 +1153,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1161,7 +1164,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1173,14 +1176,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'BSI', 'OV', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1236,13 +1239,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1260,7 +1263,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1271,7 +1274,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1283,14 +1286,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'NVA', 'OV', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1346,13 +1349,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1370,7 +1373,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1381,7 +1384,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1393,14 +1396,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'SVA', 'OV', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1454,13 +1457,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1478,7 +1481,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1489,7 +1492,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1501,14 +1504,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'IEEE_STD_754', 'OV', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1558,13 +1561,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1582,7 +1585,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1593,7 +1596,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1605,14 +1608,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'BCR', 'SQ', 'CY', 'CA', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1668,19 +1671,19 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Milliseconds_56: {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1698,7 +1701,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1709,7 +1712,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1721,17 +1724,17 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
-                            required: ['address', 'ES', 'EI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
+                            required: ['address', 'ES', 'EI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds_16', 'Milliseconds_56', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
                         },
                         //带时标CP56time2a的继电器保护装置成组启动事件 M_EP_TE_1 = SEP + QDP + CP16Time2a +CP56Time2a
                         {
@@ -1814,19 +1817,19 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Milliseconds_56: {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1844,7 +1847,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1855,7 +1858,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -1867,14 +1870,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'GS', 'SL1', 'SL2', 'SL3', 'SIE', 'SIF', 'EI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds_16', 'Milliseconds_56', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -1948,19 +1951,19 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Milliseconds_56: {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -1978,7 +1981,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -1989,7 +1992,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2001,17 +2004,17 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
-                            required: ['address', 'GC', 'CL1', 'CL2', 'CL3', 'SIE', 'SIF', 'EI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds_16', 'Milliseconds_56', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
+                            required: ['address', 'GC', 'CL1', 'CL2', 'CL3', 'EI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds_16', 'Milliseconds_56', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
                         },
                         //单命令 C_SC_NA_1 = SCO
                         {
@@ -2256,13 +2259,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2280,7 +2283,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2291,7 +2294,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2303,14 +2306,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'SCS', 'QU', 'S_OR_E', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -2348,13 +2351,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2372,7 +2375,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2383,7 +2386,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2395,14 +2398,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'DCS', 'QU', 'S_OR_E', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -2440,13 +2443,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2464,7 +2467,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2475,7 +2478,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2487,14 +2490,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'RCS', 'QU', 'S_OR_E', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -2532,13 +2535,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2556,7 +2559,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2567,7 +2570,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2579,14 +2582,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'NVA', 'QL', 'S_OR_E', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -2624,13 +2627,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2648,7 +2651,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2659,7 +2662,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2671,14 +2674,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'SVA', 'QL', 'S_OR_E', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -2714,13 +2717,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2738,7 +2741,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2749,7 +2752,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2761,14 +2764,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'IEEE_STD_754', 'QL', 'S_OR_E', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -2794,13 +2797,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2818,7 +2821,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2829,7 +2832,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -2841,14 +2844,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'BSI', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -2864,20 +2867,20 @@ export class IEC104_I_Frame extends BaseHeader {
                                     minimum: 0,
                                     maximum: 16777215
                                 },
-                                COI: {
+                                COI_R: {
                                     type: 'integer',
                                     label: 'Cause Of Initialization',
                                     minimum: 0,
                                     maximum: 127
                                 },
-                                LPC: {
+                                COI_I: {
                                     type: 'integer',
                                     label: 'Local Parameter Change Flag',
                                     minimum: 0,
                                     maximum: 1
                                 }
                             },
-                            required: ['address', 'BSI', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
+                            required: ['address', 'COI_R', 'COI_I']
                         },
                         //总召唤命令 C_IC_NA_1 = QOI
                         {
@@ -2910,7 +2913,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     minimum: 0,
                                     maximum: 16777215
                                 },
-                                RQI: {
+                                RQT: {
                                     type: 'integer',
                                     label: 'Request Qualifier Of Counter Interrogation Command',
                                     minimum: 0,
@@ -2923,7 +2926,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     maximum: 3
                                 }
                             },
-                            required: ['address', 'RQI', 'FRZ']
+                            required: ['address', 'RQT', 'FRZ']
                         },
                         //读命令 C_RD_NA_1 = NULL
                         {
@@ -2960,13 +2963,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -2984,7 +2987,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -2995,7 +2998,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -3007,14 +3010,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -3080,13 +3083,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -3104,7 +3107,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -3115,7 +3118,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -3127,14 +3130,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'TSC', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
@@ -3512,13 +3515,13 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Milliseconds',
                                     minimum: 0,
-                                    maximum: 59999
+                                    maximum: 65535
                                 },
                                 Minutes: {
                                     type: 'integer',
                                     label: 'Minute',
                                     minimum: 0,
-                                    maximum: 59
+                                    maximum: 63
                                 },
                                 GEN: {
                                     type: 'integer',
@@ -3536,7 +3539,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Hour ',
                                     minimum: 0,
-                                    maximum: 23
+                                    maximum: 31
                                 },
                                 SU: {
                                     type: 'integer',
@@ -3547,7 +3550,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Day: {
                                     type: 'integer',
                                     label: 'Day Of The Month',
-                                    minimum: 1,
+                                    minimum: 0,
                                     maximum: 31
                                 },
                                 DOW: {
@@ -3559,14 +3562,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 Month: {
                                     type: 'integer',
                                     label: 'Month',
-                                    minimum: 1,
-                                    maximum: 12
+                                    minimum: 0,
+                                    maximum: 15
                                 },
                                 Year: {
                                     type: 'integer',
                                     label: 'Year',
                                     minimum: 0,
-                                    maximum: 99
+                                    maximum: 127
                                 }
                             },
                             required: ['address', 'NOF', 'LOF', 'LOS', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
