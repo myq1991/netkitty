@@ -61,9 +61,12 @@ rebuilt.equals(packet)   // true for a well-formed packet — decode/encode roun
 
 Build a packet from scratch by handing `encode` an array of `{id, data}` inputs in outer-to-inner
 order; any field you omit is filled from the schema's defaults, and form-string values are coerced.
-A parent's demux field you leave out — an EtherType (`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap`), the
-IPv4 `protocol`, the IPv6 `nxt` — is filled from the layer that follows (eth before LLC gets the IEEE
-802.3 length instead); a value you do supply is always written as given:
+Lengths, counts and checksums you leave out are computed, and a parent's demux field you leave out — an
+EtherType (`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap`), the IPv4 `protocol`, the IPv6 `nxt` — is filled
+from the layer that follows (eth before LLC gets the IEEE 802.3 length instead). A value you do supply,
+0 included, is always written as given, so a wrong checksum or length can be crafted on purpose. Leave a
+field out (do not send `''` or `null`: type coercion turns those into 0) to have it computed. `encode`
+works on copies: the input objects you pass are never changed.
 
 ```ts
 const {packet} = await codec.encode([
@@ -127,9 +130,9 @@ declaration plays four parts at once:
      projections such as HTTP `method`/`statusCode` or CMS `serviceDataDecoded`, decoded from a
      verbatim field that is the real encode authority; also values encode always derives itself). On an
      object/array it covers every descendant.
-   - `autoCalculated: true` — encode computes the value (length, checksum, count, offset…) from the
-     rest of the packet when it is left out (or 0 where that is the field's convention); an explicit
-     value is still written as given. E.g. `ipv4.length`, `ipv4.checksum`, `tcp.hdrLen`.
+   - `autoCalculated: true` — encode computes the value (length, checksum, count, offset, or the demux
+     field inferred from the next layer) when it is left out; any value given, 0 included, is written
+     as given. E.g. `ipv4.length`, `ipv4.checksum`, `tcp.hdrLen`, `ipv4.protocol`.
    - `byteAlignment: N` — encode zero-pads the field to a multiple of N bytes, e.g. `ipv4.options`
      (4) and `tcp.options` (4).
 

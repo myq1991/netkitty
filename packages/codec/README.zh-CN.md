@@ -58,9 +58,11 @@ rebuilt.equals(packet)   // 对于结构完好的报文为 true —— 解码/�
 ```
 
 想从零构造一个报文,只要按从外到内的顺序给 `encode` 传一组 `{id, data}` 输入即可;没填的字段会用
-schema 里的默认值补齐,表单传来的字符串也会被自动转换成对应类型。上一层用来区分下一层的字段如果没填
-(`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap` 的 EtherType、IPv4 的 `protocol`、IPv6 的 `nxt`),会按
-后面那一层自动填写(eth 后面接 LLC 时填 IEEE 802.3 长度);显式填写的值总是原样写出:
+schema 里的默认值补齐,表单传来的字符串也会被自动转换成对应类型。没填的长度、计数和校验和会自动计算;
+上一层用来区分下一层的字段如果没填(`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap` 的 EtherType、IPv4 的
+`protocol`、IPv6 的 `nxt`),会按后面那一层自动填写(eth 后面接 LLC 时填 IEEE 802.3 长度)。显式填写的值
+(包括 0)总是原样写出,所以可以有意构造错误的校验和或长度。想让某个字段自动计算,就不要传它(不要传 `''`
+或 `null`:类型转换会把它们变成 0)。`encode` 在副本上工作,不会修改传入的对象:
 
 ```ts
 const {packet} = await codec.encode([
@@ -122,9 +124,9 @@ type CodecErrorInfo = {
    - `readOnly: true`——encode 忽略该值,修改它永远不会改变编码字节(例如 HTTP `method`/`statusCode`、
      CMS `serviceDataDecoded` 这类从逐字节保留的字段解出、仅供展示的投影——真正的编码依据是那个逐字节
      字段;以及 encode 总是自行推导的值)。标在对象/数组上时覆盖其全部子孙字段。
-   - `autoCalculated: true`——输入缺省该字段(或按该字段约定给 0)时,encode 会根据报文其余部分自动
-     计算(长度、校验和、计数、偏移等);显式给出的值仍按原样写入。例如 `ipv4.length`、`ipv4.checksum`、
-     `tcp.hdrLen`。
+   - `autoCalculated: true`——输入缺省该字段时,encode 会自动计算(长度、校验和、计数、偏移,或按下一层
+     推断的分发字段);给出的任何值(包括 0)都按原样写入。例如 `ipv4.length`、`ipv4.checksum`、
+     `tcp.hdrLen`、`ipv4.protocol`。
    - `byteAlignment: N`——encode 会用 0 把该字段补齐到 N 字节的整数倍,例如 `ipv4.options`(4)、
      `tcp.options`(4)。
 
