@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.1.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.0.0...@netkitty/analysis@2.1.0) (2026-11-26)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.1.0. The analysis API and the decoded `Frame.layers` are unchanged; see
+  the @netkitty/codec changelog for the encode changes.
+
+
+
+
+
 # [2.0.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@1.2.1...@netkitty/analysis@2.0.0) (2026-11-26)
 
 ### Dependencies

@@ -3,6 +3,142 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.1.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.0.0...@netkitty/codec@2.1.0) (2026-11-26)
+
+
+### Bug Fixes
+
+* **codec:** annotate inferred and computed fields, declare constant fallbacks as defaults ([c7953e3](https://github.com/myq1991/netkitty/commit/c7953e3fac0ac8fa687872d044b2cd81e624ab74))
+* **codec:** build the IGMPv3 query from its own fields and compute the IGMP checksum ([07bc9a7](https://github.com/myq1991/netkitty/commit/07bc9a75581fe0269ee77051de22a8d206c71bea))
+* **codec:** compute auto fields only when left out, and find the IP layer for pseudo-headers ([f3b2571](https://github.com/myq1991/netkitty/commit/f3b25717506353ed47f9178dbbf760924409e88e))
+* **codec:** compute PIM, EIGRP, NHRP, VRRP and OSPF checksums when left out ([5d82eda](https://github.com/myq1991/netkitty/commit/5d82eda00616f9b4abe105c2051c5248f4382a8e))
+* **codec:** compute RSVP and CDP checksums, write their explicit lengths as given ([3f0c6fa](https://github.com/myq1991/netkitty/commit/3f0c6faa7a609d00a503331f2da76906bcfd0fe5))
+* **codec:** compute the BFD, CMS, CoAP and IEC 104 lengths when left out ([59be323](https://github.com/myq1991/netkitty/commit/59be32306a0d40e21e7162ef5c9105603230fd4c))
+* **codec:** compute the SCTP CRC32c and the DCCP checksum when left out ([58311cb](https://github.com/myq1991/netkitty/commit/58311cbfb951786e87fa2e218fce39074786ed5d))
+* **codec:** compute the Sercos III, DNP3 and C37.118 checks when left out ([a73343b](https://github.com/myq1991/netkitty/commit/a73343b68a4e6db4bba0aab3bbb72cfe8ab51824))
+* **codec:** compute TLS record lengths when left out ([2183575](https://github.com/myq1991/netkitty/commit/21835752dc1140808dc9f0e1b1a5c74d60b5ca11))
+* **codec:** leave the IPv4 pseudo-header out of the VRRP v3 checksum (RFC 9568) ([3a0487e](https://github.com/myq1991/netkitty/commit/3a0487e64fa54cb4284cd4c87d3d2dc0ac50b990))
+* **codec:** let every decoded IEC 104 I-frame tree pass encode validation ([abac0b8](https://github.com/myq1991/netkitty/commit/abac0b886971274d531c3b2e83c285282d8770d2))
+* **codec:** zero-fill a DCCP header up to the Data Offset computed for it ([a521722](https://github.com/myq1991/netkitty/commit/a521722ab35c654935a4f58962ddb71f76ee01e7))
+
+
+### Upgrade note
+
+Encode now computes a length, count or checksum only when the field is left out: a caller that passes
+`0` to mean "compute it" (as `ipv4.checksum: 0` / `udp.length: 0` used to allow) must leave the field
+out instead. Read "Behaviour changes" below before upgrading.
+
+### Behaviour changes (check before upgrading)
+
+#### An explicit value is never recomputed
+- An `autoCalculated` field is computed only when it is **left out** of the input. Any value you give,
+  **0 included**, is written as given. Before, many fields treated 0 as "compute": `ipv4.hdrLen` /
+  `length` / `checksum`, `ipv6.plen`, `ipv6-hopopt.len`, `tcp.hdrLen` / `checksum`, `udp.length` /
+  `checksum`, `icmp.checksum`, `icmpv6.checksum`, `ah.payloadLen`, `tpkt.length`, `cotp.li`,
+  `stun.messageLength`, `ipfix.length`, `goose.length`, `sv.length`. Code that passes `0` to mean
+  "calculate it" now sends 0; leave the field out instead.
+- On an integer field, `null` is coerced to 0 (so it counts as a given 0) and `''` fails validation. On
+  a hex string field, `''` and `null` count as left out.
+- A captured UDP datagram with checksum 0 ("no checksum", RFC 768) now re-encodes to its own bytes
+  (it used to get a computed checksum).
+- `bgp.length` minimum 19 → 0 and `ptp.messageLength` minimum 34 → 0: a shorter value is written as given
+  with a warning (`Length should be at least 19` / `Message length should be at least 34`) instead of
+  failing validation.
+
+#### encode() no longer changes its input
+- `encode()` validates a deep copy (`structuredClone`, Node.js 17+) of each input, so Ajv defaults
+  (`tpkt.version`, `cotp.pduType`, …) and type coercion (`'102'` → `102`) no longer appear in the objects
+  you passed. Code that read defaults back from its own input after encoding must read the decoded
+  result instead.
+
+#### Checksums over the right IP layer
+- TCP, UDP and ICMPv6 take their pseudo-header from the nearest IPv4/IPv6 layer beneath, so a checksum
+  behind AH or an IPv6 extension header is now correct (it was 0 behind AH). With no IP layer beneath, a
+  warning is recorded (`Cannot compute … checksum: no IP layer beneath …`). ICMPv6 inside an
+  IPv6-in-IPv6 tunnel now uses the inner header.
+
+#### Newly computed fields (when left out; all now `autoCalculated`)
+Before, each of these was written as 0 when left out.
+- Internet checksums: `igmp.checksum` (the IGMP message), `pim.checksum` (whole message; a Register
+  covers its first 8 bytes; over IPv6 with the pseudo-header, next header 103), `eigrp.checksum`,
+  `rsvp.checksum`, `nhrp.checksum`, `vrrp.checksum` (v2 and v3 over IPv4 over the message, RFC 9568;
+  v3 over IPv6 with the pseudo-header, protocol 112), `ospf.checksum` (OSPFv2: the packet without the
+  64-bit authentication field; 0 for cryptographic authentication, RFC 2328 D.4.3), `dccp.checksum`
+  (pseudo-header protocol 33, header, and the data CsCov selects), `cdp.checksum` (the Internet checksum
+  as Cisco computes it for an odd length, matching Wireshark).
+- CRCs: `sctp.checksum` (CRC32c over the packet, least significant byte first), `sercos3.crc32`
+  (CRC-32 over the Ethernet header and Sercos bytes 0–1, little-endian; needs an Ethernet layer
+  directly beneath, else 0 with an error), `dnp3.headerCrc` (CRC-16/DNP over octets 0–7),
+  `c37118.chk` (CRC-16/CCITT-FALSE over the frame before CHK).
+- Lengths: `ospf.packetLength`, `bfd.length` (24 + authentication section), `cms.frameLength` (bytes
+  after the 4-byte header), `dnp3.length` (5 + user-data octets, excluding block CRCs), `coap.tokenLength`,
+  `length` of tls-alert / tls-appdata / tls-ccsp / tls-handshake / tls-heartbeat (this record only),
+  `tls-handshake.handshakeLength`, `tls-heartbeat.payloadLength`, `apduLength` of IEC 104 I, S and U
+  frames.
+- `c37118.framesize` left out now counts the 2-byte CHK when CHK is also left out (it added 0).
+
+#### Other encode changes in these protocols
+- IGMPv3 Query: its body is emitted from its own fields (type 0x11 with any of `resvSQRV`,
+  `qqic`, `numSources`, `sources` given), not from the IP Total Length, so a left-out `ipv4.length` no
+  longer drops the sources. A type 0x11 message with no v3 field is an 8-byte v2 query, whatever the IP
+  length says.
+- `rsvp.length` is written as given (below 8 is flagged; it used to be raised to 8); left out it is
+  the bytes actually written, not the sum of the object lengths. `rsvp.objects[].length` and
+  `cdp.tlvs[].length` given as 0 are written as 0 (they were recomputed).
+- DCCP with `dataOffset` left out: the header is zero-filled up to the computed Data Offset (a crafted
+  header that was not a multiple of 4 octets grows to the next one).
+- IEC 104 I-frame with `apduLength` left out: information objects are spaced by the size of the first
+  object written (they were spaced by the given APDU length).
+- A left-out TLS `appData` or heartbeat `payloadMessage` writes nothing (it wrote one 0x00 octet).
+- Layers built from empty data (plus the discriminator `allowedNextLayers` gives) now re-decode as
+  themselves: dnp3, coap, c37118, every tls-* record, IEC 104 I and S frames.
+
+#### Schema representation (`CODEC_SCHEMAS`)
+- `autoCalculated: true` added to the demux fields encode infers from the next layer
+  (`eth` / `vlan` / `hsr` / `snap` `etherType`, `gre` / `geneve` `protocolType`, `ipv4.protocol`,
+  `ipv6.nxt`, `ipv6-hopopt.nxt`, `ah.nxt`), to `snap.oui` (derived from `ouiProtocol`) and to
+  `rdp.length` (always 8 for the Negotiation structure).
+- `default` added where encode already fell back to a protocol constant, so editors can show it:
+  `ipv4.version` 4, `ipv6.version` 6, `ipv4.flags.df` 1, `gelf.magic` `'1e0f'`, `http2.preface` (the
+  connection preface), `llc.control` `'03'`, `gtpv2.flags.version` 2, `isakmp.version.major` 2,
+  `l2tp.flags.version` 2, `pppoe-disc.type` 1 / `version` 1, `r-session.commonHeaderId` 0x80 /
+  `version` 1, `rtcp.version` 2, `kerberos.msgType` 0x6a, `ldap.protocolOpTag` 0x60, `snmp.pduType`
+  0xa0, `snmp.variableBindings[].valueType` 0x05, `pim.version` 2, `rsvp.version` 1, `vrrp.version` 2 /
+  `type` 1 / `adverInt` 1, `bfd.version` 1, `c37118.sync.version` 1, `cms.protocolType` 1. Encoded
+  bytes are unchanged; a field filled from its default is no longer reported as `'Not Found'`.
+- Protocol signatures now have a `default`, so a layer built from empty data is recognised again:
+  `dnp3.start` `'0564'`, `c37118.leadIn` `'aa'`, `coap.version` 1, the TLS records' `contentType`
+  (21 alert, 23 appdata, 20 ccsp, 22 handshake, 24 heartbeat) and `version` `'TLS1.2'`,
+  `tls-ccsp.change_cipher_spec_message` `'01'`, `startByte` 104 on IEC 104 I / S / U frames.
+
+#### IEC 104 I-frame item schemas (decoded trees now always pass encode validation)
+- Item variants that disagreed with what decode fills are corrected: type 40 (M_EP_TF_1) no longer
+  requires SIE/SIF (type 39's fields); type 38 (M_EP_TD_1) uses `Milliseconds_16` / `Milliseconds_56`
+  instead of `Milliseconds`; type 70 (M_EI_NA_1) uses `COI_R` / `COI_I` instead of `COI` / `LPC`; type 101
+  (C_CI_NA_1) uses `RQT` instead of `RQI`. Inputs written against the old names fail validation.
+- Time fields of the 21 time-tagged variants accept their full wire range (milliseconds 0–65535, minutes
+  0–63, hours 0–31, day 0–31, month 0–15, year 0–127); a captured out-of-calendar time (day or month 0)
+  re-encodes instead of throwing.
+
+### Additions
+- `BaseHeader` (for custom codecs): protected `isLeftOut(field)` (the left-out test every computed field
+  uses), `nearestIPModule()` and `ipPseudoHeader(protocol, upperLayerLength)`.
+
+### Known limitations
+- Not computed: OSPFv3 checksums, the DNP3 per-block data CRCs (kept verbatim in `payload`), IEC 104
+  `numberOfObject` (not derived from the item count). tls-handshake still writes its 6-byte hello
+  skeleton when `messagedata` is left out. A tcp → IEC 104 U-frame built from empty data does not
+  re-decode as a U-frame.
+- IPv4 does not bound its payload by Total Length, and Ethernet padding after an 802.3 / LLC payload
+  decodes as a trailing layer; a left-out length or checksum then counts the padding.
+- Where a given length positions what follows (QUIC connection IDs, S7comm parameter/data, Diameter AVPs,
+  AMQP frame end, …), an explicit length that disagrees with the data reshapes the packet the way decode
+  would read it.
+
+
+
+
+
 # [2.0.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@1.2.1...@netkitty/codec@2.0.0) (2026-11-26)
 
 
