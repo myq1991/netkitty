@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -204,6 +205,8 @@ export class ISOSession extends BaseHeader {
                 spdus: {
                     type: 'array',
                     label: 'SPDUs',
+                    //Default: Give Tokens + Data Transfer, the SPDU pair that carries MMS/ACSE data.
+                    default: [{si: 1, li: 0, params: ''}, {si: 1, li: 0, params: ''}],
                     items: {
                         type: 'object',
                         properties: {
@@ -305,6 +308,9 @@ export class ISOSession extends BaseHeader {
 
     //A content-heuristic child of COTP (unkeyed), selected by a session SI at the start of the COTP payload.
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = [{parent: 'cotp', discriminator: {field: 'pduType', value: 0xf0}}]
 
     public readonly heuristicFallback: boolean = true
 

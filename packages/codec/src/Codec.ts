@@ -70,6 +70,12 @@ export class Codec {
     readonly #codecConstructorById: Map<string, CodecModuleConstructor> = new Map()
 
     /**
+     * Editor graph: parent layer id → content-heuristic children that declare it in heuristicParents.
+     * Read only by allowedNextLayers(); decode never consults it.
+     */
+    readonly #heuristicChildren: Map<string, {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null}[]> = new Map()
+
+    /**
      * The RawData catch-all. Not part of the dispatch table or heuristic list;
      * used explicitly as the final fallback so decode never fails.
      */
@@ -141,6 +147,7 @@ export class Codec {
         this.#heuristicCodecs.length = 0
         this.#rangeTable.clear()
         this.#codecConstructorById.clear()
+        this.#heuristicChildren.clear()
         for (const codecModuleConstructor of this.HEADER_CODECS) {
             //Read PROTOCOL_ID once (the getter builds a throwaway instance) and register it for O(1)
             //encode lookup; keep the first registration so this matches the old `.find` first-match.
@@ -149,6 +156,16 @@ export class Codec {
             if (protocolId === RawData.PROTOCOL_ID) {
                 this.#rawDataCodec = codecModuleConstructor
                 continue
+            }
+            for (const heuristicParent of codecModuleConstructor.HEURISTIC_PARENTS || []) {
+                const parentId: string = typeof heuristicParent === 'string' ? heuristicParent : heuristicParent.parent
+                const entry: {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null} = {
+                    codecModuleConstructor: codecModuleConstructor,
+                    discriminator: typeof heuristicParent === 'string' ? null : heuristicParent.discriminator
+                }
+                const children: {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null}[] | undefined = this.#heuristicChildren.get(parentId)
+                if (children) children.push(entry)
+                else this.#heuristicChildren.set(parentId, [entry])
             }
             const matchKeys: string[] = codecModuleConstructor.MATCH_KEYS
             const keyed: boolean = !!(matchKeys && matchKeys.length)
@@ -331,6 +348,7 @@ export class Codec {
                 if (e instanceof CodecSchemaValidateError) e.layerIndex = layerIndex
                 throw e
             }
+            this.#inferDiscriminator(codecModule, validated, inputs[layerIndex + 1])
             codecModule.instance = new FlexibleObject(validated)
             await codecModule.encode()
             reports.push(codecModule)
@@ -338,6 +356,32 @@ export class Codec {
             codecModules.push(codecModule)
         }
         return codecData
+    }
+
+    /**
+     * Demux namespaces whose producer field encode fills from the next input layer when it is left out:
+     * the EtherType (eth/vlan/hsr/gre/geneve…) and the IP protocol / IPv6 next header. Explicit values
+     * always win, so a deliberately inconsistent packet can still be crafted.
+     * @private
+     */
+    static readonly #INFERRED_NAMESPACES: string[] = ['ethertype', 'ipproto']
+
+    /**
+     * When none of a layer's producer fields (in an inferred namespace) was supplied, set the one that
+     * routes decode to the next input layer, e.g. eth.etherType = '0800' before ipv4 — the value
+     * childDiscriminator() would suggest. A layer whose child is matched by content (LLC after eth)
+     * derives its own value instead (see EthernetII's 802.3 length).
+     * @private
+     */
+    #inferDiscriminator(codecModule: CodecModule, data: HeaderTreeNode, next: CodecEncodeInput | undefined): void {
+        if (!next || !data || typeof data !== 'object') return
+        const fields: Record<string, unknown> = data as Record<string, unknown>
+        const producers: DemuxProducer[] = codecModule.demuxProducers.filter((producer: DemuxProducer): boolean => Codec.#INFERRED_NAMESPACES.includes(producer.namespace))
+        if (!producers.length) return
+        if (producers.some((producer: DemuxProducer): boolean => fields[producer.field] !== undefined)) return
+        const discriminator: {field: string, value: string | number} | null = this.childDiscriminator(codecModule.id, next.id)
+        if (!discriminator || !producers.some((producer: DemuxProducer): boolean => producer.field === discriminator.field)) return
+        fields[discriminator.field] = discriminator.value
     }
 
     /**
@@ -429,8 +473,9 @@ export class Codec {
     /**
      * Editor helper (read-only projection over the same demux graph decode uses): the layers that
      * may follow `parentLayerId`, each tagged with the {field,value} to set on the parent so decode
-     * would route to it. Derived by reversing the dispatch table over the parent's producer fields.
-     * RawData is always appended as the custom/fallback layer that may follow anything.
+     * would route to it. Derived by reversing the dispatch table over the parent's producer fields,
+     * plus the content-heuristic children that declare this parent in `heuristicParents` (listed with a
+     * null discriminator). RawData is always appended as the custom/fallback layer that may follow anything.
      * @param parentLayerId
      */
     public allowedNextLayers(parentLayerId: string): NextLayer[] {
@@ -460,6 +505,14 @@ export class Codec {
                     result.push({id: range.codecModuleConstructor.PROTOCOL_ID, name: range.codecModuleConstructor.PROTOCOL_NAME, discriminator: {field: producer.field, value: range.lo}})
                 }
             }
+        }
+        //Content-heuristic children (LLC after eth, COTP after TPKT, …): routed by their own bytes or by a
+        //value encode derives, so usually there is no parent field to set (discriminator null); a child
+        //may declare the parent value it needs (RDP: COTP pduType 0xE0).
+        for (const {codecModuleConstructor, discriminator} of this.#heuristicChildren.get(parentLayerId) || []) {
+            if (seen.has(codecModuleConstructor.PROTOCOL_ID)) continue
+            seen.add(codecModuleConstructor.PROTOCOL_ID)
+            result.push({id: codecModuleConstructor.PROTOCOL_ID, name: codecModuleConstructor.PROTOCOL_NAME, discriminator: discriminator})
         }
         result.push({id: this.#rawDataCodec.PROTOCOL_ID, name: this.#rawDataCodec.PROTOCOL_NAME, discriminator: null})
         return result

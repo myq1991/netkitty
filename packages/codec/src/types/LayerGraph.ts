@@ -1,7 +1,15 @@
 /**
+ * A parent a content-heuristic header can follow (BaseHeader.heuristicParents): the parent layer id,
+ * optionally with the parent field value the child needs (e.g. RDP needs COTP pduType 0xE0, a
+ * Connection Request) — reported by allowedNextLayers() as that child's discriminator.
+ */
+export type HeuristicParent = string | {parent: string, discriminator: {field: string, value: string | number}}
+
+/**
  * A layer that may follow a given parent layer in the editor's "add next layer" menu. `discriminator`
  * tells the caller which parent field to set (and to what) so decode would route to this layer;
- * it is null for RawData, which may always follow any layer.
+ * it is null when there is no parent field to set: RawData (which may follow any layer), and children
+ * recognized by their own content or by a value encode derives (LLC after eth, COTP after TPKT, …).
  */
 export type NextLayer = {
     id: string

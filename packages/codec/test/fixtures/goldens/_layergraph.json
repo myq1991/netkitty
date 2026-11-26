@@ -26,6 +26,7 @@
       "macsec",
       "wol",
       "vlan",
+      "llc",
       "raw"
     ],
     "goose": [
@@ -185,6 +186,7 @@
       "IEC104_I_Frame",
       "IEC104_S_Frame",
       "IEC104_U_Frame",
+      "bittorrent",
       "raw"
     ],
     "udp": [
@@ -260,6 +262,7 @@
       "wsdiscovery",
       "nfs",
       "rtp",
+      "rtps",
       "raw"
     ],
     "ntp": [
@@ -472,9 +475,13 @@
       "raw"
     ],
     "tpkt": [
+      "cotp",
       "raw"
     ],
     "cotp": [
+      "s7comm",
+      "rdp",
+      "iso-session",
       "raw"
     ],
     "smtp": [
@@ -867,6 +874,7 @@
       "raw"
     ],
     "iso-session": [
+      "mms",
       "raw"
     ],
     "cms": [
@@ -898,6 +906,7 @@
       "macsec",
       "wol",
       "vlan",
+      "llc",
       "raw"
     ],
     "tls-alert": [
@@ -1018,6 +1027,7 @@
         "field": "etherType",
         "value": "8100"
       },
+      "llc": null,
       "raw": null
     },
     "goose": {
@@ -1573,6 +1583,7 @@
         "field": "dstport",
         "value": 2404
       },
+      "bittorrent": null,
       "raw": null
     },
     "udp": {
@@ -1864,6 +1875,7 @@
         "field": "dstport",
         "value": 5004
       },
+      "rtps": null,
       "raw": null
     },
     "ntp": {
@@ -2208,9 +2220,22 @@
       "raw": null
     },
     "tpkt": {
+      "cotp": null,
       "raw": null
     },
     "cotp": {
+      "s7comm": {
+        "field": "pduType",
+        "value": 240
+      },
+      "rdp": {
+        "field": "pduType",
+        "value": 224
+      },
+      "iso-session": {
+        "field": "pduType",
+        "value": 240
+      },
       "raw": null
     },
     "smtp": {
@@ -2798,6 +2823,7 @@
       "raw": null
     },
     "iso-session": {
+      "mms": null,
       "raw": null
     },
     "cms": {
@@ -2895,6 +2921,7 @@
         "field": "etherType",
         "value": "8100"
       },
+      "llc": null,
       "raw": null
     },
     "tls-alert": {

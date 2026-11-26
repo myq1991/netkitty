@@ -30,7 +30,8 @@ export class ISIS extends BaseHeader {
             type: 'object',
             summary: 'IS-IS type=${pduType}',
             properties: {
-                irpDiscriminator: this.fieldHex('irpDiscriminator', 0, 1, 'IRP Discriminator'),
+                //Default 0x83: the IS-IS Intradomain Routeing Protocol Discriminator match() requires.
+                irpDiscriminator: {...this.fieldHex('irpDiscriminator', 0, 1, 'IRP Discriminator'), default: '83'},
                 lengthIndicator: this.fieldUInt('lengthIndicator', 1, 1, 'Length Indicator'),
                 versionProtocolIdExtension: this.fieldUInt('versionProtocolIdExtension', 2, 1, 'Version/Protocol Id Extension'),
                 idLength: this.fieldUInt('idLength', 3, 1, 'ID Length'),

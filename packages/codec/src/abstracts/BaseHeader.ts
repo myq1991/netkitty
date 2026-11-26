@@ -6,6 +6,7 @@ import {PostHandlerItem} from '../types/PostHandlerItem'
 import {SortPostHandlers} from '../lib/SortPostHandlers'
 import {CodecData} from '../types/CodecData'
 import {DemuxProducer} from '../types/DemuxProducer'
+import {HeuristicParent} from '../types/LayerGraph'
 import {FlexibleObject} from '../lib/FlexibleObject'
 import {ValidateFunction} from 'ajv'
 import {HeaderTreeNode} from '../types/HeaderTreeNode'
@@ -17,6 +18,7 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {UInt16ToHex} from '../helper/NumberToHex'
 
 //Per-codec-class cached MATCH probe. Content-heuristic selection calls MATCH() on many candidates
 //per layer; each used to build a whole fresh instance (rebuilding the SCHEMA) just to run match().
@@ -88,6 +90,11 @@ export abstract class BaseHeader {
      */
     public static get HEURISTIC_FALLBACK(): boolean {
         return this.CODEC_INSTANCE.heuristicFallback
+    }
+
+    /** Parent layer ids a content-heuristic header can follow (see the instance field heuristicParents). */
+    public static get HEURISTIC_PARENTS(): HeuristicParent[] {
+        return this.CODEC_INSTANCE.heuristicParents
     }
 
     /** Higher is tried first within a demux bucket and within the heuristic chain; ties keep registration order. */
@@ -171,6 +178,16 @@ export abstract class BaseHeader {
 
     /** Selection priority within a bucket / the heuristic chain (higher first; ties keep registration order). */
     public readonly matchPriority: number = 0
+
+    /**
+     * Editor graph only (never used to select a codec on decode): the parent layer ids this header can
+     * follow when it is matched by content rather than by a demux key (no matchKeys, or reachable off its
+     * parent only via heuristicFallback) — e.g. LLC after eth/vlan (802.3 length), COTP after TPKT.
+     * allowedNextLayers(parent) lists such a child with a null discriminator — there is no parent field
+     * to set, the child's own bytes (or a value encode derives, like the 802.3 length) route it — or,
+     * for an entry {parent, discriminator}, with that parent field value the child needs.
+     */
+    public readonly heuristicParents: HeuristicParent[] = []
 
     /**
      * Encode/Decode error info objects
@@ -646,6 +663,33 @@ export abstract class BaseHeader {
             }
         }
         return codecs
+    }
+
+    /**
+     * Encode an EtherType field the input left out (eth/vlan). The codec has already filled it from the
+     * next layer when that layer is routed by EtherType, so reaching here means it is not: when the next
+     * encoded layer is LLC the field carries the IEEE 802.3 length (byte count of everything after this
+     * header), otherwise it stays 0x0000 and is reported as 'Not Found'. Decided once every layer is
+     * encoded, since the length is only known then.
+     * @param field the EtherType field node
+     * @param offset its header-relative byte offset
+     * @protected
+     */
+    protected encodeOmittedEtherType(field: FlexibleObject, offset: number): void {
+        this.writeBytes(offset, Buffer.alloc(2, 0))
+        this.addPostPacketEncodeHandler((): void => {
+            const index: number = this.codecModules.indexOf(this)
+            const next: CodecModule | undefined = index >= 0 ? this.codecModules[index + 1] : undefined
+            if (!next || next.id !== 'llc') {
+                this.recordError(field.getPath(), 'Not Found')
+                return
+            }
+            let length: number = 0
+            for (let i: number = index + 1; i < this.codecModules.length; i++) length += this.codecModules[i].length
+            if (length > 0x05dc) this.recordError(field.getPath(), `802.3 length ${length} exceeds 1500, the frame will not decode as LLC`)
+            field.setValue(UInt16ToHex(Math.min(length, 0xffff)))
+            this.writeBytes(offset, UInt16ToBuffer(Math.min(length, 0xffff)))
+        })
     }
 
     /**

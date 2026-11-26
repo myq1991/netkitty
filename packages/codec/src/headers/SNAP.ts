@@ -1,6 +1,7 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
+import {HexToBuffer} from '../helper/HexToBuffer'
 
 /**
  * SNAP — Sub-Network Access Protocol (IEEE 802.2), the 5-byte header that follows an LLC header whose
@@ -24,14 +25,26 @@ export class SNAP extends BaseHeader {
             type: 'object',
             summary: 'SNAP oui=${oui} type=${etherType}',
             properties: {
-                oui: this.fieldHex('oui', 0, 3, 'OUI'),
+                //When oui / etherType are left out they are taken from ouiProtocol — the field the editor
+                //graph sets to route a vendor child (snap→cdp is ouiProtocol '00000c2000').
+                oui: {...this.fieldHex('oui', 0, 3, 'OUI'), encode: function (this: SNAP): void {
+                    const ouiProtocol: string = this.instance.ouiProtocol.getValue('')
+                    const oui: string = this.instance.oui.getValue(ouiProtocol.length === 10 ? ouiProtocol.substring(0, 6) : '000000')
+                    this.instance.oui.setValue(oui)
+                    this.writeBytes(0, HexToBuffer(oui))
+                }},
                 //Named `etherType` (not `pid`) so the existing ethertype demux + IPv4/ARP/IPv6 match() —
                 //which read the parent's `etherType` field literally — route through SNAP unchanged, exactly
                 //as they do through Ethernet II and 802.1Q.
-                etherType: this.fieldHex('etherType', 3, 2, 'Protocol Type'),
-                //Display/demux-only: OUI+PID concatenated, the `snapoui` key for vendor protocols (CDP/VTP
-                //under Cisco 0x00000C). No encode closure — the bytes are written by oui + etherType, this
-                //is derived — so it never affects the re-emitted frame.
+                etherType: {...this.fieldHex('etherType', 3, 2, 'Protocol Type'), encode: function (this: SNAP): void {
+                    const ouiProtocol: string = this.instance.ouiProtocol.getValue('')
+                    const etherType: string = this.instance.etherType.getValue(ouiProtocol.length === 10 ? ouiProtocol.substring(6, 10) : '0000')
+                    this.instance.etherType.setValue(etherType)
+                    this.writeBytes(3, HexToBuffer(etherType))
+                }},
+                //Demux key: OUI+PID concatenated, the `snapoui` key for vendor protocols (CDP/VTP under Cisco
+                //0x00000C). No encode closure — the bytes are written by oui + etherType — but it supplies
+                //them when they are left out (see oui), so the editor can route a child by setting it.
                 ouiProtocol: {
                     type: 'string',
                     label: 'OUI Protocol',

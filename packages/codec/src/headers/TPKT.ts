@@ -31,7 +31,8 @@ export class TPKT extends BaseHeader {
             type: 'object',
             summary: 'TPKT v${version} len=${length}',
             properties: {
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //Default 3: the only TPKT version (RFC 1006), and what match() requires.
+                version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 3},
                 reserved: this.fieldUInt('reserved', 1, 1, 'Reserved'),
                 length: {
                     type: 'integer',

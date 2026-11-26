@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -32,10 +33,10 @@ export class BitTorrent extends BaseHeader {
             properties: {
                 //Protocol string length — always 0x13 (19) for the BEP 3 handshake. Kept as a plain uint8
                 //(a crafted handshake may lie); the signature match already guards real traffic.
-                pstrlen: this.fieldUInt('pstrlen', 0, 1, 'Protocol String Length'),
+                pstrlen: {...this.fieldUInt('pstrlen', 0, 1, 'Protocol String Length'), default: 19},
                 //The 19-byte protocol identifier "BitTorrent protocol". Kept verbatim as hex so any
                 //byte edit round-trips; the human-readable form is UI enrichment for later.
-                pstr: this.fieldHex('pstr', 1, 19, 'Protocol String'),
+                pstr: {...this.fieldHex('pstr', 1, 19, 'Protocol String'), default: '426974546f7272656e742070726f746f636f6c'},
                 //8 reserved bytes carrying extension bit-flags (BEP 4/5/6/10: DHT, Fast, Extension
                 //Protocol). Opaque here and re-emitted verbatim.
                 reserved: this.fieldHex('reserved', 20, 8, 'Reserved'),
@@ -57,6 +58,9 @@ export class BitTorrent extends BaseHeader {
     //No fixed port — BitTorrent peers connect on dynamic/ephemeral ports. Selection is by the
     //content signature (0x13 + "BitTorrent protocol") via heuristicFallback + match().
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = ['tcp']
 
     public readonly heuristicFallback: boolean = true
 

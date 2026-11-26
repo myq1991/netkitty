@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -70,11 +71,13 @@ export class COTP extends BaseHeader {
                     }
                 },
                 //Full PDU Type octet (high nibble = type code, low nibble kept verbatim), e.g. DT = 0xF0 = 240.
-                pduType: this.fieldUInt('pduType', 1, 1, 'PDU Type'),
+                //Default DT (0xF0) with EOT set: the TPDU that carries S7comm / ISO-Session / MMS above it.
+                pduType: {...this.fieldUInt('pduType', 1, 1, 'PDU Type'), default: 0xf0},
                 //DT only: bit 7 of the octet at offset 2 — "end of TSDU". Meaningless for other types (left false).
                 eot: {
                     type: 'boolean',
                     label: 'EOT',
+                    default: true,
                     decode: function (this: COTP): void {
                         const dt: boolean = COTP.#isDT(this.instance.pduType.getValue(0))
                         this.instance.eot.setValue(dt ? !!this.readBits(2, 1, 0, 1) : false)
@@ -181,6 +184,9 @@ export class COTP extends BaseHeader {
 
     //No demux keys: COTP is an unkeyed content-heuristic child that only rides on top of TPKT.
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = ['tpkt']
 
     public match(): boolean {
         //COTP is carried exclusively inside a TPKT PDU — gate purely on the parent being TPKT so a stray

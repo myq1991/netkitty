@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {CodecModule} from '../types/CodecModule'
 import {DemuxProducer} from '../types/DemuxProducer'
@@ -105,7 +106,8 @@ export class S7comm extends BaseHeader {
             properties: {
                 //Protocol Id: always 0x32 for S7comm. A plain uint (no enum) so a crafted/off-spec value
                 //still round-trips; the 0x32 signature gates selection in match(), not the schema.
-                protocolId: this.fieldUInt('protocolId', 0, 1, 'Protocol Id'),
+                //Default 0x32: the S7comm Protocol Id, and the signature match() requires.
+                protocolId: {...this.fieldUInt('protocolId', 0, 1, 'Protocol Id'), default: 0x32},
                 //ROSCTR (message class): 1 Job, 2 Ack, 3 Ack_Data, 7 Userdata. Kept as a plain uint —
                 //an unknown class must still decode and re-encode, so no enum constraint is applied.
                 rosctr: this.fieldUInt('rosctr', 1, 1, 'ROSCTR'),
@@ -230,6 +232,9 @@ export class S7comm extends BaseHeader {
     //with no matchKeys), selection is by content: heuristicFallback lists it in the heuristic chain and
     //match() gates on the COTP parent plus the 0x32 signature.
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = [{parent: 'cotp', discriminator: {field: 'pduType', value: 0xf0}}]
 
     public readonly heuristicFallback: boolean = true
 

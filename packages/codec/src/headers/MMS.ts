@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -177,7 +178,9 @@ export class MMS extends BaseHeader {
                 //The whole Presentation + MMS BER blob is the authoritative source: decoded verbatim to hex
                 //and re-emitted untouched, so any (even malformed) frame round-trips byte-for-byte.
                 message: {
-                    type: 'string', label: 'Message', contentEncoding: 'hex',
+                    //Default: an empty presentation fully-encoded-data PDU ([APPLICATION 1], 0x61), the
+                    //form match() recognizes, so a fresh layer re-decodes as MMS.
+                    type: 'string', label: 'Message', contentEncoding: 'hex', default: '6100',
                     decode: function (this: MMS): void {
                         const available: number = this.packet.length - this.startPos
                         const buf: Buffer = this.readBytes(0, available)
@@ -214,6 +217,9 @@ export class MMS extends BaseHeader {
     //A content-heuristic child of ISO Session (unkeyed), selected by the Presentation fully-encoded-data
     //BER tag 0x61 (the MMS data-transfer phase).
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = ['iso-session']
 
     public readonly heuristicFallback: boolean = true
 

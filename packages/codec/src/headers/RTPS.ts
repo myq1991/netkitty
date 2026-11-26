@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -57,7 +58,7 @@ export class RTPS extends BaseHeader {
             properties: {
                 //The 4-byte magic 'RTPS' (0x52545053). Kept verbatim so any variant round-trips; it is
                 //also the content signature match() gates on.
-                magic: this.fieldHex('magic', 0, 4, 'Magic'),
+                magic: {...this.fieldHex('magic', 0, 4, 'Magic'), default: '52545053'},
                 //Protocol version (major.minor), e.g. 0x0201 = RTPS 2.1. Two opaque octets.
                 protocolVersion: this.fieldHex('protocolVersion', 4, 2, 'Protocol Version'),
                 //Vendor ID (OMG-assigned), e.g. 0x0101 = RTI Connext. Two opaque octets.
@@ -178,6 +179,9 @@ export class RTPS extends BaseHeader {
     //No demux keys: RTPS uses dynamically negotiated UDP ports, so it is a content-heuristic child
     //recognized by its 'RTPS' magic rather than a well-known port.
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = ['udp']
 
     public readonly heuristicFallback: boolean = true
 

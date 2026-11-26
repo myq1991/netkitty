@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -68,6 +69,9 @@ export class LLC extends BaseHeader {
     //A content-heuristic child (no matchKeys) — claimed when the Ethernet/VLAN parent's EtherType is a
     //length (≤ 0x05DC), which cannot be a real EtherType.
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = ['eth', 'vlan']
 
     public readonly demuxProducers: DemuxProducer[] = [{field: 'dsap', namespace: 'llcsap', kind: 'uint'}]
 

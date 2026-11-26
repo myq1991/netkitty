@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 
@@ -29,7 +30,8 @@ export class RDP extends BaseHeader {
             summary: 'RDP-Neg type=${negotiationType} protocols=${requestedProtocols}',
             properties: {
                 //0x01 Negotiation Request, 0x02 Response, 0x03 Failure.
-                negotiationType: this.fieldUInt('negotiationType', 0, 1, 'Negotiation Type'),
+                //Default 1 (RDP_NEG_REQ): a type match() recognizes (1/2/3), so a fresh layer re-decodes as RDP.
+                negotiationType: {...this.fieldUInt('negotiationType', 0, 1, 'Negotiation Type'), default: 1},
                 flags: this.fieldUInt('flags', 1, 1, 'Flags'),
                 //2-byte LITTLE-ENDIAN length — always 8 for the Negotiation. Honored verbatim.
                 length: {
@@ -71,6 +73,9 @@ export class RDP extends BaseHeader {
 
     //A content-heuristic child of COTP (unkeyed), selected by the X.224 Negotiation signature.
     public readonly matchKeys: string[] = []
+
+    //Editor graph: matched by content, so list it under these parents in allowedNextLayers().
+    public readonly heuristicParents: HeuristicParent[] = [{parent: 'cotp', discriminator: {field: 'pduType', value: 0xe0}}]
 
     public readonly heuristicFallback: boolean = true
 

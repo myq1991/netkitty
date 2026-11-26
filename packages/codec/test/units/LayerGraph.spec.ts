@@ -152,3 +152,104 @@ test('checkConsistency: a wrong ip.protocol is flagged and suggests the correct 
     assert.strictEqual(issues.length, 1)
     assert.deepStrictEqual(issues[0].suggestion, {field: 'protocol', value: 6})
 })
+
+// N5: content-heuristic children were missing from the editor graph, so a layer the decoder
+// recognizes (LLC/STP after an 802.3 frame, COTP after TPKT, …) could not be added from scratch.
+test('every protocol is reachable from eth through allowedNextLayers', (): void => {
+    const reachable: Set<string> = new Set(['eth'])
+    const queue: string[] = ['eth']
+    while (queue.length) {
+        for (const next of codec.allowedNextLayers(queue.shift()!)) {
+            if (!reachable.has(next.id)) {
+                reachable.add(next.id)
+                queue.push(next.id)
+            }
+        }
+    }
+    const unreachable: string[] = codec.CODEC_SCHEMAS.map((codecSchema: CodecSchema): string => codecSchema.id).filter((id: string): boolean => !reachable.has(id))
+    assert.deepStrictEqual(unreachable, [])
+    assert.deepStrictEqual(nextIds('tpkt'), ['cotp', 'raw'])
+    assert.ok(nextIds('eth').includes('llc') && nextIds('vlan').includes('llc'))
+    assert.strictEqual(discriminatorOf('eth', 'llc'), null, 'the 802.3 length is derived by encode, nothing to set')
+    assert.deepStrictEqual(discriminatorOf('cotp', 'rdp'), {field: 'pduType', value: 0xe0})
+    assert.deepStrictEqual(discriminatorOf('cotp', 's7comm'), {field: 'pduType', value: 0xf0})
+})
+
+//Build root..leaf from defaults only, setting each parent discriminator the way an editor would.
+async function BuildAndDecode(ids: string[]): Promise<string[]> {
+    const inputs: {id: string, data: any}[] = ids.map((id: string): {id: string, data: any} => ({id: id, data: {}}))
+    for (let i: number = 1; i < ids.length; i++) {
+        const discriminator: {field: string, value: string | number} | null = discriminatorOf(ids[i - 1], ids[i])
+        if (discriminator) inputs[i - 1].data[discriminator.field] = discriminator.value
+    }
+    const decoded: CodecDecodeResult[] = await codec.decode((await codec.encode(inputs)).packet)
+    return decoded.map((layer: CodecDecodeResult): string => layer.id).slice(0, ids.length)
+}
+
+// Listing a layer is not enough: one the editor adds must re-open as that layer. Signature fields
+// default to their protocol constants (TPKT version 3, S7comm 0x32, RTPS magic, …) for that reason.
+test('layers added through the newly listed edges re-decode as the same stack', async (): Promise<void> => {
+    const stacks: string[][] = [
+        ['eth', 'llc'], ['eth', 'llc', 'stp'], ['eth', 'llc', 'snap'], ['eth', 'llc', 'snap', 'cdp'], ['eth', 'llc', 'isis'], ['eth', 'vlan', 'llc', 'stp'],
+        ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp'], ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 's7comm'], ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 'iso-session'],
+        ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 'iso-session', 'mms'], ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 'rdp'],
+        ['eth', 'ipv4', 'udp', 'rtps'], ['eth', 'ipv4', 'tcp', 'bittorrent']
+    ]
+    for (const ids of stacks) assert.deepStrictEqual(await BuildAndDecode(ids), ids)
+})
+
+test('known gap: many pre-existing edges do not re-decode when built from defaults alone', {todo: true}, async (): Promise<void> => {
+    //e.g. tcp→http (an empty message encodes no bytes), eth→lldp/lacp (no default TLVs / subtype),
+    //ipv4→ipv6-hopopt / ipv4→icmpv6 (listed via the shared ipproto namespace, rejected by match()).
+    const route: Map<string, string[]> = new Map([['eth', ['eth']]])
+    const queue: string[] = ['eth']
+    while (queue.length) {
+        const parent: string = queue.shift()!
+        for (const next of codec.allowedNextLayers(parent)) {
+            if (next.id !== 'raw' && !route.has(next.id)) {
+                route.set(next.id, [...route.get(parent)!, next.id])
+                queue.push(next.id)
+            }
+        }
+    }
+    const failing: string[] = []
+    for (const [parent, ids] of route) {
+        for (const next of codec.allowedNextLayers(parent)) {
+            if (next.id === 'raw') continue
+            const built: string[] = [...ids, next.id]
+            const decoded: string[] = await BuildAndDecode(built).catch((): string[] => [])
+            if (decoded.join('/') !== built.join('/')) failing.push(`${parent}→${next.id}`)
+        }
+    }
+    assert.deepStrictEqual(failing, [])
+})
+
+// N3/C3: a discriminator the input leaves out is filled from the next layer (explicit values win).
+test('encode fills an omitted etherType / protocol / nxt from the next layer', async (): Promise<void> => {
+    const omitted: {packet: Buffer, errors: any[]} = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'udp', data: {}}])
+    assert.strictEqual(omitted.packet.subarray(12, 14).toString('hex'), '0800')
+    assert.strictEqual(omitted.packet[14 + 9], 17)
+    assert.deepStrictEqual(omitted.errors.filter((error: any): boolean => error.path === 'etherType' || error.path === 'protocol'), [])
+    const ipv6: Buffer = (await codec.encode([{id: 'eth', data: {}}, {id: 'vlan', data: {}}, {id: 'ipv6', data: {}}, {id: 'tcp', data: {}}])).packet
+    assert.deepStrictEqual((await codec.decode(ipv6)).map((layer: CodecDecodeResult): string => layer.id), ['eth', 'vlan', 'ipv6', 'tcp'])
+    //Explicit values always win, so a deliberately inconsistent packet can still be crafted.
+    const explicit: Buffer = (await codec.encode([{id: 'eth', data: {etherType: '86dd'}}, {id: 'ipv4', data: {protocol: 0}}, {id: 'udp', data: {}}])).packet
+    assert.strictEqual(explicit.subarray(12, 14).toString('hex'), '86dd')
+    assert.strictEqual(explicit[14 + 9], 0)
+    //Nothing to infer from: still the old default, reported as a defaulted field.
+    const leaf: {packet: Buffer, errors: any[]} = await codec.encode([{id: 'eth', data: {}}, {id: 'raw', data: {data: '00'}}])
+    assert.strictEqual(leaf.packet.subarray(12, 14).toString('hex'), '0000')
+    assert.ok(leaf.errors.some((error: any): boolean => error.id === 'eth' && error.path === 'etherType' && error.message === 'Not Found' && error.severity === 'info'))
+})
+
+test('eth/vlan before LLC with etherType omitted carries the IEEE 802.3 length', async (): Promise<void> => {
+    for (const ids of [['eth', 'llc', 'stp'], ['eth', 'vlan', 'llc', 'stp']]) {
+        const inputs: {id: string, data: any}[] = ids.map((id: string): {id: string, data: any} => ({id: id, data: id === 'llc' ? {dsap: 0x42, ssap: 0x42} : {}}))
+        const result: {packet: Buffer, errors: any[]} = await codec.encode(inputs)
+        const offset: number = ids.includes('vlan') ? 16 : 12
+        const headerEnd: number = offset + 2
+        assert.strictEqual(result.packet.readUInt16BE(offset), result.packet.length - headerEnd)
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.path === 'etherType'), [])
+        assert.deepStrictEqual((await codec.decode(result.packet)).map((layer: CodecDecodeResult): string => layer.id).slice(0, ids.length), ids)
+    }
+})
