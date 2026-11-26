@@ -328,6 +328,7 @@ constants, so a layer added from scratch re-opens as that layer.
 | `openflow`       | OpenFlow                                            |
 | `openvpn`        | OpenVPN Protocol                                    |
 | `ospf`           | Open Shortest Path First                            |
+| `ospfv3`         | Open Shortest Path First version 3                  |
 | `pcworx`         | PCWorx                                              |
 | `pgsql`          | PostgreSQL Protocol                                 |
 | `pim`            | Protocol Independent Multicast                      |

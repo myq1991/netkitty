@@ -47,6 +47,7 @@
       "gre",
       "vrrp",
       "ospf",
+      "ospfv3",
       "ah",
       "esp",
       "dccp",
@@ -67,6 +68,7 @@
       "gre",
       "vrrp",
       "ospf",
+      "ospfv3",
       "ah",
       "esp",
       "dccp",
@@ -87,6 +89,7 @@
       "gre",
       "vrrp",
       "ospf",
+      "ospfv3",
       "ah",
       "esp",
       "dccp",
@@ -423,6 +426,9 @@
     "ospf": [
       "raw"
     ],
+    "ospfv3": [
+      "raw"
+    ],
     "modbus": [
       "raw"
     ],
@@ -533,6 +539,7 @@
       "gre",
       "vrrp",
       "ospf",
+      "ospfv3",
       "ah",
       "esp",
       "dccp",
@@ -1072,6 +1079,10 @@
         "field": "protocol",
         "value": 89
       },
+      "ospfv3": {
+        "field": "protocol",
+        "value": 89
+      },
       "ah": {
         "field": "protocol",
         "value": 51
@@ -1143,6 +1154,10 @@
         "field": "nxt",
         "value": 89
       },
+      "ospfv3": {
+        "field": "nxt",
+        "value": 89
+      },
       "ah": {
         "field": "nxt",
         "value": 51
@@ -1211,6 +1226,10 @@
         "value": 112
       },
       "ospf": {
+        "field": "nxt",
+        "value": 89
+      },
+      "ospfv3": {
         "field": "nxt",
         "value": 89
       },
@@ -2168,6 +2187,9 @@
     "ospf": {
       "raw": null
     },
+    "ospfv3": {
+      "raw": null
+    },
     "modbus": {
       "raw": null
     },
@@ -2374,6 +2396,10 @@
         "value": 112
       },
       "ospf": {
+        "field": "nxt",
+        "value": 89
+      },
+      "ospfv3": {
         "field": "nxt",
         "value": 89
       },

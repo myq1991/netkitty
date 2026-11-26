@@ -256,6 +256,14 @@ const CONSTRUCTED: {name: string, build: () => Promise<Buffer>}[] = [
             return build(layers)
         }
     },
+    {
+        name: 'ospfv3 hello',
+        build: async (): Promise<Buffer> => build([
+            {id: 'eth', data: {dmac: '33:33:00:00:00:05', smac: '02:00:00:00:00:01'}},
+            {id: 'ipv6', data: {sip: 'fe80::1', dip: 'ff02::5', hllm: 1}},
+            {id: 'ospfv3', data: {routerId: '1.1.1.1', areaId: '0.0.0.0', hello: {interfaceId: 5, designatedRouter: '1.1.1.1', neighbors: ['2.2.2.2']}}}
+        ])
+    },
     {name: 'dns record sections', build: async (): Promise<Buffer> => withAllSections('dns/response', 'dns')},
     {name: 'mdns record sections', build: async (): Promise<Buffer> => withAllSections('mdns/response', 'mdns')},
     {name: 'llmnr record sections', build: async (): Promise<Buffer> => withAllSections('llmnr/query', 'llmnr')},
@@ -438,6 +446,10 @@ const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {
     'nbns.answers[].name.raw': TSHARK_CONSTRUCTED,
     'nbns.authorities[].name.raw': TSHARK_CONSTRUCTED,
     'nfs.fragmentLength': TSHARK_CONSTRUCTED,
+    //No OSPFv3 capture exists; tshark has no OSPF checksum status field, so its "[correct]" verdict is
+    //matched in the verbose text instead.
+    'ospfv3.checksum': 'no capture; built packets are checked against tshark\'s "[correct]" verdict in OSPFv3.spec',
+    'ospfv3.packetLength': 'no capture; built packets are checked against tshark\'s ospf.packet_length in OSPFv3.spec',
     'rtp.extensionHeader.length': TSHARK_CONSTRUCTED
 }
 
