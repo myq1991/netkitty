@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.0.0](https://github.com/myq1991/netkitty/compare/netkitty@1.2.1...netkitty@2.0.0) (2026-11-26)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.0.0 (the main entry point and `netkitty/codec`) and
+  @netkitty/analysis 2.0.0 (`netkitty/analysis`), which contain breaking changes. See the
+  @netkitty/codec changelog.
+
+
+
+
+
 ## [1.2.1](https://github.com/myq1991/netkitty/compare/netkitty@1.2.0...netkitty@1.2.1) (2026-09-28)
 
 **Note:** Version bump only for package netkitty

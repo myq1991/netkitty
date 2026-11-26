@@ -3,6 +3,165 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.0.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@1.2.1...@netkitty/codec@2.0.0) (2026-11-26)
+
+
+### Bug Fixes
+
+* **codec:** do not write inferred discriminators back into encode input ([4a44c65](https://github.com/myq1991/netkitty/commit/4a44c65643b9e6b7be6d7da6a44f4f5de54f937b))
+* **codec:** keep an IEC 104 U-frame controlField when apciType is left out ([6adde45](https://github.com/myq1991/netkitty/commit/6adde45e71250cc8f414c1049910211865d03b76))
+* **codec:** keep bytes trailing a GOOSE PDU or a plain SOCKS4 request intact ([3c314f8](https://github.com/myq1991/netkitty/commit/3c314f80093e46adb6e71c0f158f951f010dc3c1))
+* **codec:** make every decoded tree re-encodable ([26b298f](https://github.com/myq1991/netkitty/commit/26b298f9f3ab0a0882737356d64364db2fb68de8))
+* **codec:** reject unknown control values instead of silently encoding nothing ([9b832f8](https://github.com/myq1991/netkitty/commit/9b832f8d23129349d46c61b9d37e120268f93c89))
+* **codec:** treat missing optional encode data as empty and name the failing field ([0ce131a](https://github.com/myq1991/netkitty/commit/0ce131adaffc397d6cffb02678fa946e3da96122))
+
+
+### Features
+
+* **codec:** annotate read-only, auto-calculated and byte-aligned schema fields ([0aa78e3](https://github.com/myq1991/netkitty/commit/0aa78e3ae77c67fbc27b45a8d17d2173ce291e81))
+* **codec:** compile schema validators lazily and locate validation errors ([7c0b81d](https://github.com/myq1991/netkitty/commit/7c0b81db006bafd2c9e745bca922cdef5e453509))
+* **codec:** complete the editor layer graph and infer omitted discriminators ([fae632a](https://github.com/myq1991/netkitty/commit/fae632a36d4220776ecaae693cd8d6765c8f37aa))
+* **codec:** grade recorded errors by severity ([843381a](https://github.com/myq1991/netkitty/commit/843381a5f454805c4e5abe296cbd4f99c2ea0ad2))
+* **codec:** validate address and number-string fields by format ([f828f4d](https://github.com/myq1991/netkitty/commit/f828f4d57b3faa895b727447d4eb669372ce6a34))
+
+
+### BREAKING CHANGES
+
+* **codec:** encode() rejects ipv4/ipv6/mac fields that are not valid
+addresses and bigint fields that are not integer strings
+(CodecSchemaValidateError, keyword format / pattern).
+
+### Behaviour changes (check before upgrading)
+
+#### encode() input validation (throws `CodecSchemaValidateError`)
+- Address and number-string fields are validated by what they are. Any string field whose
+  `contentEncoding` is `ipv4` / `ipv6` / `mac` now gets `format: 'ipv4' | 'ipv6' | 'mac'`, and a `bigint`
+  field gets `pattern: '^(-?[0-9]+|0[xX][0-9a-fA-F]+)$'`. Input that used to pass — `ipv4.sip = 'abcdefg'`,
+  `sv.seqASDU[].refrTm = 'test'` — now throws (keyword `format` / `pattern`). IPv4 octets with leading
+  zeros (`010.0.0.1`) are still accepted.
+- `gelf.form` is an enum `['chunked', 'gzip', 'uncompressed']`; an unknown or empty form now throws
+  (it used to encode a 0-byte GELF layer). Leave it out to infer it.
+- The record-level `version` of tls-alert / tls-appdata / tls-ccsp / tls-handshake / tls-heartbeat is an
+  enum (the version names, or `'0'`).
+- Constraints were removed where decode could produce a value that encode then rejected (no value accepted
+  before is rejected now): `ipv4.hdrLen` minimum 20 → 0; `arp.opcode` enum `[1,2,3,4]` → integer 0..65535
+  (type `number` → `integer`); `socks4.command` / `socks4.status` / `eapol.packetType` enums removed;
+  `snmp.version` / `errorStatus` / `errorIndex` and `ldap.messageID` unbounded; `goose.goosePdu.gocbRef` /
+  `datSet` / `goID` maxLength removed (encode still reports over-long values); `sv.svPdu.noASDU` minimum
+  1 → 0; `rsvp.length` minimum 8 → 0; tls-alert `length` maximum 255 → 65535;
+  tls-handshake `handshakeLength` maximum → 16777215.
+- IEC 104 Double Command (type 46) item variant required `SCS`; it now requires `DCS`.
+
+#### `CodecSchemaValidateError`
+- New properties: `layerId`, `layerIndex` (position in the `encode()` array), `path` (dotted field path,
+  same form as `errors[].path`, e.g. `options[0].kind`), `errors` (Ajv error objects plus `path`).
+- `message` is still Ajv's message. Inside item variants (`anyOf`), it is now the message of the most
+  specific failure (e.g. `must be integer` at `goosePdu.allData[0].value[0].value`) instead of Ajv's first
+  one, which was usually a sibling variant's `must be equal to constant`.
+
+#### `result.errors` / layer `errors`
+- Every entry has `severity: 'error' | 'warning' | 'info'` (optional in the type). Decode errors are all
+  `error`. On encode: `'Not Found'` (field left out, default used) → `info`; adjusted/flagged but written
+  → `warning`; could not be encoded as given → `error`.
+- `'Not Found'` is no longer reported for an omitted `etherType` / `protocol` / `nxt` that encode now
+  infers (see below). It is still reported (as `info`) for other defaulted fields, and for `etherType` when
+  nothing follows that it could be inferred from.
+- TLS headers reported `'Not found'`; now `'Not Found'` like every other header.
+- Internal exceptions are recorded under the failing field's path instead of `''`
+  (`Encode error: …` / `Decode error: …`, severity `error`).
+- Errors recorded by packet-level post handlers are now included in `result.errors` (they were dropped);
+  a post handler that throws no longer escapes `encode()` / `decode()`.
+- New messages: `Unknown TLS version '…', encoded as 0`, `Unknown alert level '…'`, `Unknown alert
+  description '…'`, `Unknown handshake type '…'`, `Unknown heartbeat type '…'`, `Unknown APCI type '…'`
+  (IEC 104 I/S/U), `Unknown form '…'` (GELF), `Header length should be at least 20` (IPv4),
+  `Cannot compute UDP checksum: no IP layer beneath UDP`, `802.3 length … exceeds 1500`,
+  `Not Found, extension ignored` (TLS handshake extension without type), `Invalid Structure value, encoded
+  as empty` / `Invalid INT64 value` (GOOSE).
+
+#### encode() output for omitted fields
+- An omitted parent demux field is filled from the next input layer: EtherType (eth, vlan, hsr, gre,
+  geneve, snap), IPv4 `protocol`, IPv6 `nxt` — the value `childDiscriminator()` returns. eth/vlan followed
+  by `llc` get the IEEE 802.3 length. Explicit values (including `'0000'` / `0`) are always written as
+  given. Before: `0x0000` / `0` plus `'Not Found'`. The inferred value is used for the encoded
+  layer only; the input objects passed to `encode()` are not modified.
+- Signature fields default to their protocol constants (new schema `default`, applied by Ajv):
+  `tpkt.version` 3, `cotp.pduType` 0xF0 and `cotp.eot` true, `s7comm.protocolId` 0x32,
+  `rdp.negotiationType` 1, `rtps.magic` `'52545053'`, `bittorrent.pstrlen` 19 / `pstr`
+  (`'BitTorrent protocol'`), `isis.irpDiscriminator` `'83'`, `iso-session.spdus` (Give Tokens + Data
+  Transfer), `mms.message` `'6100'`. `snap.oui` / `etherType` default from `snap.ouiProtocol`.
+- IEC 104 S-frame without `apciType` gets the S-format bit (it got the I-format bit). U-frame: an omitted
+  `apciType` leaves `controlField` as given (its default used to overwrite the first control byte), an
+  omitted `controlField` is a 4-octet zero word (it was 1 byte), an unknown `apciType` writes a 4-octet
+  zero word. An unknown I-frame value no longer writes its format bit into octet 5.
+- TCP generic option `{kind: 0 | 1}` is one octet (it was a kind+length pair); `{kind}` without `data` is
+  the bare kind+length pair (it threw internally). GOOSE `Structure` without `value` is an empty Structure.
+- UDP encoded without an IP layer beneath records a checksum error instead of throwing out of `encode()`.
+
+#### decode() output
+- Bytes after a GOOSE PDU (padding, trailer) stay whole in the `raw` layer; the goose layer no longer
+  swallows part of them.
+- SOCKS4 `domain` is only decoded for a SOCKS4a request (dstIp 0.0.0.x); bytes after a plain request
+  go to `raw`.
+- A header the fields could not reproduce is left to `raw`: IPv4 with IHL 0 or fewer bytes than its
+  header, Ethernet < 14 bytes, 802.1Q tag < 4 bytes, ARP < 28 bytes. (IPv4 IHL 1–4 still decodes as ipv4.)
+- IEC 104 types 46 / 47 / 59 / 60 items now include `QU` (it was dropped).
+
+#### Schema representation (`CODEC_SCHEMAS`)
+- `vlan.etherType`, `hsr.etherType`: `contentEncoding: 'hex'` added (value format unchanged: lowercase
+  4-hex string).
+- `arp.sender.mac` / `arp.target.mac`: `contentEncoding` `utf8` → `mac`; `arp.sender.ipv4` /
+  `arp.target.ipv4`: `utf8` → `ipv4`. `socks4.dstIp`: `contentEncoding: 'ipv4'` added.
+- tls-alert `length` label `'Legacy Version'` → `'Length'`.
+- `format` / `pattern` / `enum` / `default` additions listed above.
+- New optional annotation keywords (Ajv ignores them; nothing about validation changes):
+  - `readOnly: true` on 171 fields in 45 protocols — encode ignores the value (display-only projections
+    such as http/sip/ftp/smtp `method`/`statusCode`/…, CMS `serviceDataDecoded`/`serviceDataStrings`, MMS
+    and ISO-session metadata; values encode always derives, such as dns `rdlength`, geneve `optLen`).
+  - `autoCalculated: true` on 137 fields in 100 protocols — encode computes the value when it is left out
+    (or 0 where that is the convention); an explicit value is written as given (`ipv4.length` /
+    `checksum` / `hdrLen`, `tcp.hdrLen` / `checksum`, `udp.length` / `checksum`, …).
+  - `byteAlignment: 4` on `ipv4.options`, `tcp.options`, `stun.attributes[].value`, `iscsi.dataSegment`.
+  - `cms.serviceDataDecoded` gains `properties: {}` and `additionalProperties: true` (it was the only
+    object node without `properties`).
+
+#### allowedNextLayers()
+- `discriminator` keeps its `{field, value} | null` shape. New entries: `llc` after eth / vlan (null),
+  `cotp` after tpkt (null), `s7comm` / `iso-session` after cotp (`{field: 'pduType', value: 240}`), `rdp`
+  after cotp (`{field: 'pduType', value: 224}`), `mms` after iso-session (null), `rtps` after udp (null),
+  `bittorrent` after tcp (null). `null` now also means "recognized by content / derived by encode", not
+  only RawData. `childDiscriminator('cotp', 'rdp' | 's7comm' | 'iso-session')` is no longer null.
+
+#### Performance
+- `new Codec()` no longer compiles every schema (≈570 ms → ≈15 ms). Each protocol's validator is compiled
+  on its first `encode()` (a few ms each).
+
+### Additions
+- Types: `CodecErrorSeverity`, `CodecSchemaValidationIssue`, `HeuristicParent`.
+- `BaseHeader`: `heuristicParents` (editor graph only), static `HEURISTIC_PARENTS`;
+  `recordError(path, message, severity?)`; protected `encodeOmittedEtherType(field, offset)`.
+
+### Known limitations
+
+Not fixed in this release:
+- UDP (and probably other) checksums read the pseudo-header from the immediately previous layer only, so
+  UDP behind AH or another extension header gets checksum 0.
+- IGMPv3 query: the source list is dropped on encode when `ipv4.length` is left to auto-calculate (it reads
+  the IP length before it is computed).
+- Lengths / checksums that are written as given and never computed (so not marked autoCalculated): TLS
+  record and handshake lengths, IEC 104 apduLength, cms frameLength, dnp3 length / headerCrc, OSPF
+  packetLength / checksum, igmp / pim / eigrp / rsvp / nhrp / cdp / vrrp / sctp / dccp checksums,
+  bfd length, coap tokenLength, c37118 chk, sercos3 crc32.
+
+Also known (tracked as todo tests):
+- IPv4 does not bound its payload by Total Length (bytes after an empty payload decode as a next header).
+- Many pre-existing editor-graph edges do not re-decode when built from defaults alone (e.g. tcp → http
+  with an empty message; ipv4 → ipv6-hopopt / icmpv6 listed via the shared ipproto namespace but rejected
+  by match()).
+
+
+
+
+
 ## [1.2.1](https://github.com/myq1991/netkitty/compare/@netkitty/codec@1.2.0...@netkitty/codec@1.2.1) (2026-09-28)
 
 

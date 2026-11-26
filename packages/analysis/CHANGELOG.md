@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.0.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@1.2.1...@netkitty/analysis@2.0.0) (2026-11-26)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.0.0. The analysis API itself is unchanged, but the
+  `CodecDecodeResult` values it carries (`Frame.layers`) follow the codec 2.0.0 decode changes:
+  every error has a `severity`, and truncated Ethernet / 802.1Q / ARP / IPv4 headers decode as
+  `raw`. See the @netkitty/codec changelog.
+
+
+
+
+
 ## [1.2.1](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@1.2.0...@netkitty/analysis@1.2.1) (2026-09-28)
 
 **Note:** Version bump only for package @netkitty/analysis
