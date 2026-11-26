@@ -135,9 +135,10 @@ export class Telnet extends BaseHeader {
                 //Display-only metadata parsed from the leading IAC command run on decode (no encode —
                 //populated by the `message` field below, never read back). isNegotiation flags a payload
                 //that opens with an IAC byte; commands lists the leading command sequences for the UI.
-                isNegotiation: {type: 'boolean', label: 'Is Negotiation', default: false},
+                isNegotiation: {type: 'boolean', label: 'Is Negotiation', readOnly: true, default: false},
                 commands: {
                     type: 'array',
+                    readOnly: true,
                     label: 'IAC Commands',
                     items: {
                         type: 'object',

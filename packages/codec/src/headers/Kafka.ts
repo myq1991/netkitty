@@ -50,6 +50,7 @@ export class Kafka extends BaseHeader {
                 //as 8 (the fixed apiKey + apiVersion + correlationId header) + payload bytes.
                 messageSize: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Size',
                     minimum: 0,
                     maximum: 4294967295,

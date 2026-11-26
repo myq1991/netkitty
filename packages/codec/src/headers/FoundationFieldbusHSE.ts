@@ -83,6 +83,7 @@ export class FoundationFieldbusHSE extends BaseHeader {
                 fdaAddress: this.fieldHex('fdaAddress', 4, 4, 'FDA Address'),
                 messageLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     minimum: 0,
                     maximum: 4294967295,

@@ -67,6 +67,7 @@ export class Babel extends BaseHeader {
                 //correct even though it encodes before the `tlvs` field writes them.
                 bodyLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Body Length',
                     minimum: 0,
                     maximum: 65535,
@@ -113,7 +114,7 @@ export class Babel extends BaseHeader {
                         label: 'TLV',
                         properties: {
                             type: {type: 'integer', label: 'Type', minimum: 0, maximum: 255},
-                            length: {type: 'integer', label: 'Length', minimum: 0, maximum: 255},
+                            length: {type: 'integer', label: 'Length', autoCalculated: true, minimum: 0, maximum: 255},
                             value: {type: 'string', label: 'Value', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

@@ -94,6 +94,7 @@ export class IPv6 extends BaseHeader {
             },
             plen: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Payload Length',
                 minimum: 0,
                 maximum: 65535,

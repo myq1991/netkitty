@@ -71,6 +71,7 @@ export class Skinny extends BaseHeader {
                 //All multi-byte Skinny fields are LITTLE-ENDIAN.
                 dataLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Data Length',
                     minimum: 0,
                     maximum: 4294967295,

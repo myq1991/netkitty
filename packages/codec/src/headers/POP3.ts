@@ -109,11 +109,11 @@ export class POP3 extends BaseHeader {
                 //Display-only metadata parsed from the first line on decode (no encode — populated by the
                 //message field above, never read back). isReply distinguishes a server reply from a
                 //client command; status/replyText describe a reply, command/argument a command.
-                isReply: {type: 'boolean', label: 'Is Reply'},
-                status: {type: 'string', label: 'Status'},
-                replyText: {type: 'string', label: 'Reply Text'},
-                command: {type: 'string', label: 'Command'},
-                argument: {type: 'string', label: 'Argument'}
+                isReply: {type: 'boolean', label: 'Is Reply', readOnly: true},
+                status: {type: 'string', label: 'Status', readOnly: true},
+                replyText: {type: 'string', label: 'Reply Text', readOnly: true},
+                command: {type: 'string', label: 'Command', readOnly: true},
+                argument: {type: 'string', label: 'Argument', readOnly: true}
             }
         }
     }

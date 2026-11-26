@@ -71,10 +71,10 @@ export class WHOIS extends BaseHeader {
                 //Display-only metadata parsed from the verbatim payload on decode (no encode — populated
                 //by the `message` field below, never read back). `query` is the first line (the request
                 //domain or a response's opening line); `isQuery` flags the single-line request shape.
-                isQuery: {type: 'boolean', label: 'Is Query', default: false},
-                query: {type: 'string', label: 'Query', default: ''},
+                isQuery: {type: 'boolean', label: 'Is Query', readOnly: true, default: false},
+                query: {type: 'string', label: 'Query', readOnly: true, default: ''},
                 //Drives the one-line summary: the first line of the payload, else 'response'.
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any WHOIS payload). The first line is parsed into
                 //the display-only metadata above, which carry no codec of their own.

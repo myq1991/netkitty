@@ -103,6 +103,7 @@ export class PostgreSQL extends BaseHeader {
                 //messageType emptiness — see #isStartupEncode), so it never affects the re-emitted bytes.
                 isStartup: {
                     type: 'boolean',
+                    readOnly: true,
                     label: 'Is Startup',
                     decode: function (this: PostgreSQL): void {
                         this.instance.isStartup.setValue(this.#isStartupDecode())
@@ -133,6 +134,7 @@ export class PostgreSQL extends BaseHeader {
                 //supplied (a crafted message may lie); else derived as 4 (the length word) + body bytes.
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 4294967295,

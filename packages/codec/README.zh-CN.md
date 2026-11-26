@@ -106,7 +106,16 @@ type CodecEncodeResult = {packet: Buffer, errors: CodecErrorInfo[]}
 3. **输入校验**——`encode` 会用 Ajv 按 schema 校验每一份输入。`useDefaults` 让 schema 同时充当报文
    模板(缺失字段自动补齐);`coerceTypes` 则容忍来自表单的字符串输入。
 4. **界面表单元数据**——自定义关键字(`label`、`hidden`、`contentEncoding`),加上 `enum`/`min`/`max`
-   以及 `anyOf` + `const` 判别式,共同描述表单该如何渲染每个字段。
+   以及 `anyOf` + `const` 判别式,共同描述表单该如何渲染每个字段。另有三个可选注解告诉编辑器 `encode`
+   如何对待某个字段(仅为注解,Ajv 不据此校验):
+   - `readOnly: true`——encode 忽略该值,修改它永远不会改变编码字节(例如 HTTP `method`/`statusCode`、
+     CMS `serviceDataDecoded` 这类从逐字节保留的字段解出、仅供展示的投影——真正的编码依据是那个逐字节
+     字段;以及 encode 总是自行推导的值)。标在对象/数组上时覆盖其全部子孙字段。
+   - `autoCalculated: true`——输入缺省该字段(或按该字段约定给 0)时,encode 会根据报文其余部分自动
+     计算(长度、校验和、计数、偏移等);显式给出的值仍按原样写入。例如 `ipv4.length`、`ipv4.checksum`、
+     `tcp.hdrLen`。
+   - `byteAlignment: N`——encode 会用 0 把该字段补齐到 N 字节的整数倍,例如 `ipv4.options`(4)、
+     `tcp.options`(4)。
 
 ### 解码永不失败,错误只累积不抛出
 

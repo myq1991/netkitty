@@ -90,8 +90,8 @@ export class WSDiscovery extends BaseHeader {
                 //Display-only metadata parsed from the WS-Addressing Action on decode (no encode —
                 //populated by the message field above, never read back). action is the full Action URI;
                 //messageType is its short trailing segment (Probe / Hello / Bye / …).
-                action: {type: 'string', label: 'Action'},
-                messageType: {type: 'string', label: 'Message Type'}
+                action: {type: 'string', label: 'Action', readOnly: true},
+                messageType: {type: 'string', label: 'Message Type', readOnly: true}
             }
         }
     }

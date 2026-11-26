@@ -111,8 +111,8 @@ export class GitProtocol extends BaseHeader {
                 //the message field above, never read back). firstPktLineLength is the declared 4-hex-char
                 //length prefix; firstCommand is the pkt-line payload up to the first NUL (the service
                 //command + repository path for a request line).
-                firstPktLineLength: {type: 'integer', label: 'First pkt-line Length', minimum: 0, maximum: 65535},
-                firstCommand: {type: 'string', label: 'First Command'}
+                firstPktLineLength: {type: 'integer', label: 'First pkt-line Length', readOnly: true, minimum: 0, maximum: 65535},
+                firstCommand: {type: 'string', label: 'First Command', readOnly: true}
             }
         }
     }

@@ -117,10 +117,10 @@ export class RFB extends BaseHeader {
                 //populated by the message field above, never read back). isVersionHandshake distinguishes
                 //the opening 12-byte version line from any other (binary) RFB payload; versionString/major/
                 //minor describe the version when it is a handshake.
-                isVersionHandshake: {type: 'boolean', label: 'Is Version Handshake'},
-                versionString: {type: 'string', label: 'Version String'},
-                major: {type: 'integer', label: 'Major Version', minimum: 0, maximum: 999},
-                minor: {type: 'integer', label: 'Minor Version', minimum: 0, maximum: 999}
+                isVersionHandshake: {type: 'boolean', label: 'Is Version Handshake', readOnly: true},
+                versionString: {type: 'string', label: 'Version String', readOnly: true},
+                major: {type: 'integer', label: 'Major Version', readOnly: true, minimum: 0, maximum: 999},
+                minor: {type: 'integer', label: 'Minor Version', readOnly: true, minimum: 0, maximum: 999}
             }
         }
     }

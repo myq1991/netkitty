@@ -80,6 +80,7 @@ export class NHRP extends BaseHeader {
                 hopCount: this.fieldUInt('hopCount', 9, 1, 'Hop Count'),
                 packetSize: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Packet Length',
                     minimum: 0,
                     maximum: 65535,

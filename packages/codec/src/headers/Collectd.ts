@@ -50,7 +50,7 @@ export class Collectd extends BaseHeader {
                             type: {type: 'integer', label: 'Type', minimum: 0, maximum: 65535},
                             //On-wire Length INCLUDING the 4-byte part header (Type + Length). Honored
                             //verbatim on encode; derived as 4 + value bytes when omitted.
-                            length: {type: 'integer', label: 'Length', minimum: 0, maximum: 65535},
+                            length: {type: 'integer', label: 'Length', autoCalculated: true, minimum: 0, maximum: 65535},
                             value: {type: 'string', label: 'Value', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

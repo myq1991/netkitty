@@ -70,6 +70,7 @@ export class PPPoEDiscovery extends BaseHeader {
                 sessionId: this.fieldUInt('sessionId', 2, 2, 'Session ID'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Payload Length',
                     minimum: 0,
                     maximum: 65535,
@@ -108,7 +109,7 @@ export class PPPoEDiscovery extends BaseHeader {
                         label: 'Tag',
                         properties: {
                             type: {type: 'integer', label: 'Type', minimum: 0, maximum: 65535},
-                            length: {type: 'integer', label: 'Length', minimum: 0, maximum: 65535, hidden: true},
+                            length: {type: 'integer', label: 'Length', autoCalculated: true, minimum: 0, maximum: 65535, hidden: true},
                             value: {type: 'string', label: 'Value', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

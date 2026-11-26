@@ -100,8 +100,8 @@ export class NATS extends BaseHeader {
                 //Display-only metadata parsed from the control line on decode (no encode — populated by the
                 //message field above, never read back). operation is the leading verb (upper-cased);
                 //controlArguments is the remainder of the control line (empty for PING/PONG/+OK).
-                operation: {type: 'string', label: 'Operation'},
-                controlArguments: {type: 'string', label: 'Arguments'}
+                operation: {type: 'string', label: 'Operation', readOnly: true},
+                controlArguments: {type: 'string', label: 'Arguments', readOnly: true}
             }
         }
     }

@@ -102,12 +102,12 @@ export class L2TP extends BaseHeader {
                         }
                     }
                 },
-                length: {type: 'integer', label: 'Length', minimum: 0, maximum: 65535},
+                length: {type: 'integer', label: 'Length', autoCalculated: true, minimum: 0, maximum: 65535},
                 tunnelId: {type: 'integer', label: 'Tunnel ID', minimum: 0, maximum: 65535},
                 sessionId: {type: 'integer', label: 'Session ID', minimum: 0, maximum: 65535},
                 ns: {type: 'integer', label: 'Ns', minimum: 0, maximum: 65535},
                 nr: {type: 'integer', label: 'Nr', minimum: 0, maximum: 65535},
-                offsetSize: {type: 'integer', label: 'Offset Size', minimum: 0, maximum: 65535},
+                offsetSize: {type: 'integer', label: 'Offset Size', autoCalculated: true, minimum: 0, maximum: 65535},
                 offsetPad: {type: 'string', label: 'Offset Pad', contentEncoding: StringContentEncodingEnum.HEX, hidden: true},
                 avps: {
                     type: 'array',

@@ -84,12 +84,12 @@ export class Rlogin extends BaseHeader {
                 //Display-only metadata parsed from the startup message on decode (no encode — populated by
                 //the `message` field below, never read back). isStartup flags a payload that opens with a
                 //0x00 byte; clientUser/serverUser/terminalType are the leading null-separated fields.
-                isStartup: {type: 'boolean', label: 'Is Startup', default: false},
-                clientUser: {type: 'string', label: 'Client User', default: ''},
-                serverUser: {type: 'string', label: 'Server User', default: ''},
-                terminalType: {type: 'string', label: 'Terminal Type', default: ''},
+                isStartup: {type: 'boolean', label: 'Is Startup', readOnly: true, default: false},
+                clientUser: {type: 'string', label: 'Client User', readOnly: true, default: ''},
+                serverUser: {type: 'string', label: 'Server User', readOnly: true, default: ''},
+                terminalType: {type: 'string', label: 'Terminal Type', readOnly: true, default: ''},
                 //Drives the one-line summary: "clientUser/serverUser" for a startup, else 'data'.
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and re-emitted
                 //untouched (byte-perfect for any Rlogin payload). The startup fields are parsed into the
                 //display-only metadata above, which carry no codec of their own.

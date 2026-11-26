@@ -69,6 +69,7 @@ export class GELF extends BaseHeader {
                 //No enum: it never gates re-encoding of a decoded value.
                 form: {
                     type: 'string',
+                    autoCalculated: true,
                     label: 'Form',
                     decode: function (this: GELF): void {
                         this.instance.form.setValue(this.#detectForm())

@@ -109,7 +109,17 @@ declaration plays four parts at once:
    makes the schema double as a packet template (omitted fields are filled in); `coerceTypes` tolerates
    form-string input.
 4. **UI form metadata** — custom keywords (`label`, `hidden`, `contentEncoding`) plus `enum`/`min`/`max`
-   and `anyOf` + `const` discriminators describe how a form should render each field.
+   and `anyOf` + `const` discriminators describe how a form should render each field. Three optional
+   annotations tell an editor how `encode` treats a field (annotation only — Ajv ignores them):
+   - `readOnly: true` — encode ignores the value, so editing it never changes the bytes (display-only
+     projections such as HTTP `method`/`statusCode` or CMS `serviceDataDecoded`, decoded from a
+     verbatim field that is the real encode authority; also values encode always derives itself). On an
+     object/array it covers every descendant.
+   - `autoCalculated: true` — encode computes the value (length, checksum, count, offset…) from the
+     rest of the packet when it is left out (or 0 where that is the field's convention); an explicit
+     value is still written as given. E.g. `ipv4.length`, `ipv4.checksum`, `tcp.hdrLen`.
+   - `byteAlignment: N` — encode zero-pads the field to a multiple of N bytes, e.g. `ipv4.options`
+     (4) and `tcp.options` (4).
 
 ### Decode never fails; errors accumulate instead of throwing
 

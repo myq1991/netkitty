@@ -100,8 +100,8 @@ export class Teredo extends BaseHeader {
                     type: 'object',
                     label: 'Authentication Indication',
                     properties: {
-                        clientIdLength: {type: 'integer', label: 'Client ID Length', minimum: 0, maximum: 255},
-                        authDataLength: {type: 'integer', label: 'Authentication Value Length', minimum: 0, maximum: 255},
+                        clientIdLength: {type: 'integer', label: 'Client ID Length', readOnly: true, minimum: 0, maximum: 255},
+                        authDataLength: {type: 'integer', label: 'Authentication Value Length', readOnly: true, minimum: 0, maximum: 255},
                         clientId: {type: 'string', label: 'Client Identifier', contentEncoding: StringContentEncodingEnum.HEX},
                         authData: {type: 'string', label: 'Authentication Value', contentEncoding: StringContentEncodingEnum.HEX},
                         nonce: {type: 'string', label: 'Nonce', contentEncoding: StringContentEncodingEnum.HEX},

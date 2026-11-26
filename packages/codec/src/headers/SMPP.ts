@@ -42,6 +42,7 @@ export class SMPP extends BaseHeader {
             properties: {
                 commandLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Command Length',
                     //minimum 0 (not 16): a crafted/corrupt PDU may carry a command_length below the 16-byte
                     //header, and that value must round-trip (honored verbatim) rather than being rejected by

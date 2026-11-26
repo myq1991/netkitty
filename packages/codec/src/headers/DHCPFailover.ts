@@ -39,6 +39,7 @@ export class DHCPFailover extends BaseHeader {
             properties: {
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     minimum: 0,
                     maximum: 65535,

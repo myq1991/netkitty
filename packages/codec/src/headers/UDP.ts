@@ -77,6 +77,7 @@ export class UDP extends BaseHeader {
             dstport: this.fieldUInt('dstport', 2, 2, 'Destination Port'),
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 minimum: 0,
                 maximum: 65535,
@@ -106,6 +107,7 @@ export class UDP extends BaseHeader {
             },
             checksum: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Checksum',
                 minimum: 0,
                 maximum: 65535,

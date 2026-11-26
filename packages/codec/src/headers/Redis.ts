@@ -145,10 +145,10 @@ export class Redis extends BaseHeader {
                 //never read back). respType names the leading type byte; isRequest flags the `*` array shape
                 //that client commands use; command is the array's first bulk string (the verb); preview is the
                 //first line as latin1 text.
-                respType: {type: 'string', label: 'RESP Type'},
-                isRequest: {type: 'boolean', label: 'Is Request'},
-                command: {type: 'string', label: 'Command'},
-                preview: {type: 'string', label: 'Preview'}
+                respType: {type: 'string', label: 'RESP Type', readOnly: true},
+                isRequest: {type: 'boolean', label: 'Is Request', readOnly: true},
+                command: {type: 'string', label: 'Command', readOnly: true},
+                preview: {type: 'string', label: 'Preview', readOnly: true}
             }
         }
     }

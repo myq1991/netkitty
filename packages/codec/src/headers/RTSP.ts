@@ -129,13 +129,13 @@ export class RTSP extends BaseHeader {
                 //message field above, never read back). isRequest distinguishes a Request-Line from a
                 //Status-Line; method/requestUri are for requests, statusCode/reasonPhrase for responses;
                 //cseq is RTSP's request/response sequence number (one per message).
-                isRequest: {type: 'boolean', label: 'Is Request'},
-                method: {type: 'string', label: 'Method'},
-                requestUri: {type: 'string', label: 'Request URI'},
-                version: {type: 'string', label: 'Version'},
-                statusCode: {type: 'integer', label: 'Status Code', minimum: 0, maximum: 999},
-                reasonPhrase: {type: 'string', label: 'Reason Phrase'},
-                cseq: {type: 'integer', label: 'CSeq', minimum: 0}
+                isRequest: {type: 'boolean', label: 'Is Request', readOnly: true},
+                method: {type: 'string', label: 'Method', readOnly: true},
+                requestUri: {type: 'string', label: 'Request URI', readOnly: true},
+                version: {type: 'string', label: 'Version', readOnly: true},
+                statusCode: {type: 'integer', label: 'Status Code', readOnly: true, minimum: 0, maximum: 999},
+                reasonPhrase: {type: 'string', label: 'Reason Phrase', readOnly: true},
+                cseq: {type: 'integer', label: 'CSeq', readOnly: true, minimum: 0}
             }
         }
     }

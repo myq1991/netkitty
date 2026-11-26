@@ -162,6 +162,7 @@ export class Goose extends BaseHeader {
                 type: 'integer',
                 minimum: 0,
                 maximum: 65535,
+                autoCalculated: true,
                 label: 'Length',
                 decode: (): void => {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(2, 2)))

@@ -79,6 +79,7 @@ export class Zabbix extends BaseHeader {
                 flags: this.fieldUInt('flags', 4, 1, 'Flags'),
                 dataLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Data Length',
                     minimum: 0,
                     maximum: 4294967295,

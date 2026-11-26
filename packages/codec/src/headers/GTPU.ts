@@ -81,6 +81,7 @@ export class GTPU extends BaseHeader {
                 msgType: this.fieldUInt('msgType', 1, 1, 'Message Type'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

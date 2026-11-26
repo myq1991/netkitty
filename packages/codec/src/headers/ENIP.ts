@@ -99,6 +99,7 @@ export class ENIP extends BaseHeader {
                 command: this.#fieldUInt16LE('command', 0, 'Command'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

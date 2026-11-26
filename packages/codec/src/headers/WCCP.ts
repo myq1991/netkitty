@@ -49,6 +49,7 @@ export class WCCP extends BaseHeader {
                 version: this.fieldUInt('version', 4, 2, 'Version'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

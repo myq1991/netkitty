@@ -41,6 +41,7 @@ export class Elasticsearch extends BaseHeader {
                 magic: this.fieldHex('magic', 0, 2, 'Magic'),
                 messageLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     //Wire field: never constrain below the true lower bound. A truncated/crafted message
                     //may decode any value in [0, 0xffffffff]; keep the full uint32 range so a decoded

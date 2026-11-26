@@ -99,6 +99,7 @@ export class DCCP extends BaseHeader {
                 //plus the verbatim headerOptions bytes, rounded up to a word.
                 dataOffset: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Data Offset',
                     minimum: 0,
                     maximum: 255,

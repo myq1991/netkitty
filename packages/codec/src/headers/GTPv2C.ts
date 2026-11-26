@@ -115,6 +115,7 @@ export class GTPv2C extends BaseHeader {
                 messageType: this.fieldUInt('messageType', 1, 1, 'Message Type'),
                 messageLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     minimum: 0,
                     maximum: 65535,

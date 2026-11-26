@@ -114,9 +114,9 @@ export class XMPP extends BaseHeader {
                 //message field above, never read back). rootElement is the first element's tag name (e.g.
                 //'stream:stream', 'message', 'iq', 'presence'); isStreamHeader flags the stream preamble;
                 //hasXmlDeclaration flags a leading `<?xml … ?>`.
-                rootElement: {type: 'string', label: 'Root Element'},
-                isStreamHeader: {type: 'boolean', label: 'Is Stream Header'},
-                hasXmlDeclaration: {type: 'boolean', label: 'Has XML Declaration'}
+                rootElement: {type: 'string', label: 'Root Element', readOnly: true},
+                isStreamHeader: {type: 'boolean', label: 'Is Stream Header', readOnly: true},
+                hasXmlDeclaration: {type: 'boolean', label: 'Has XML Declaration', readOnly: true}
             }
         }
     }

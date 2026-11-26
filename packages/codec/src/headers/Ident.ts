@@ -122,15 +122,15 @@ export class Ident extends BaseHeader {
                 //`message` field below, never read back). isQuery distinguishes the client query from the
                 //server reply; responseType/opsys/userId apply to a USERID reply, errorType to an ERROR
                 //reply. The two ports are present in both directions.
-                serverPort: {type: 'integer', label: 'Server Port', minimum: 0, maximum: 65535, default: 0},
-                clientPort: {type: 'integer', label: 'Client Port', minimum: 0, maximum: 65535, default: 0},
-                isQuery: {type: 'boolean', label: 'Is Query', default: false},
-                responseType: {type: 'string', label: 'Response Type', default: ''},
-                opsys: {type: 'string', label: 'Operating System', default: ''},
-                userId: {type: 'string', label: 'User ID', default: ''},
-                errorType: {type: 'string', label: 'Error Type', default: ''},
+                serverPort: {type: 'integer', label: 'Server Port', readOnly: true, minimum: 0, maximum: 65535, default: 0},
+                clientPort: {type: 'integer', label: 'Client Port', readOnly: true, minimum: 0, maximum: 65535, default: 0},
+                isQuery: {type: 'boolean', label: 'Is Query', readOnly: true, default: false},
+                responseType: {type: 'string', label: 'Response Type', readOnly: true, default: ''},
+                opsys: {type: 'string', label: 'Operating System', readOnly: true, default: ''},
+                userId: {type: 'string', label: 'User ID', readOnly: true, default: ''},
+                errorType: {type: 'string', label: 'Error Type', readOnly: true, default: ''},
                 //Drives the one-line summary (query ports / USERID username / ERROR error-type).
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any Ident payload). The first line is parsed into
                 //the display-only metadata above, which carry no codec of their own.

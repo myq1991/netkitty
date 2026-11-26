@@ -94,8 +94,8 @@ export class Rsync extends BaseHeader {
                 //Display-only metadata parsed from the first line on decode (no encode — populated by the
                 //message field above, never read back). isGreeting is true only for a `@RSYNCD:` line;
                 //version is the token after `@RSYNCD:` (empty for a binary/non-greeting segment).
-                isGreeting: {type: 'boolean', label: 'Is Greeting'},
-                version: {type: 'string', label: 'Version'}
+                isGreeting: {type: 'boolean', label: 'Is Greeting', readOnly: true},
+                version: {type: 'string', label: 'Version', readOnly: true}
             }
         }
     }

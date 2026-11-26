@@ -110,12 +110,12 @@ export class STOMP extends BaseHeader {
                 //`message` field below, never read back). command is the frame's COMMAND line;
                 //destination/content-type/content-length are the common headers, present when the frame
                 //carries them.
-                command: {type: 'string', label: 'Command', default: ''},
-                destination: {type: 'string', label: 'Destination', default: ''},
-                contentType: {type: 'string', label: 'Content Type', default: ''},
-                contentLength: {type: 'integer', label: 'Content Length', minimum: 0, default: 0},
+                command: {type: 'string', label: 'Command', readOnly: true, default: ''},
+                destination: {type: 'string', label: 'Destination', readOnly: true, default: ''},
+                contentType: {type: 'string', label: 'Content Type', readOnly: true, default: ''},
+                contentLength: {type: 'integer', label: 'Content Length', readOnly: true, minimum: 0, default: 0},
                 //Drives the one-line summary (COMMAND + destination when present).
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any STOMP frame). The COMMAND line and common
                 //headers are parsed into the display-only metadata above, which carry no codec of their own.

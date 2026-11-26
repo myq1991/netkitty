@@ -138,11 +138,11 @@ export class IMAP extends BaseHeader {
                 //message field above, never read back). kind distinguishes the four line shapes; tag is the
                 //command/response tag (empty for untagged/continuation); command/status/text describe the
                 //recognized tokens.
-                kind: {type: 'string', label: 'Kind'},
-                tag: {type: 'string', label: 'Tag'},
-                command: {type: 'string', label: 'Command'},
-                status: {type: 'string', label: 'Status'},
-                text: {type: 'string', label: 'Text'}
+                kind: {type: 'string', label: 'Kind', readOnly: true},
+                tag: {type: 'string', label: 'Tag', readOnly: true},
+                command: {type: 'string', label: 'Command', readOnly: true},
+                status: {type: 'string', label: 'Status', readOnly: true},
+                text: {type: 'string', label: 'Text', readOnly: true}
             }
         }
     }

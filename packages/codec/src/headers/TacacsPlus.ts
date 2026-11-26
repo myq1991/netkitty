@@ -63,6 +63,7 @@ export class TacacsPlus extends BaseHeader {
                 sessionId: this.fieldUInt('sessionId', 4, 4, 'Session Id'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 4294967295,

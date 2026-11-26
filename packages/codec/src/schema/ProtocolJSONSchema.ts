@@ -20,7 +20,7 @@ export interface ProtocolJSONSchema extends JSONSchema7 {
     patternProperties?: {
         [key: string]: ProtocolFieldJSONSchemaDefinition;
     } | undefined;
-    additionalProperties?: ProtocolFieldJSONSchemaDefinition | undefined;
+    additionalProperties?: ProtocolFieldJSONSchemaDefinition | boolean | undefined;
     dependencies?: {
         [key: string]: ProtocolFieldJSONSchemaDefinition | string[];
     } | undefined;

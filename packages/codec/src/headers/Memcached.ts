@@ -139,6 +139,7 @@ export class Memcached extends BaseHeader {
                 //Ajv leaves it undefined and the derive path can trigger (mirrors ENIP.length).
                 totalBodyLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Total Body Length',
                     minimum: 0,
                     maximum: 4294967295,
@@ -217,9 +218,9 @@ export class Memcached extends BaseHeader {
                 },
                 //Display-only text metadata: the leading token of the text payload (populated by the
                 //`message` decode below; no encode of its own). Empty for a binary message.
-                command: {type: 'string', label: 'Command', default: ''},
+                command: {type: 'string', label: 'Command', readOnly: true, default: ''},
                 //Drives the one-line summary: the text command, or `binary op=<opcode>` for a binary msg.
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //TEXT payload: the whole message kept verbatim (byte-perfect) and re-emitted untouched. The
                 //leading token is parsed into `command` on decode; encode never reconstructs from it.
                 message: {

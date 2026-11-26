@@ -65,6 +65,7 @@ export class IEC104_S_Frame extends BaseHeader {
             //precisely to acknowledge this sequence number); controlField holds the authoritative bytes.
             rxSequence: {
                 type: 'integer',
+                readOnly: true,
                 label: 'Rx Sequence Number N(R)',
                 decode: (): void => {
                     this.instance.rxSequence.setValue(this.readBytes(4, 2).readUInt16LE() >> 1)

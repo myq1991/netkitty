@@ -72,6 +72,7 @@ export class S7comm extends BaseHeader {
     static #lengthField(name: string, offset: number, sectionName: string, label: string): any {
         return {
             type: 'integer',
+            autoCalculated: true,
             label: label,
             minimum: 0,
             maximum: 65535,

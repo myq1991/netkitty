@@ -42,6 +42,7 @@ export class PPTP extends BaseHeader {
             properties: {
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

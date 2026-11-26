@@ -58,6 +58,7 @@ export class C37118 extends BaseHeader {
                 },
                 framesize: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Frame Size',
                     minimum: 0,
                     maximum: 65535,

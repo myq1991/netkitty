@@ -68,6 +68,7 @@ export class HARTIP extends BaseHeader {
                 sequenceNumber: this.fieldUInt('sequenceNumber', 4, 2, 'Sequence Number'),
                 byteCount: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Byte Count',
                     //minimum 0 (not 8): a crafted/corrupt message may carry a Byte Count below the 8-byte
                     //header, and such a value must round-trip (honored verbatim) rather than being rejected

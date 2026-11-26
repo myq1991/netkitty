@@ -81,6 +81,7 @@ export class IEC104_I_Frame extends BaseHeader {
             //Exposed read-only for analysis; the authoritative bytes are in controlField above.
             txSequence: {
                 type: 'integer',
+                readOnly: true,
                 label: 'Tx Sequence Number N(S)',
                 decode: (): void => {
                     this.instance.txSequence.setValue(this.readBytes(2, 2).readUInt16LE() >> 1)
@@ -88,6 +89,7 @@ export class IEC104_I_Frame extends BaseHeader {
             },
             rxSequence: {
                 type: 'integer',
+                readOnly: true,
                 label: 'Rx Sequence Number N(R)',
                 decode: (): void => {
                     this.instance.rxSequence.setValue(this.readBytes(4, 2).readUInt16LE() >> 1)

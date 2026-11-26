@@ -116,9 +116,9 @@ export class LPD extends BaseHeader {
                 //Display-only metadata parsed from the payload on decode (no encode — populated by the
                 //message field above, never read back). command is the 1-byte code, commandName its
                 //RFC 1179 label, operands the ASCII operand line up to the first line feed.
-                command: {type: 'integer', label: 'Command', minimum: 0, maximum: 255},
-                commandName: {type: 'string', label: 'Command Name'},
-                operands: {type: 'string', label: 'Operands'}
+                command: {type: 'integer', label: 'Command', readOnly: true, minimum: 0, maximum: 255},
+                commandName: {type: 'string', label: 'Command Name', readOnly: true},
+                operands: {type: 'string', label: 'Operands', readOnly: true}
             }
         }
     }

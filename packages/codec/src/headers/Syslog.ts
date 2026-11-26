@@ -70,8 +70,8 @@ export class Syslog extends BaseHeader {
                 },
                 //Derived from PRI (display only; encode reconstructs PRI, not these): facility = PRI>>3,
                 //severity = PRI&7.
-                facility: {type: 'integer', label: 'Facility', minimum: 0, maximum: 23},
-                severity: {type: 'integer', label: 'Severity', minimum: 0, maximum: 7},
+                facility: {type: 'integer', label: 'Facility', readOnly: true, minimum: 0, maximum: 23},
+                severity: {type: 'integer', label: 'Severity', readOnly: true, minimum: 0, maximum: 7},
                 message: {type: 'string', label: 'Message'}
             }
         }

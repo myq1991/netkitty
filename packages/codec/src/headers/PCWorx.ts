@@ -50,6 +50,7 @@ export class PCWorx extends BaseHeader {
                 service: this.fieldUInt('service', 1, 1, 'Service'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

@@ -39,6 +39,7 @@ export class BGP extends BaseHeader {
                 marker: this.fieldHex('marker', 0, 16, 'Marker'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 19,
                     maximum: 65535,

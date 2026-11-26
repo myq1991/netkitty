@@ -208,7 +208,7 @@ export class ISOSession extends BaseHeader {
                         type: 'object',
                         properties: {
                             si: {type: 'integer', label: 'SPDU Identifier', minimum: 0, maximum: 255},
-                            li: {type: 'integer', label: 'Length Indicator', minimum: 0, maximum: 255},
+                            li: {type: 'integer', label: 'Length Indicator', autoCalculated: true, minimum: 0, maximum: 255},
                             params: {type: 'string', label: 'Parameters', contentEncoding: 'hex'}
                         }
                     },
@@ -284,15 +284,15 @@ export class ISOSession extends BaseHeader {
                 //Display-only: the ACSE APDU type (AARQ/AARE/…) and application-context-name OID parsed from
                 //a CONNECT/ACCEPT SPDU's user data on decode. No encode closure — the SPDU params above stay
                 //the encode authority.
-                acseType: {type: 'string', label: 'ACSE APDU'},
-                acseAppContext: {type: 'string', label: 'ACSE Application Context'},
-                acseCalledApTitle: {type: 'string', label: 'ACSE Called AP-Title'},
-                acseCallingApTitle: {type: 'string', label: 'ACSE Calling AP-Title'},
-                acseRespondingApTitle: {type: 'string', label: 'ACSE Responding AP-Title'},
-                mmsInitMaxServOutstandingCalling: {type: 'integer', label: 'MMS Init Max Serv Outstanding Calling'},
-                mmsInitMaxServOutstandingCalled: {type: 'integer', label: 'MMS Init Max Serv Outstanding Called'},
-                mmsInitNestingLevel: {type: 'integer', label: 'MMS Init Data Structure Nesting Level'},
-                mmsInitVersion: {type: 'integer', label: 'MMS Init Version'}
+                acseType: {type: 'string', label: 'ACSE APDU', readOnly: true},
+                acseAppContext: {type: 'string', label: 'ACSE Application Context', readOnly: true},
+                acseCalledApTitle: {type: 'string', label: 'ACSE Called AP-Title', readOnly: true},
+                acseCallingApTitle: {type: 'string', label: 'ACSE Calling AP-Title', readOnly: true},
+                acseRespondingApTitle: {type: 'string', label: 'ACSE Responding AP-Title', readOnly: true},
+                mmsInitMaxServOutstandingCalling: {type: 'integer', label: 'MMS Init Max Serv Outstanding Calling', readOnly: true},
+                mmsInitMaxServOutstandingCalled: {type: 'integer', label: 'MMS Init Max Serv Outstanding Called', readOnly: true},
+                mmsInitNestingLevel: {type: 'integer', label: 'MMS Init Data Structure Nesting Level', readOnly: true},
+                mmsInitVersion: {type: 'integer', label: 'MMS Init Version', readOnly: true}
             }
         }
     }

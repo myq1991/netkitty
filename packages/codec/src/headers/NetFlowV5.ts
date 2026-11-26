@@ -106,6 +106,7 @@ export class NetFlowV5 extends BaseHeader {
                 version: this.fieldUInt('version', 0, 2, 'Version'),
                 count: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Count',
                     minimum: 0,
                     maximum: 65535,

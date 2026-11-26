@@ -53,7 +53,7 @@ export class GENEVE extends BaseHeader {
                 },
                 //Opt Len (options length in 4-byte units) — metadata; the value is derived from the
                 //options list by the `body` master on encode and read from the wire on decode.
-                optLen: {type: 'integer', label: 'Option Length', minimum: 0, maximum: 63},
+                optLen: {type: 'integer', label: 'Option Length', readOnly: true, minimum: 0, maximum: 63},
                 oam: {
                     type: 'boolean', label: 'OAM',
                     decode: function (this: GENEVE): void { this.instance.oam.setValue(!!this.readBits(1, 1, 0, 1)) },

@@ -46,6 +46,7 @@ export class COTP extends BaseHeader {
                 //Honoured when supplied; else derived from the PDU Type + any verbatim header bytes.
                 li: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length Indicator',
                     minimum: 0,
                     maximum: 255,

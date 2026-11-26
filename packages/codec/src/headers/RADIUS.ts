@@ -50,6 +50,7 @@ export class RADIUS extends BaseHeader {
                 identifier: this.fieldUInt('identifier', 1, 1, 'Identifier'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

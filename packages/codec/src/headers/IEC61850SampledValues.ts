@@ -60,6 +60,7 @@ export class IEC61850SampledValues extends BaseHeader {
             },
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 decode: (): void => {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(2, 2)))

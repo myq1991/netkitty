@@ -175,6 +175,7 @@ export class ISCSI extends BaseHeader {
                 //derived from the actual data segment length.
                 dataSegmentLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Data Segment Length',
                     minimum: 0,
                     maximum: 16777215,
@@ -234,6 +235,7 @@ export class ISCSI extends BaseHeader {
                 //TCP payload so a lying DataSegmentLength can't read past the datagram.
                 dataSegment: {
                     type: 'string',
+                    byteAlignment: 4,
                     label: 'Data Segment',
                     minLength: 0,
                     contentEncoding: StringContentEncodingEnum.HEX,

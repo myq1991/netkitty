@@ -127,6 +127,7 @@ export class IGMP extends BaseHeader {
                 },
                 numSources: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Number of Sources',
                     minimum: 0,
                     maximum: 65535,

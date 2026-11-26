@@ -68,6 +68,7 @@ export class IPv4 extends BaseHeader {
             },
             hdrLen: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Header Length',
                 minimum: 20,
                 maximum: 60,
@@ -118,6 +119,7 @@ export class IPv4 extends BaseHeader {
             },
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Total Length',
                 minimum: 0,
                 maximum: 65535,
@@ -247,6 +249,7 @@ export class IPv4 extends BaseHeader {
             },
             checksum: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Header Checksum',
                 minimum: 0,
                 maximum: 65535,
@@ -305,6 +308,7 @@ export class IPv4 extends BaseHeader {
             },
             options: {
                 type: 'string',
+                byteAlignment: 4,
                 label: 'Options',
                 minLength: 0,
                 maxLength: 40 * 2,

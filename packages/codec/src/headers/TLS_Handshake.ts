@@ -640,7 +640,7 @@ export class TLS_Handshake extends BaseHeader {
                             type: 'object',
                             properties: {
                                 type: {type: 'string', label: 'Type'},
-                                name: {type: 'string', label: 'Name'},
+                                name: {type: 'string', label: 'Name', readOnly: true},
                                 //Present only for extensions we cannot structure (unknown type or
                                 //malformed): the raw extension data, kept as hex so it round-trips.
                                 data: {type: 'string', contentEncoding: 'hex', label: 'Data'},

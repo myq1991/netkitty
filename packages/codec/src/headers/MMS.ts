@@ -196,11 +196,11 @@ export class MMS extends BaseHeader {
                 //Display-only metadata parsed from the BER blob on decode (no encode — populated by the
                 //message field above), so they never affect the re-emitted bytes. invokeID / service are
                 //present only for a confirmed request/response/error PDU.
-                presentationContext: {type: 'integer', label: 'Presentation Context'},
-                mmsPduType: {type: 'integer', label: 'MMS PDU Type'},
-                mmsInvokeID: {type: 'integer', label: 'Invoke ID'},
-                mmsService: {type: 'string', label: 'MMS Service'},
-                mmsObjectNames: {type: 'array', label: 'Object Names', items: {type: 'string'}}
+                presentationContext: {type: 'integer', label: 'Presentation Context', readOnly: true},
+                mmsPduType: {type: 'integer', label: 'MMS PDU Type', readOnly: true},
+                mmsInvokeID: {type: 'integer', label: 'Invoke ID', readOnly: true},
+                mmsService: {type: 'string', label: 'MMS Service', readOnly: true},
+                mmsObjectNames: {type: 'array', label: 'Object Names', readOnly: true, items: {type: 'string'}}
             }
         }
     }

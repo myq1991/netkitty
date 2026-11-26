@@ -146,6 +146,7 @@ export class SFlow extends BaseHeader {
                 }, 'System Uptime'),
                 numSamples: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Number of Samples',
                     minimum: 0,
                     maximum: 4294967295,
@@ -180,7 +181,7 @@ export class SFlow extends BaseHeader {
                         label: 'Sample',
                         properties: {
                             sampleType: {type: 'integer', label: 'Sample Type', minimum: 0, maximum: 4294967295},
-                            sampleLength: {type: 'integer', label: 'Sample Length', minimum: 0, maximum: 4294967295},
+                            sampleLength: {type: 'integer', label: 'Sample Length', autoCalculated: true, minimum: 0, maximum: 4294967295},
                             sampleData: {type: 'string', label: 'Sample Data', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

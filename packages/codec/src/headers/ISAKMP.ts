@@ -85,6 +85,7 @@ export class ISAKMP extends BaseHeader {
                 messageId: this.fieldUInt('messageId', 20, 4, 'Message ID'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 4294967295,
@@ -118,7 +119,7 @@ export class ISAKMP extends BaseHeader {
                             nextPayload: {type: 'integer', label: 'Next Payload', minimum: 0, maximum: 255},
                             critical: {type: 'boolean', label: 'Critical'},
                             reserved: {type: 'integer', label: 'Reserved', minimum: 0, maximum: 127, hidden: true},
-                            payloadLength: {type: 'integer', label: 'Payload Length', minimum: 0, maximum: 65535},
+                            payloadLength: {type: 'integer', label: 'Payload Length', autoCalculated: true, minimum: 0, maximum: 65535},
                             body: {type: 'string', label: 'Body', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },
