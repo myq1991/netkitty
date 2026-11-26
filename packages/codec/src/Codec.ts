@@ -302,10 +302,11 @@ export class Codec {
     /**
      * Internal encode headers to packet
      * @param inputs
-     * @param errors
+     * @param reports per input, in order: the encoded module (its errors are read later, once
+     *   packet-level post handlers have also had a chance to record) or a codec-level error
      * @private
      */
-    async #encode(inputs: CodecEncodeInput[], errors: CodecErrorInfo[] = []): Promise<CodecData> {
+    async #encode(inputs: CodecEncodeInput[], reports: (CodecModule | CodecErrorInfo)[] = []): Promise<CodecData> {
         const codecData: CodecData = {
             packet: Buffer.from([]),
             startPos: 0,
@@ -315,13 +316,13 @@ export class Codec {
         for (const input of inputs) {
             const codecModuleConstructor: CodecModuleConstructor | undefined = this.#codecConstructorById.get(input.id)
             if (!codecModuleConstructor) {
-                errors.push({id: input.id, path: '', message: `Unknown protocol id: ${input.id}`})
+                reports.push({id: input.id, path: '', message: `Unknown protocol id: ${input.id}`})
                 continue
             }
             const codecModule: CodecModule = codecModuleConstructor.CREATE_INSTANCE(codecData, codecModules)
             codecModule.instance = new FlexibleObject(codecModule.validate(input.data))
             await codecModule.encode()
-            codecModule.errors.forEach((errorInfo: CodecErrorInfo): number => errors.push(errorInfo))
+            reports.push(codecModule)
             codecData.startPos = codecModule.endPos
             codecModules.push(codecModule)
         }
@@ -382,13 +383,20 @@ export class Codec {
      * @param inputs
      */
     public async encode(inputs: CodecEncodeInput[]): Promise<CodecEncodeResult> {
-        const errors: CodecErrorInfo[] = []
-        const codecData: CodecData = await this.#encode(inputs, errors)
+        const reports: (CodecModule | CodecErrorInfo)[] = []
+        const codecData: CodecData = await this.#encode(inputs, reports)
         const postEncodeHandlers: PostHandlerItem[] = ProcessPacketEncodePostHandlers(codecData.postHandlers)
         let postEncodeHandler: PostHandlerItem | undefined = postEncodeHandlers.shift()
         while (postEncodeHandler) {
             await postEncodeHandler.handler()
             postEncodeHandler = postEncodeHandlers.shift()
+        }
+        //Collect each layer's errors only now, so those recorded by packet-level post handlers (which
+        //run after every layer is encoded) are reported too; layer order is preserved.
+        const errors: CodecErrorInfo[] = []
+        for (const report of reports) {
+            if (Array.isArray((report as CodecModule).errors)) (report as CodecModule).errors.forEach((errorInfo: CodecErrorInfo): number => errors.push(errorInfo))
+            else errors.push(report as CodecErrorInfo)
         }
         return {
             packet: codecData.packetLength === undefined ? codecData.packet : codecData.packet.subarray(0, codecData.packetLength),

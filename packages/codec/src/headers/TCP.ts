@@ -818,7 +818,7 @@ export class TCP extends BaseHeader {
                                 const mssBuffer: Buffer = Buffer.concat([
                                     UInt8ToBuffer(2),
                                     UInt8ToBuffer(4),
-                                    UInt16ToBuffer(optionMSS.mss)
+                                    UInt16ToBuffer(optionMSS.mss ?? 0)
                                 ])
                                 this.writeBytes(optionOffset, mssBuffer)
                                 optionOffset += mssBuffer.length
@@ -829,7 +829,7 @@ export class TCP extends BaseHeader {
                                 const wsBuffer: Buffer = Buffer.concat([
                                     UInt8ToBuffer(3),
                                     UInt8ToBuffer(3),
-                                    UInt8ToBuffer(optionWS.shift)
+                                    UInt8ToBuffer(optionWS.shift ?? 0)
                                 ])
                                 this.writeBytes(optionOffset, wsBuffer)
                                 optionOffset += wsBuffer.length
@@ -850,7 +850,8 @@ export class TCP extends BaseHeader {
                                 const kindBuffer: Buffer = UInt8ToBuffer(5)
                                 const length: number = 2
                                 let blocksBuffer: Buffer = Buffer.from([])
-                                optionSack.blocks.forEach((block: string): void => {
+                                const sackBlocks: string[] = optionSack.blocks ?? []
+                                sackBlocks.forEach((block: string): void => {
                                     blocksBuffer = Buffer.concat([blocksBuffer, UInt64ToBuffer(HexToUInt64(block))])
                                 })
                                 const sackBuffer: Buffer = Buffer.concat([kindBuffer, UInt8ToBuffer(length + blocksBuffer.length), blocksBuffer])
@@ -888,7 +889,7 @@ export class TCP extends BaseHeader {
                             case TCPOption.TCP_Authentication_Option: {
                                 const optionTcpAo: OPTION_TCP_AO = optionItem as OPTION_TCP_AO
                                 const kindBuffer: Buffer = UInt8ToBuffer(29)
-                                const dataBuffer: Buffer = Buffer.from(optionTcpAo.data, 'hex')
+                                const dataBuffer: Buffer = Buffer.from(optionTcpAo.data ?? '', 'hex')
                                 const lengthBuffer: Buffer = UInt8ToBuffer(dataBuffer.length + 2)
                                 const tcpAoBuffer: Buffer = Buffer.concat([kindBuffer, lengthBuffer, dataBuffer])
                                 this.writeBytes(optionOffset, tcpAoBuffer)
@@ -897,8 +898,16 @@ export class TCP extends BaseHeader {
                             }
                             default: {
                                 const defaultOptionItem: OPTION_DEFAULT = optionItem as OPTION_DEFAULT
-                                const kind: number = defaultOptionItem.kind
-                                const hexBuffer: Buffer = Buffer.from(defaultOptionItem.data.toString(), 'hex')
+                                const kind: number = defaultOptionItem.kind ?? 0
+                                //Kinds 0 (EOL) and 1 (NOP) are single-octet options with no length/data
+                                //(RFC 9293 §3.1), so a generic {kind: 0|1} emits just the kind octet.
+                                if (kind === 0 || kind === 1) {
+                                    this.writeBytes(optionOffset, UInt8ToBuffer(kind))
+                                    optionOffset += 1
+                                    return
+                                }
+                                //Data is optional: a generic option without data is the bare kind+length pair.
+                                const hexBuffer: Buffer = Buffer.from(defaultOptionItem.data === undefined || defaultOptionItem.data === null ? '' : defaultOptionItem.data.toString(), 'hex')
                                 const length: number = hexBuffer.length + 2
                                 const defaultOptionBuffer: Buffer = Buffer.concat([UInt8ToBuffer(kind), UInt8ToBuffer(length), hexBuffer])
                                 this.writeBytes(optionOffset, defaultOptionBuffer)

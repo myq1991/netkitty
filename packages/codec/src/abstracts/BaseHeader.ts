@@ -200,6 +200,13 @@ export abstract class BaseHeader {
 
     #currentFieldPath: string = ''
 
+    //Index (in getFieldCodecs walk order) of the field closure currently running, and its phase. A
+    //post handler registered from inside that closure captures them, so an exception it throws later
+    //is attributed to the field that registered it. -1 outside the field loop.
+    #activeFieldIndex: number = -1
+
+    #activeFieldPhase: 'encode' | 'decode' = 'decode'
+
     /**
      * Turn on byte-range collection for a dissect pass (call before decode()). Additive and
      * read-only: it changes nothing about the decoded values, only records where each field lives.
@@ -649,6 +656,17 @@ export abstract class BaseHeader {
     }
 
     /**
+     * Dotted path of the index-th field codec in the same walk order getFieldCodecs uses. Cold path only
+     * (a field closure threw): rebuilds the path list on demand so the hot loop carries no per-field
+     * path bookkeeping, yet the recorded error still names the field that failed instead of ''.
+     */
+    #fieldPathAt(codecName: string, execBeforeSubCodecs: boolean, index: number): string {
+        const paths: string[] = []
+        this.getFieldCodecs(this.SCHEMA as ProtocolFieldJSONSchema, codecName, execBeforeSubCodecs, [], paths)
+        return paths[index] ?? ''
+    }
+
+    /**
      * Record encode/decode error
      * @param path
      * @param message
@@ -671,7 +689,7 @@ export abstract class BaseHeader {
     protected addPostSelfEncodeHandler(handler: () => void | Promise<void>, priority: number = 0): void {
         this.postSelfEncodeHandlers.push({
             priority: priority,
-            handler: handler
+            handler: this.#guardPostHandler(handler)
         })
     }
 
@@ -684,7 +702,7 @@ export abstract class BaseHeader {
     protected addPostSelfDecodeHandler(handler: () => void | Promise<void>, priority: number = 0): void {
         this.postSelfDecodeHandlers.push({
             priority: priority,
-            handler: handler
+            handler: this.#guardPostHandler(handler)
         })
     }
 
@@ -698,7 +716,7 @@ export abstract class BaseHeader {
     protected addPostPacketEncodeHandler(handler: () => void | Promise<void>, priority: number = 0): void {
         this.postPacketHandlers.push({
             priority: priority,
-            handler: handler
+            handler: this.#guardPostHandler(handler)
         })
     }
 
@@ -712,8 +730,31 @@ export abstract class BaseHeader {
     protected addPostPacketDecodeHandler(handler: () => void | Promise<void>, priority: number = 0): void {
         this.postPacketHandlers.push({
             priority: priority,
-            handler: handler
+            handler: this.#guardPostHandler(handler)
         })
+    }
+
+    /**
+     * Wrap a post handler so an exception it throws (sync or async) is contained as a recorded error,
+     * the same contract as a field closure: encode/decode never crash on an edge-case input (e.g. a
+     * UDP layer encoded without an IP parent for its checksum pseudo-header). The error is attributed
+     * to the field whose closure registered the handler, when there is one.
+     */
+    #guardPostHandler(handler: () => void | Promise<void>): () => void | Promise<void> {
+        const fieldIndex: number = this.#activeFieldIndex
+        const phase: 'encode' | 'decode' = this.#activeFieldPhase
+        const record: (e: unknown) => void = (e: unknown): void => {
+            const path: string = fieldIndex >= 0 ? this.#fieldPathAt(phase, phase === 'decode', fieldIndex) : ''
+            this.recordError(path, `${phase === 'encode' ? 'Encode' : 'Decode'} error: ${(e as Error).message}`)
+        }
+        return (): void | Promise<void> => {
+            try {
+                const result: void | Promise<void> = handler()
+                if (result && typeof (result as {then?: unknown}).then === 'function') return (result as Promise<void>).catch(record)
+            } catch (e) {
+                record(e)
+            }
+        }
     }
 
     /**
@@ -753,6 +794,8 @@ export abstract class BaseHeader {
             //Call synchronously and only await genuine Promises — the vast majority of field
             //closures are synchronous, so this avoids a promise allocation + scheduler turn per field.
             if (paths) this.#currentFieldPath = paths[i]
+            this.#activeFieldIndex = i
+            this.#activeFieldPhase = 'decode'
             try {
                 //Invoke with the current instance as `this`. Arrow closures (headers not yet migrated)
                 //ignore the binding and use their captured lexical this — the same instance — so this is
@@ -761,12 +804,13 @@ export abstract class BaseHeader {
                 const result: void | Promise<void> = decodes[i].call(this)
                 if (result && typeof (result as {then?: unknown}).then === 'function') await result
             } catch (e) {
-                this.recordError('', `Decode error: ${(e as Error).message}`)
+                this.recordError(paths ? paths[i] : this.#fieldPathAt('decode', true, i), `Decode error: ${(e as Error).message}`)
             }
         }
         //Post-handler reads (cross-field/cross-layer fixups) are not a single field's bytes — clear
         //the tracked path so they are not attributed to whichever field decoded last.
         this.#currentFieldPath = ''
+        this.#activeFieldIndex = -1
         const postSelfDecodeHandlers: PostHandlerItem[] = SortPostHandlers(this.postSelfDecodeHandlers)
         let postDecodeHandler: PostHandlerItem | undefined = postSelfDecodeHandlers.shift()
         while (postDecodeHandler) {
@@ -784,7 +828,10 @@ export abstract class BaseHeader {
      */
     public async encode(): Promise<void> {
         const encodes: (() => void | Promise<void>)[] = this.getFieldCodecs(this.SCHEMA as ProtocolFieldJSONSchema, 'encode', false)
-        for (const encode of encodes) {
+        for (let i: number = 0; i < encodes.length; i++) {
+            const encode: () => void | Promise<void> = encodes[i]
+            this.#activeFieldIndex = i
+            this.#activeFieldPhase = 'encode'
             //Shape validation is the deliberate fast-fail at the encode entry point (Ajv, in
             //Codec.#encode); it runs before we get here. Past that, a field's encode closure must
             //not crash the whole encode on an edge-case value — contain it to a recorded error so
@@ -795,9 +842,10 @@ export abstract class BaseHeader {
                 const result: void | Promise<void> = encode.call(this)
                 if (result && typeof (result as {then?: unknown}).then === 'function') await result
             } catch (e) {
-                this.recordError('', `Encode error: ${(e as Error).message}`)
+                this.recordError(this.#fieldPathAt('encode', false, i), `Encode error: ${(e as Error).message}`)
             }
         }
+        this.#activeFieldIndex = -1
         const postSelfEncodeHandlers: PostHandlerItem[] = SortPostHandlers(this.postSelfEncodeHandlers)
         let postEncodeHandler: PostHandlerItem | undefined = postSelfEncodeHandlers.shift()
         while (postEncodeHandler) {

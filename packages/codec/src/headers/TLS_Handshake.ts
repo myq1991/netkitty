@@ -318,46 +318,47 @@ export class TLS_Handshake extends BaseHeader {
     protected encodeExtensionData(extension: any, handshakeType: string): Buffer {
         switch (extension.type.toLowerCase()) {
             case '0000': { //server_name
-                const entries: Buffer = Buffer.concat((extension.serverNames as {nameType: string, hostName: string}[]).map((serverName: {nameType: string, hostName: string}): Buffer => {
-                    const host: Buffer = Buffer.from(serverName.hostName, 'ascii')
-                    const nameType: number = serverName.nameType === 'host_name' ? 0 : parseInt(serverName.nameType)
+                const entries: Buffer = Buffer.concat(((extension.serverNames ?? []) as {nameType: string, hostName: string}[]).map((serverName: {nameType: string, hostName: string}): Buffer => {
+                    const host: Buffer = Buffer.from(serverName.hostName ?? '', 'ascii')
+                    const nameType: number = serverName.nameType === undefined || serverName.nameType === 'host_name' ? 0 : parseInt(serverName.nameType) || 0
                     return Buffer.concat([UInt8ToBuffer(nameType), UInt16ToBuffer(host.length), host])
                 }))
                 if (entries.length === 0) return Buffer.alloc(0)
                 return Buffer.concat([UInt16ToBuffer(entries.length), entries])
             }
             case '000a':
-                return this.encodeCodeList16(extension.groups)
+                return this.encodeCodeList16(extension.groups ?? [])
             case '000d':
-                return this.encodeCodeList16(extension.signatureAlgorithms)
+                return this.encodeCodeList16(extension.signatureAlgorithms ?? [])
             case '000b': {
-                const list: Buffer = Buffer.concat((extension.ecPointFormats as string[]).map((format: string): Buffer => HexToBuffer(format)))
+                const list: Buffer = Buffer.concat(((extension.ecPointFormats ?? []) as string[]).map((format: string): Buffer => HexToBuffer(format)))
                 return Buffer.concat([UInt8ToBuffer(list.length), list])
             }
             case '002d': {
-                const list: Buffer = Buffer.concat((extension.modes as string[]).map((mode: string): Buffer => HexToBuffer(mode)))
+                const list: Buffer = Buffer.concat(((extension.modes ?? []) as string[]).map((mode: string): Buffer => HexToBuffer(mode)))
                 return Buffer.concat([UInt8ToBuffer(list.length), list])
             }
             case '0010': {
-                const entries: Buffer = Buffer.concat((extension.protocols as string[]).map((protocol: string): Buffer => {
-                    const bytes: Buffer = Buffer.from(protocol, 'ascii')
+                const entries: Buffer = Buffer.concat(((extension.protocols ?? []) as string[]).map((protocol: string): Buffer => {
+                    const bytes: Buffer = Buffer.from(protocol ?? '', 'ascii')
                     return Buffer.concat([UInt8ToBuffer(bytes.length), bytes])
                 }))
                 return Buffer.concat([UInt16ToBuffer(entries.length), entries])
             }
             case '002b': {
-                if (handshakeType === HandshakeType.Handshake_3) return this.tlsVersionStringToBuffer(extension.selectedVersion)
-                const list: Buffer = Buffer.concat((extension.versions as string[]).map((version: string): Buffer => this.tlsVersionStringToBuffer(version)))
+                if (handshakeType === HandshakeType.Handshake_3) return this.tlsVersionStringToBuffer(extension.selectedVersion ?? '0')
+                const list: Buffer = Buffer.concat(((extension.versions ?? []) as string[]).map((version: string): Buffer => this.tlsVersionStringToBuffer(version)))
                 return Buffer.concat([UInt8ToBuffer(list.length), list])
             }
             case '0033': {
                 if (handshakeType === HandshakeType.Handshake_3) {
-                    const key: Buffer = HexToBuffer(extension.keyShare.keyExchange)
-                    return Buffer.concat([HexToBuffer(extension.keyShare.group), UInt16ToBuffer(key.length), key])
+                    const keyShare: {group?: string, keyExchange?: string} = extension.keyShare ?? {}
+                    const key: Buffer = HexToBuffer(keyShare.keyExchange ?? '')
+                    return Buffer.concat([HexToBuffer(keyShare.group ?? '0000'), UInt16ToBuffer(key.length), key])
                 }
-                const entries: Buffer = Buffer.concat((extension.keyShares as {group: string, keyExchange: string}[]).map((keyShare: {group: string, keyExchange: string}): Buffer => {
-                    const key: Buffer = HexToBuffer(keyShare.keyExchange)
-                    return Buffer.concat([HexToBuffer(keyShare.group), UInt16ToBuffer(key.length), key])
+                const entries: Buffer = Buffer.concat(((extension.keyShares ?? []) as {group: string, keyExchange: string}[]).map((keyShare: {group: string, keyExchange: string}): Buffer => {
+                    const key: Buffer = HexToBuffer(keyShare.keyExchange ?? '')
+                    return Buffer.concat([HexToBuffer(keyShare.group ?? '0000'), UInt16ToBuffer(key.length), key])
                 }))
                 return Buffer.concat([UInt16ToBuffer(entries.length), entries])
             }
@@ -716,7 +717,12 @@ export class TLS_Handshake extends BaseHeader {
                     }
                     if (!md.extensions.isUndefined()) {
                         const extensionList: any[] = md.extensions.getValue([])
-                        const extensions: Buffer = Buffer.concat(extensionList.map((extension: any): Buffer => {
+                        const extensions: Buffer = Buffer.concat(extensionList.map((extension: any, index: number): Buffer => {
+                            //An extension without its 2-byte type cannot be framed: skip it, reported.
+                            if (typeof extension.type !== 'string' || !extension.type) {
+                                this.recordError(`${md.extensions.getPath()}[${index}].type`, 'Not Found, extension ignored')
+                                return Buffer.alloc(0)
+                            }
                             //Structurally decoded extensions carry their specific fields (no `data`);
                             //rebuild those from the fields. Hex-preserved extensions carry `data`.
                             const data: Buffer = extension.data !== undefined ? HexToBuffer(extension.data) : this.encodeExtensionData(extension, handshakeType)

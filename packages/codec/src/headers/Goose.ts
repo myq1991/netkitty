@@ -990,7 +990,12 @@ export class Goose extends BaseHeader {
                         return new TLV(0x85, Buffer.from(Int32ToBERHex(intValue), 'hex'))
                     }
                     case ItemDataType.INT64: {
-                        const intValue: bigint = BigInt(dataItem.value)
+                        let intValue: bigint = 0n
+                        try {
+                            intValue = BigInt(dataItem.value ?? 0)
+                        } catch (e) {
+                            this.recordError(errorNodePath, 'Invalid INT64 value')
+                        }
                         if (intValue < BigInt('-9223372036854775808') || intValue > BigInt('9223372036854775807')) this.recordError(errorNodePath, 'Invalid INT64 value')
                         return new TLV(0x85, Buffer.from(Int64ToBERHex(intValue), 'hex'))
                     }
@@ -1079,7 +1084,10 @@ export class Goose extends BaseHeader {
                         return new TLV(0x84, Buffer.from(BigInt(`0b${bitString}`).toString(16).padStart(octets * 2, '0'), 'hex'))
                     }
                     case ItemDataType.Structure: {
-                        return new TLV(0xa2, Buffer.concat(this.encodeDataTLVItem(dataItem.value).map((tlv: TLV): Buffer => Buffer.concat([tlv.bTag, tlv.bLength, tlv.bValue]))))
+                        //A Structure without members (value omitted) is an empty SEQUENCE, not an error.
+                        const members: DataItem[] = Array.isArray(dataItem.value) ? dataItem.value : []
+                        if (dataItem.value !== undefined && !Array.isArray(dataItem.value)) this.recordError(errorNodePath, 'Invalid Structure value, encoded as empty')
+                        return new TLV(0xa2, Buffer.concat(this.encodeDataTLVItem(members).map((tlv: TLV): Buffer => Buffer.concat([tlv.bTag, tlv.bLength, tlv.bValue]))))
                     }
                     default: {
                         this.recordError(errorNodePath, 'Invalid dataType, ignored')

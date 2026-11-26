@@ -160,7 +160,7 @@ export class ARP extends BaseHeader {
                             this.instance.sender.mac.setValue(Array.from(macAddrBuffer).map((value: number): string => UInt8ToHex(value)).join(':'))
                         },
                         encode: (): void => {
-                            const macStr: string = this.instance.sender.mac.getValue()
+                            const macStr: string = this.instance.sender.mac.getValue('00:00:00:00:00:00', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             const rawMacBuffer: Buffer = Buffer.from(macStr.split(':').map((value: string): number => parseInt(value, 16)).map((value: number): number => value ? value : 0))
                             if (rawMacBuffer.length !== 6) this.recordError(this.instance.sender.mac.getPath(), 'Invalid MAC address length')
                             this.writeBytes(8, Buffer.alloc(6, rawMacBuffer))
@@ -177,7 +177,7 @@ export class ARP extends BaseHeader {
                             this.instance.sender.ipv4.setValue(BufferToIPv4(ipv4Buffer))
                         },
                         encode: (): void => {
-                            const ipv4Str: string = this.instance.sender.ipv4.getValue()
+                            const ipv4Str: string = this.instance.sender.ipv4.getValue('0.0.0.0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             this.writeBytes(14, IPv4ToBuffer(ipv4Str))
                         }
                     }
@@ -198,7 +198,7 @@ export class ARP extends BaseHeader {
                             this.instance.target.mac.setValue(Array.from(macAddrBuffer).map((value: number): string => UInt8ToHex(value)).join(':'))
                         },
                         encode: (): void => {
-                            const macStr: string = this.instance.target.mac.getValue()
+                            const macStr: string = this.instance.target.mac.getValue('00:00:00:00:00:00', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             const rawMacBuffer: Buffer = Buffer.from(macStr.split(':').map((value: string): number => parseInt(value, 16)).map((value: number): number => value ? value : 0))
                             if (rawMacBuffer.length !== 6) this.recordError(this.instance.target.mac.getPath(), 'Invalid MAC address length')
                             this.writeBytes(18, Buffer.alloc(6, rawMacBuffer))
@@ -215,7 +215,7 @@ export class ARP extends BaseHeader {
                             this.instance.target.ipv4.setValue(BufferToIPv4(ipv4Buffer))
                         },
                         encode: (): void => {
-                            const ipv4Str: string = this.instance.target.ipv4.getValue()
+                            const ipv4Str: string = this.instance.target.ipv4.getValue('0.0.0.0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             this.writeBytes(24, IPv4ToBuffer(ipv4Str))
                         }
                     }

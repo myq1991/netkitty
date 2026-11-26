@@ -452,58 +452,58 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 break
                             case Type.PadN: {
                                 const typedItem: PadN = {...item}
-                                parts.push(tlvBytes(new TLV(0x01, Buffer.alloc(typedItem.n, 0))))
+                                parts.push(tlvBytes(new TLV(0x01, Buffer.alloc(typedItem.n ?? 0, 0))))
                             }
                                 break
                             case Type.Tunnel_Encapsulation_Limit: {
                                 const typedItem: Tunnel_Encapsulation_Limit = {...item}
-                                parts.push(tlvBytes(new TLV(0x04, UInt8ToBuffer(typedItem.limit))))
+                                parts.push(tlvBytes(new TLV(0x04, UInt8ToBuffer(typedItem.limit ?? 0))))
                             }
                                 break
                             case Type.Router_Alert: {
                                 const typedItem: Router_Alert = {...item}
-                                parts.push(tlvBytes(new TLV(0x05, UInt16ToBuffer(HexToUInt16(typedItem.alert)))))
+                                parts.push(tlvBytes(new TLV(0x05, UInt16ToBuffer(HexToUInt16(typedItem.alert ?? '0000')))))
                             }
                                 break
                             case Type.CALIPSO: {
                                 const typedItem: CALIPSO = {...item}
-                                parts.push(tlvBytes(new TLV(0x07, UInt64ToBuffer(HexToUInt64(typedItem.tag)))))
+                                parts.push(tlvBytes(new TLV(0x07, UInt64ToBuffer(HexToUInt64(typedItem.tag ?? '0000000000000000')))))
                             }
                                 break
                             case Type.SMF_DPD: {
                                 const typedItem: SMF_DPD = {...item}
-                                parts.push(tlvBytes(new TLV(0x08, Buffer.from(typedItem.hash, 'hex'))))
+                                parts.push(tlvBytes(new TLV(0x08, Buffer.from(typedItem.hash ?? '', 'hex'))))
                             }
                                 break
                             case Type.MPL_Option: {
                                 const typedItem: MPL_Option = {...item}
-                                parts.push(tlvBytes(new TLV(0x0B, Buffer.from(typedItem.value, 'hex'))))
+                                parts.push(tlvBytes(new TLV(0x0B, Buffer.from(typedItem.value ?? '', 'hex'))))
                             }
                                 break
                             case Type.ILNP_Nonce: {
                                 const typedItem: ILNP_Nonce = {...item}
-                                parts.push(tlvBytes(new TLV(0x0C, Buffer.from(typedItem.nonce.padStart(12, '0'), 'hex'))))
+                                parts.push(tlvBytes(new TLV(0x0C, Buffer.from((typedItem.nonce ?? '').padStart(12, '0'), 'hex'))))
                             }
                                 break
                             case Type.Line_Identification_Option: {
                                 const typedItem: Line_Identification_Option = {...item}
-                                parts.push(tlvBytes(new TLV(0x0D, UInt32ToBuffer(HexToUInt32(typedItem.id)))))
+                                parts.push(tlvBytes(new TLV(0x0D, UInt32ToBuffer(HexToUInt32(typedItem.id ?? '00000000')))))
                             }
                                 break
                             case Type.IPv6_DFF_Header: {
                                 const typedItem: IPv6_DFF_Header = {...item}
-                                parts.push(tlvBytes(new TLV(0x1E, Buffer.from(typedItem.message, 'hex'))))
+                                parts.push(tlvBytes(new TLV(0x1E, Buffer.from(typedItem.message ?? '', 'hex'))))
                             }
                                 break
                             case Type.Endpoint_Identification: {
                                 const typedItem: Endpoint_Identification = {...item}
-                                parts.push(tlvBytes(new TLV(0x8A, Buffer.from(typedItem.id.padStart(32, '0'), 'hex'))))
+                                parts.push(tlvBytes(new TLV(0x8A, Buffer.from((typedItem.id ?? '').padStart(32, '0'), 'hex'))))
                             }
                                 break
                             default: {
                                 if (typeof item.type !== 'number') return
                                 const customItem: Custom = {...item}
-                                parts.push(tlvBytes(new TLV(customItem.type, Buffer.from(customItem.data, 'hex'))))
+                                parts.push(tlvBytes(new TLV(customItem.type, Buffer.from(customItem.data ?? '', 'hex'))))
                             }
                         }
                     })

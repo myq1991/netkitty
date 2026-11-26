@@ -15,6 +15,12 @@ export class UDP extends BaseHeader {
      */
     protected calculateUDPChecksum(udpHeaderBuffer: Buffer): number {
         const udpHeaderLength: number = udpHeaderBuffer.length
+        //Same contract as TCP: a UDP layer with no IP beneath is a legitimate crafted stack, so record
+        //an error and leave the checksum 0 instead of dereferencing a missing previous layer.
+        if (!this.prevCodecModule) {
+            this.recordError(this.instance.checksum.getPath(), 'Cannot compute UDP checksum: no IP layer beneath UDP')
+            return 0
+        }
         const ipVersion: number = this.prevCodecModule.instance.version.getValue()
         let pseudoHeaderBuffer: Buffer = Buffer.from([])
         const sourceIp: string = this.prevCodecModule.instance.sip.getValue()

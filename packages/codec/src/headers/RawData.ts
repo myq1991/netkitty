@@ -24,7 +24,7 @@ export class RawData extends BaseHeader {
                     this.instance.data.setValue(BufferToHex(this.readBytes(0, dataLength)))
                 },
                 encode: (): void => {
-                    this.writeBytes(0, Buffer.from(this.instance.data.getValue().toString(), 'hex'))
+                    this.writeBytes(0, Buffer.from(this.instance.data.getValue('').toString(), 'hex'))
                 }
             }
         }
