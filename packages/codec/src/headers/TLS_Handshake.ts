@@ -378,11 +378,13 @@ export class TLS_Handshake extends BaseHeader {
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
+            //Default 22 (handshake): the content type match() requires.
             contentType: {
                 type: 'integer',
                 label: 'Content Type',
                 minimum: 0,
                 maximum: 255,
+                default: 22,
                 decode: (): void => {
                     this.instance.contentType.setValue(BufferToInt8(this.readBytes(0, 1)))
 
@@ -399,6 +401,8 @@ export class TLS_Handshake extends BaseHeader {
                 label: 'Legacy Version',
                 //Closed set: decode stores one of these names, or '0' for an unrecognized version.
                 enum: [...Object.values(TLSver), '0'],
+                //Default TLS 1.2 (0x0303, also the record version of TLS 1.3): match() requires a known version.
+                default: TLSver.TLS_1_2,
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -469,6 +473,7 @@ export class TLS_Handshake extends BaseHeader {
             },
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 minimum: 0,
                 maximum: 65535,
@@ -476,8 +481,21 @@ export class TLS_Handshake extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    const length: Buffer = UInt16ToBuffer(this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
-                    this.writeBytes(3, length)
+                    if (!this.isLeftOut(this.instance.length)) {
+                        this.writeBytes(3, UInt16ToBuffer(this.instance.length.getValue(0)))
+                        return
+                    }
+                    //The record payload: every octet this layer writes after the 5-octet record header.
+                    this.writeBytes(3, UInt16ToBuffer(0))
+                    this.addPostSelfEncodeHandler((): void => {
+                        let length: number = this.length - 5
+                        if (length > 65535) {
+                            this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
+                            length = 65535
+                        }
+                        this.instance.length.setValue(length)
+                        this.writeBytes(3, UInt16ToBuffer(length))
+                    })
                 }
             },
             handshakeType: {
@@ -615,8 +633,12 @@ export class TLS_Handshake extends BaseHeader {
                     }
                 }
             },
+            //The handshake message length. A fragment's may exceed the body this record carries (the
+            //message continues in later records), so it is written as given; left out, it is the body
+            //this layer writes after the 4-octet handshake header.
             handshakeLength: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 minimum: 0,
                 maximum: 16777215,
@@ -624,10 +646,21 @@ export class TLS_Handshake extends BaseHeader {
                     this.instance.handshakeLength.setValue(BufferToUInt32(this.readBytes(6, 3)))
                 },
                 encode: (): void => {
-                    const length1: number = (this.instance.handshakeLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
-                    const length2: string = length1.toString(16).padStart(6, '0')
-                    const length3: Buffer = HexToBuffer(length2)
-                    this.writeBytes(6, length3)
+                    const write: (length: number) => void = (length: number): void => this.writeBytes(6, HexToBuffer(length.toString(16).padStart(6, '0')))
+                    if (!this.isLeftOut(this.instance.handshakeLength)) {
+                        write(this.instance.handshakeLength.getValue(0))
+                        return
+                    }
+                    write(0)
+                    this.addPostSelfEncodeHandler((): void => {
+                        let length: number = this.length - 9
+                        if (length > 16777215) {
+                            this.recordError(this.instance.handshakeLength.getPath(), 'Maximum value is 16777215')
+                            length = 16777215
+                        }
+                        this.instance.handshakeLength.setValue(length)
+                        write(length)
+                    })
                 }
             },
             messagedata: {

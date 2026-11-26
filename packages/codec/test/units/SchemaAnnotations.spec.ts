@@ -315,7 +315,13 @@ const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
     //Hand-constructed frames with placeholder MST CRCs. Wireshark shows siii.mst.crc32 without checking
     //it; the computed CRC-32 (destination through Phase) reproduces the real sercos3/at0-cp4-opensafety.
     'sercos3/at0 · sercos3.crc32': 'placeholder CRC 90abcdef, not the CRC-32 of the frame',
-    'sercos3/mdt0 · sercos3.crc32': 'placeholder CRC 12345678, not the CRC-32 of the frame'
+    'sercos3/mdt0 · sercos3.crc32': 'placeholder CRC 12345678, not the CRC-32 of the frame',
+    //tshark: "[Client Hello Fragment]". The handshake length announces the whole 16-octet message, of
+    //which this record carries the first 4; the rest would follow in later records.
+    'tls/handshake-fragment · tls-handshake.handshakeLength': 'a fragment: the message is longer than this record',
+    //Loopback capture with TCP checksum offload: tshark (tcp.check_checksum on) finds 0xfe2e "matches
+    //partial checksum, not 0x1674".
+    'tls/change-cipher-spec · tcp.checksum': 'partial (pseudo-header only) checksum left by TCP checksum offload'
 }
 
 /**

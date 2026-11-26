@@ -21,19 +21,21 @@ enum TLSver {
  * else "0"), a 16-bit record Length (`length`, offset 3), and the message body
  * (`change_cipher_spec_message`, offset 5, `length` octets — canonically the single byte 0x01).
  *
- * The body is kept verbatim as hex (byte-perfect) and the Length is honored as given, so a well-formed
- * record round-trips byte-for-byte. In the heuristic chain (`heuristicFallback`), match() requires a
+ * The body is kept verbatim as hex (byte-perfect) and the Length is written as given (left out, it is the
+ * body's octet count), so a well-formed record round-trips byte-for-byte. In the heuristic chain (`heuristicFallback`), match() requires a
  * Content Type of 0x14 and a recognized legacy Version (0x0300-0x0304).
  */
 export class TLS_ChangeCipherSpec extends BaseHeader {
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
+            //Default 20 (change cipher spec): the content type match() requires.
             contentType: {
                 type: 'integer',
                 label: 'Content Type',
                 minimum: 0,
                 maximum: 255,
+                default: 20,
                 decode: (): void => {
                     this.instance.contentType.setValue(BufferToInt8(this.readBytes(0, 1)))
 
@@ -50,6 +52,8 @@ export class TLS_ChangeCipherSpec extends BaseHeader {
                 label: 'Legacy Version',
                 //Closed set: decode stores one of these names, or '0' for an unrecognized version.
                 enum: [...Object.values(TLSver), '0'],
+                //Default TLS 1.2 (0x0303, also the record version of TLS 1.3): match() requires a known version.
+                default: TLSver.TLS_1_2,
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -120,6 +124,7 @@ export class TLS_ChangeCipherSpec extends BaseHeader {
             },
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 minimum: 0,
                 maximum: 65535,
@@ -127,13 +132,28 @@ export class TLS_ChangeCipherSpec extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    const length: Buffer = UInt16ToBuffer(this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
-                    this.writeBytes(3, length)
+                    if (!this.isLeftOut(this.instance.length)) {
+                        this.writeBytes(3, UInt16ToBuffer(this.instance.length.getValue(0)))
+                        return
+                    }
+                    //The record payload: every octet this layer writes after the 5-octet record header.
+                    this.writeBytes(3, UInt16ToBuffer(0))
+                    this.addPostSelfEncodeHandler((): void => {
+                        let length: number = this.length - 5
+                        if (length > 65535) {
+                            this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
+                            length = 65535
+                        }
+                        this.instance.length.setValue(length)
+                        this.writeBytes(3, UInt16ToBuffer(length))
+                    })
                 }
             },
             change_cipher_spec_message: {
                 type: 'string',
                 label: 'Change Cipher Spec Message',
+                //Default 0x01: the one-octet change_cipher_spec message (RFC 5246 section 7.1).
+                default: '01',
                 decode: (): void => {
                     const length: number = this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.instance.change_cipher_spec_message.setValue(BufferToHex(this.readBytes(5, length)))
