@@ -4,6 +4,12 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+import {CRC32c} from '../../../src/helper/Checksum'
+
+async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
+    return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+}
 
 // SCTP (ipproto:132) INIT packet — 12-byte common header + one INIT chunk; byte-perfect round-trip.
 test('SCTP INIT: common header + INIT chunk + byte-perfect round-trip', async (): Promise<void> => {
@@ -13,7 +19,7 @@ test('SCTP INIT: common header + INIT chunk + byte-perfect round-trip', async ()
     assert.strictEqual(sctp.srcPort, 1234, 'source port')
     assert.strictEqual(sctp.dstPort, 5678, 'destination port')
     assert.strictEqual(sctp.verificationTag, '00000000', 'INIT verification tag is 0')
-    assert.strictEqual(sctp.checksum, '886a6952', 'CRC32c honored verbatim (little-endian on wire)')
+    assert.strictEqual(sctp.checksum, '886a6952', 'CRC32c as captured (little-endian on wire)')
     assert.strictEqual(sctp.chunks.length, 1, 'one chunk')
     assert.strictEqual(sctp.chunks[0].type, 1, 'INIT')
     assert.strictEqual(sctp.chunks[0].flags, 0, 'no flags')
@@ -23,7 +29,7 @@ test('SCTP INIT: common header + INIT chunk + byte-perfect round-trip', async ()
 })
 
 // Crafting: a COOKIE_ACK (type 11, empty value) with the Chunk Length auto-computed from the (empty)
-// value. The checksum is honored verbatim (default all-zero when crafted, not recomputed).
+// value, and the checksum, left out too, computed over the packet.
 test('SCTP faithfully encodes a crafted COOKIE_ACK and auto-computes the Chunk Length', async (): Promise<void> => {
     const {packet}: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
@@ -34,7 +40,10 @@ test('SCTP faithfully encodes a crafted COOKIE_ACK and auto-computes the Chunk L
     AssertLayers(decoded, ['eth', 'ipv4', 'sctp'])
     const sctp: any = Layer(decoded, 'sctp').data
     assert.strictEqual(sctp.verificationTag, 'deadbeef', 'verification tag')
-    assert.strictEqual(sctp.checksum, '00000000', 'checksum honored verbatim (not recomputed)')
+    const zeroed: Buffer = Buffer.from(packet.subarray(34))
+    zeroed.fill(0, 8, 12)
+    assert.strictEqual(sctp.checksum, Buffer.from(packet.subarray(34 + 8, 34 + 12)).toString('hex'), 'checksum bytes as on the wire')
+    assert.strictEqual(packet.readUInt32LE(34 + 8), CRC32c(zeroed), 'left out, the CRC32c of the packet, least significant byte first')
     assert.strictEqual(sctp.chunks[0].type, 11, 'COOKIE_ACK')
     assert.strictEqual(sctp.chunks[0].length, 4, 'auto-computed Chunk Length = 4 (header only, empty value)')
     assert.strictEqual(sctp.chunks[0].value, '', 'empty value')
@@ -106,7 +115,7 @@ test('SCTP consumes an empty trailing chunk (COOKIE_ACK) without double-counting
     const {packet}: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2', protocol: 132}},
-        {id: 'sctp', data: {srcPort: 1234, dstPort: 5678, verificationTag: 0xabcd, checksum: 0, chunks: [
+        {id: 'sctp', data: {srcPort: 1234, dstPort: 5678, verificationTag: 0xabcd, chunks: [
             {type: 3, flags: 0, value: '00000000', padding: ''},
             {type: 11, flags: 0, value: '', padding: ''}
         ]}}
@@ -117,4 +126,36 @@ test('SCTP consumes an empty trailing chunk (COOKIE_ACK) without double-counting
     assert.strictEqual(sctp.chunks.length, 2, 'both chunks captured, including the empty trailing COOKIE_ACK')
     assert.strictEqual(sctp.chunks[1].value, '', 'the COOKIE_ACK carries an empty value')
     assert.strictEqual((await codec.encode(decoded)).packet.toString('hex'), packet.toString('hex'), 'byte-perfect, not duplicated')
+})
+
+// The CRC32c helper against the published CRC-32C values (RFC 3720 appendix B.4 and the "123456789"
+// check value), so the checksum tests below do not only agree with themselves.
+test('CRC32c matches the published CRC-32C test vectors', (): void => {
+    assert.strictEqual(CRC32c(Buffer.from('123456789')), 0xE3069283)
+    assert.strictEqual(CRC32c(Buffer.alloc(32, 0)), 0x8A9136AA)
+    assert.strictEqual(CRC32c(Buffer.alloc(32, 0xff)), 0x62A8AB43)
+    assert.strictEqual(CRC32c(Buffer.from(Array.from({length: 32}, (_: unknown, i: number): number => i))), 0x46DD794E)
+})
+
+// A chunk whose alignment padding is non-zero (constructed; tshark checks its CRC32c correct) keeps the
+// padding verbatim, and the checksum covers it.
+test('SCTP keeps non-zero chunk padding verbatim', async (): Promise<void> => {
+    const sctp: any = Layer(await AssertRoundTrip(LoadPacket('sctp/nonzero-padding').buffer), 'sctp').data
+    assert.strictEqual(sctp.chunks[0].length, 21, 'DATA chunk with 5 bytes of user data')
+    assert.strictEqual(sctp.chunks[0].padding, 'aabbcc', 'padding as on the wire')
+})
+
+// Left out, the checksum is the CRC32c of the whole packet with the field zeroed, least significant byte
+// first: both fixtures reproduce theirs. Given, it is written as given, all-zero included.
+test('SCTP checksum: computed when left out, written as given otherwise', async (): Promise<void> => {
+    for (const name of ['sctp/init', 'sctp/nonzero-padding']) {
+        const layers: CodecEncodeInput[] = await fixtureLayers(name)
+        delete (layers[2].data as any).checksum
+        assert.strictEqual((await codec.encode(layers)).packet.toString('hex'), LoadPacket(name).hex, `${name}: left out, the captured CRC32c is computed`)
+    }
+    const layers: CodecEncodeInput[] = await fixtureLayers('sctp/init')
+    ;(layers[2].data as any).checksum = '00000000'
+    const packet: Buffer = (await codec.encode(layers)).packet
+    assert.strictEqual(packet.readUInt32LE(34 + 8), 0, 'explicit zero is written as zero')
+    assert.strictEqual(packet.length, LoadPacket('sctp/init').buffer.length)
 })

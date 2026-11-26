@@ -4,6 +4,9 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+import {HeaderTreeNode} from '../../../src/types/HeaderTreeNode'
+import {tsharkAvailable, tsharkLayers, TsharkLayers} from '../../lib/Tshark'
 
 // DCCP-Request (ipproto:33) over IPv4 — fixed 9-byte prefix structured, remainder kept verbatim.
 test('DCCP Request: header fields + byte-perfect round-trip', async (): Promise<void> => {
@@ -29,7 +32,7 @@ test('DCCP faithfully encodes a crafted Close and auto-derives Data Offset', asy
     const {packet}: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '192.0.2.1', dip: '192.0.2.2', protocol: 33}},
-        {id: 'dccp', data: {srcPort: 5001, dstPort: 40000, ccval: 0, cscov: 0, checksum: 0, res: 0, type: 6, x: 0, headerOptions: '00000000'}}
+        {id: 'dccp', data: {srcPort: 5001, dstPort: 40000, ccval: 0, cscov: 0, res: 0, type: 6, x: 0, headerOptions: '00000000'}}
     ])
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
     AssertLayers(decoded, ['eth', 'ipv4', 'dccp'])
@@ -45,7 +48,7 @@ test('DCCP honors an explicitly supplied Data Offset (does not derive over it)',
     const {packet}: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '192.0.2.1', dip: '192.0.2.2', protocol: 33}},
-        {id: 'dccp', data: {srcPort: 5001, dstPort: 40000, ccval: 0, cscov: 0, checksum: 0, res: 0, type: 6, x: 0, dataOffset: 3, headerOptions: '000000', payload: 'cafe'}}
+        {id: 'dccp', data: {srcPort: 5001, dstPort: 40000, ccval: 0, cscov: 0, res: 0, type: 6, x: 0, dataOffset: 3, headerOptions: '000000', payload: 'cafe'}}
     ])
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
     const dccp: any = Layer(decoded, 'dccp').data
@@ -70,4 +73,47 @@ test('DCCP truncation survives, and a too-short proto-33 payload is not claimed'
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
     assert.ok(!decoded.some((l: CodecDecodeResult): boolean => l.id === 'dccp'), 'too-short proto-33 payload must not be claimed as DCCP')
     assert.strictEqual(decoded[decoded.length - 1].id, 'raw')
+})
+
+// Left out, the checksum covers the IPv4 pseudo-header (protocol 33), the header and, with CsCov 0, all
+// application data: the capture reproduces 0x1cdc. Given, it is written as given, 0 included.
+test('DCCP checksum: computed when left out, written as given otherwise', async (): Promise<void> => {
+    const capture: Buffer = LoadPacket('dccp/request').buffer
+    const layers: () => Promise<CodecEncodeInput[]> = async (): Promise<CodecEncodeInput[]> => (await codec.decode(capture)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+    const leftOut: CodecEncodeInput[] = await layers()
+    delete (leftOut[2].data as any).checksum
+    assert.strictEqual((await codec.encode(leftOut)).packet.toString('hex'), capture.toString('hex'), 'left out, 0x1cdc is computed')
+    const zero: CodecEncodeInput[] = await layers()
+    ;(zero[2].data as any).checksum = 0
+    const packet: Buffer = (await codec.encode(zero)).packet
+    assert.strictEqual(packet.readUInt16BE(34 + 6), 0, 'explicit 0 is written as 0')
+    assert.strictEqual(packet.length, capture.length)
+})
+
+// Independent oracle for partial coverage (no capture has CsCov > 0) and for IPv6: DCCP-Data packets
+// whose application data runs past the coverage, built with the checksum left out, are valid to tshark.
+test('DCCP with partial checksum coverage, and over IPv6, built with the checksum left out is valid to tshark', {skip: !tsharkAvailable() && 'tshark not installed'}, async (): Promise<void> => {
+    //DCCP-Data, X=1: Reserved + 48-bit sequence number = 7 bytes, a 16-byte header (Data Offset 4).
+    const data: (cscov: number, payload: string) => HeaderTreeNode = (cscov: number, payload: string): HeaderTreeNode => ({
+        srcPort: 40000, dstPort: 5001, ccval: 0, cscov: cscov, res: 0, type: 2, x: 1, headerOptions: '00000000000002', payload: payload
+    })
+    const ipv4: (dccp: HeaderTreeNode) => CodecEncodeInput[] = (dccp: HeaderTreeNode): CodecEncodeInput[] => [
+        {id: 'eth', data: {dmac: '00:11:22:33:44:55', smac: '66:77:88:99:aa:bb', etherType: '0800'}},
+        {id: 'ipv4', data: {sip: '192.168.0.1', dip: '192.168.0.2', protocol: 33}},
+        {id: 'dccp', data: dccp}
+    ]
+    const cases: [string, CodecEncodeInput[]][] = [
+        ['CsCov 1 (header only)', ipv4(data(1, '00112233445566778899aabbccddeeff'))],
+        ['CsCov 3 (8 of 13 data bytes)', ipv4(data(3, '00112233445566778899aabbcc'))],
+        ['CsCov 0 over IPv6, odd data length', [
+            {id: 'eth', data: {dmac: '00:11:22:33:44:55', smac: '66:77:88:99:aa:bb', etherType: '86dd'}},
+            {id: 'ipv6', data: {sip: '2001:db8::1', dip: '2001:db8::2', nxt: 33, hllm: 64}},
+            {id: 'dccp', data: data(0, '0011223344')}
+        ]]
+    ]
+    for (const [name, layers] of cases) {
+        const dccp: {[field: string]: unknown} = (tsharkLayers((await codec.encode(layers)).packet) as TsharkLayers).dccp
+        assert.ok(dccp, `${name}: tshark dissects DCCP`)
+        assert.strictEqual(dccp['dccp.checksum.status'], '1', `${name}: tshark checksum Good`)
+    }
 })

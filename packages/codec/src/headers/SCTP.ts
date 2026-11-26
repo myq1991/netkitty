@@ -5,6 +5,7 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt8, BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt8ToBuffer, UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {CRC32c} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /** One SCTP chunk. `length` is the on-wire Chunk Length (the 4-byte chunk header + value, NOT the
@@ -16,8 +17,8 @@ type SCTPChunk = {type: number, flags: number, length: number, value: string, pa
  * SCTP — Stream Control Transmission Protocol (RFC 9260), carried directly over IP as protocol 132
  * (both IPv4 `protocol` and IPv6 `nxt`). The 12-byte common header is all big-endian: Source Port (2) +
  * Destination Port (2) + Verification Tag (4) + Checksum (4). The Checksum is a CRC32c over the whole
- * SCTP packet (with the field zeroed) stored little-endian on the wire — but it is honored verbatim,
- * never recomputed (encode is a faithful executor), so it is surfaced as an opaque 4-byte hex string.
+ * SCTP packet (with the field zeroed) stored little-endian on the wire, surfaced as the 4-byte hex of
+ * the wire bytes; encode computes it when left out and writes a given value as given.
  *
  * After the common header comes a chain of chunks until the enclosing IP payload is consumed. Each chunk
  * is Type(1) + Flags(1) + Length(2) + Value, where Length counts the 4-byte chunk header plus the value
@@ -69,9 +70,32 @@ export class SCTP extends BaseHeader {
                 dstPort: this.fieldUInt('dstPort', 2, 2, 'Destination Port'),
                 //32-bit association selector; opaque on the wire, kept verbatim as hex.
                 verificationTag: this.fieldHex('verificationTag', 4, 4, 'Verification Tag'),
-                //CRC32c over the whole packet (little-endian on the wire) — honored verbatim, never
-                //recomputed, so it is surfaced as opaque 4-byte hex and round-trips even when crafted/wrong.
-                checksum: this.fieldHex('checksum', 8, 4, 'Checksum'),
+                //CRC32c over the whole packet with this field zeroed (RFC 9260 §6.8), least significant byte
+                //first on the wire, kept as the hex of the wire bytes. Left out, computed once every chunk
+                //is written; a given value is written as given, so a crafted/wrong one round-trips.
+                checksum: {
+                    type: 'string',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    contentEncoding: StringContentEncodingEnum.HEX,
+                    decode: function (this: SCTP): void {
+                        this.instance.checksum.setValue(BufferToHex(this.readBytes(8, 4)))
+                    },
+                    encode: function (this: SCTP): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            this.writeBytes(8, HexToBuffer(this.instance.checksum.getValue('00000000')))
+                            return
+                        }
+                        this.instance.checksum.setValue('00000000')
+                        this.writeBytes(8, Buffer.alloc(4, 0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: Buffer = Buffer.alloc(4)
+                            checksum.writeUInt32LE(CRC32c(this.packet.subarray(this.startPos, this.endPos)))
+                            this.instance.checksum.setValue(BufferToHex(checksum))
+                            this.writeBytes(8, checksum)
+                        })
+                    }
+                },
                 chunks: {
                     type: 'array',
                     label: 'Chunks',

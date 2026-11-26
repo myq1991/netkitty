@@ -4,7 +4,9 @@ import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
-import {UInt8ToBuffer} from '../helper/NumberToBuffer'
+import {BufferToUInt16} from '../helper/BufferToNumber'
+import {UInt8ToBuffer, UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -21,8 +23,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * the header — Reserved, the Sequence/Ack numbers, per-type fields and options — verbatim as
  * `headerOptions` hex (bytes 9 .. DataOffset*4). Application data after the header is kept as `payload`
  * hex, bounded by the enclosing IP datagram so an inflated Data Offset can't read past the IP payload.
- * The Checksum is honored verbatim, never recomputed; Data Offset is honored when supplied, else derived
- * from the actual bytes. A well-formed datagram round-trips byte-for-byte.
+ * The Checksum and Data Offset are computed on encode when left out (the checksum per RFC 4340 §9, Data
+ * Offset from the actual bytes) and written as given otherwise. A well-formed datagram round-trips
+ * byte-for-byte.
  */
 export class DCCP extends BaseHeader {
 
@@ -63,6 +66,28 @@ export class DCCP extends BaseHeader {
         if (end > available) end = available
         if (end < 0) end = 0
         return end
+    }
+
+    /**
+     * The DCCP checksum (RFC 4340 §9): the Internet checksum of the nearest IP layer's pseudo-header
+     * (protocol 33, length = the whole DCCP packet), the DCCP header and the application data Checksum
+     * Coverage selects — all of it when CsCov is 0, else the first (CsCov - 1) × 4 bytes after the Data
+     * Offset × 4 header, capped at the packet. Called once every field is written, checksum still zero.
+     */
+    #calculateChecksum(): number {
+        const packet: Buffer = this.packet.subarray(this.startPos, this.endPos)
+        const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(33, packet.length)
+        if (!pseudoHeader) {
+            this.recordError(this.instance.checksum.getPath(), 'Cannot compute DCCP checksum: no IP layer beneath DCCP')
+            return 0
+        }
+        const cscov: number = this.instance.cscov.getValue(0)
+        let covered: number = packet.length
+        if (cscov) {
+            const coverage: number = (this.instance.dataOffset.getValue(0) + cscov - 1) * 4
+            if (coverage < covered) covered = coverage
+        }
+        return InternetChecksum(pseudoHeader, packet.subarray(0, covered))
     }
 
     /** A big-endian bit-slice within a single octet at `offset`, read/written in place. */
@@ -127,9 +152,33 @@ export class DCCP extends BaseHeader {
                 //Byte 5: CCVal (high 4 bits) + CsCov (low 4 bits).
                 ccval: this.#bitField('ccval', 5, 0, 4, 'CCVal'),
                 cscov: this.#bitField('cscov', 5, 4, 4, 'Checksum Coverage'),
-                //Honored verbatim: the DCCP checksum (ones-complement over pseudo-header + coverage) is
-                //never recomputed, so a captured datagram round-trips byte-for-byte.
-                checksum: this.fieldUInt('checksum', 6, 2, 'Checksum'),
+                //Left out, computed once every field is written (#calculateChecksum); a given value is
+                //written as given, so a captured datagram round-trips byte-for-byte.
+                checksum: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: DCCP): void {
+                        this.instance.checksum.setValue(BufferToUInt16(this.readBytes(6, 2)))
+                    },
+                    encode: function (this: DCCP): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            const checksum: number = this.instance.checksum.getValue(0)
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(6, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(6, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = this.#calculateChecksum()
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(6, UInt16ToBuffer(checksum))
+                        })
+                    }
+                },
                 //Byte 8: Res (3 bits) + Type (4 bits) + X (1 bit, Extended Sequence Numbers).
                 res: this.#bitField('res', 8, 0, 3, 'Reserved'),
                 type: this.#bitField('type', 8, 3, 4, 'Type'),
