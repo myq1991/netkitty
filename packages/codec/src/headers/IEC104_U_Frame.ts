@@ -58,7 +58,7 @@ export class IEC104_U_Frame extends BaseHeader {
                     this.instance.controlField.setValue(BufferToHex(this.readBytes(2, 4)))
                 },
                 encode: (): void => {
-                    this.writeBytes(2, HexToBuffer(this.instance.controlField.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
+                    this.writeBytes(2, HexToBuffer(this.instance.controlField.getValue('00000000', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
                 }
             },
             apciType: {
@@ -100,7 +100,9 @@ export class IEC104_U_Frame extends BaseHeader {
                     }
                 },
                 encode: (): void => {
-                    const controlType: string = this.instance.apciType.getValue('00000000', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //Left out: controlField (encoded before this) is the verbatim control word; keep it.
+                    if (this.instance.apciType.isUndefined()) return
+                    const controlType: string = this.instance.apciType.getValue('00000000')
                     switch (controlType) {
                         case 'U-Format Type:Test Frame Activation': {
                             this.writeBytes(2, UInt32ToBuffer(1124073472))
