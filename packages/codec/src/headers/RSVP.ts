@@ -5,6 +5,7 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -18,9 +19,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  *
  * The object contents are class/C-Type specific and several (SESSION, SENDER_TSPEC, FLOWSPEC, …) need
  * cross-object and policy context, so this codec keeps each object's contents verbatim as `data` hex
- * (byte-perfect) and does not sub-decode them. The RSVP Length is honored verbatim when supplied on
- * encode (a crafted message may lie) and derived from the objects otherwise; each object's Length is
- * likewise honored-else-derived. The Checksum is honored verbatim, never recomputed. Object walking is
+ * (byte-perfect) and does not sub-decode them. The RSVP Length, each object's Length and the Checksum
+ * are computed on encode when left out (the Length and Checksum over the bytes actually written), and
+ * written as given otherwise, 0 included (a crafted message may lie). Object walking is
  * doubly bounded — by the RSVP Length field and by the bytes the IP layer actually made available — so a
  * lying length can't read past the datagram, and trailing / pipelined bytes are left to the codec's
  * recursion / RawData. A well-formed message round-trips byte-for-byte.
@@ -70,14 +71,6 @@ export class RSVP extends BaseHeader {
         return end
     }
 
-    /** Effective on-wire byte length of one object: its Length field when supplied, else 4 + its data. */
-    static #objectLength(object: any): number {
-        const provided: number = Number(object && object.length)
-        if (Number.isFinite(provided) && provided > 0) return provided
-        const data: string = object && object.data ? String(object.data) : ''
-        return 4 + HexToBuffer(data).length
-    }
-
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -91,6 +84,7 @@ export class RSVP extends BaseHeader {
                     label: 'Version',
                     minimum: 0,
                     maximum: 15,
+                    default: 1,
                     decode: function (this: RSVP): void {
                         this.instance.version.setValue(this.readBits(0, 1, 0, 4))
                     },
@@ -117,10 +111,34 @@ export class RSVP extends BaseHeader {
                     }
                 },
                 msgType: this.fieldUInt('msgType', 1, 1, 'Message Type'),
-                //Honored verbatim: the RSVP checksum (ones-complement over the message) is never
-                //recomputed, so a captured message round-trips byte-for-byte. A zero value means no
-                //checksum was transmitted (RFC 2205 §3.1.1).
-                checksum: this.fieldUInt('checksum', 2, 2, 'Checksum'),
+                //Internet checksum over the whole RSVP message (RFC 2205 §3.1.1), computed after the Length
+                //once every object is written when left out. A given value is written as given; 0 means no
+                //checksum was transmitted.
+                checksum: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: RSVP): void {
+                        this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
+                    },
+                    encode: function (this: RSVP): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            const checksum: number = this.instance.checksum.getValue(0)
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(2, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                        }, 2)
+                    }
+                },
                 sendTTL: this.fieldUInt('sendTTL', 4, 1, 'Send TTL'),
                 //Reserved byte — kept verbatim and re-emitted for byte-perfect.
                 reserved: this.fieldUInt('reserved', 5, 1, 'Reserved'),
@@ -134,27 +152,26 @@ export class RSVP extends BaseHeader {
                         this.instance.length.setValue(BufferToUInt16(this.readBytes(6, 2)))
                     },
                     encode: function (this: RSVP): void {
-                        //RSVP Length counts the whole message = 8-byte common header + all objects. Honored
-                        //when supplied (a crafted message may lie); else derived from the objects.
-                        const provided: number | undefined = this.instance.length.getValue()
-                        let value: number
-                        if (provided !== undefined && provided !== null) {
-                            value = provided
-                        } else {
-                            const objects: any[] | undefined = this.instance.objects.getValue()
-                            let total: number = 8
-                            if (Array.isArray(objects)) {
-                                for (const object of objects) total += RSVP.#objectLength(object)
+                        //RSVP Length counts the whole message = 8-byte common header + all objects. A given
+                        //value is written as given (a crafted message may lie; flagged below the header).
+                        if (!this.isLeftOut(this.instance.length)) {
+                            let value: number = this.instance.length.getValue(0)
+                            if (value > 65535) {
+                                this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
+                                value = 65535
                             }
-                            value = total
+                            if (value < 8) this.recordError(this.instance.length.getPath(), 'Length should be at least 8')
+                            this.instance.length.setValue(value)
+                            this.writeBytes(6, UInt16ToBuffer(value))
+                            return
                         }
-                        if (value > 65535) {
-                            this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
-                            value = 65535
-                        }
-                        if (value < 8) value = 8
-                        this.instance.length.setValue(value)
-                        this.writeBytes(6, UInt16ToBuffer(value))
+                        //Left out: the bytes actually written, known once every object is encoded.
+                        this.instance.length.setValue(0)
+                        this.writeBytes(6, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            this.instance.length.setValue(this.length)
+                            this.writeBytes(6, UInt16ToBuffer(this.length))
+                        }, 1)
                     }
                 },
                 //==== Objects (RFC 2205 §3.1.2) ====
@@ -212,11 +229,10 @@ export class RSVP extends BaseHeader {
                         let offset: number = 8
                         for (const object of objects) {
                             const dataBuffer: Buffer = HexToBuffer(object && object.data ? String(object.data) : '')
-                            //Object Length honored when supplied (may lie), else derived from contents.
-                            const providedLength: number = Number(object && object.length)
-                            const lengthValue: number = (Number.isFinite(providedLength) && providedLength > 0)
-                                ? providedLength
-                                : 4 + dataBuffer.length
+                            //Object Length written as given, 0 included (may lie); left out, derived from
+                            //the 4-byte header + contents.
+                            const lengthLeftOut: boolean = !object || object.length === undefined || object.length === null
+                            const lengthValue: number = lengthLeftOut ? 4 + dataBuffer.length : (Number(object.length) || 0)
                             const classNum: number = Number(object && object.classNum) || 0
                             const cType: number = Number(object && object.cType) || 0
                             this.writeBytes(offset, UInt16ToBuffer(lengthValue > 65535 ? 65535 : lengthValue))

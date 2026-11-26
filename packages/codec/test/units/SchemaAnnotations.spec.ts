@@ -306,6 +306,7 @@ const AUTO_CALCULATED_EXCEPTIONS: {[packetField: string]: string} = {
  * `<packet> · <field>`; each entry says why.
  */
 const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
+    'cdp/device-id · cdp.checksum': 'stored checksum 0xe2c8 is wrong: tshark reports it Bad, should be 0xa9bb, which encode computes',
     //Version 0 / IHL 4: tshark stops at the bogus IPv4 header; the bytes after it decode as PIM only by accident.
     'ipv4/bogus-ihl4 · pim.checksum': 'the "PIM" bytes are header garbage behind a bogus IPv4 header and carry no PIM checksum'
 }
