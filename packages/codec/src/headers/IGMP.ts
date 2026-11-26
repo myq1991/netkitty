@@ -7,6 +7,7 @@ import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -16,16 +17,17 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  *
  *  - v1/v2 (Membership Query with total length 8 / Report 0x12 / Report 0x16 / Leave 0x17): a single
  *    4-byte Group Address (dotted-quad).
- *  - v3 Membership Query (Type 0x11 with an IP payload ≥ 12 bytes): Group Address (4) + Resv/S/QRV (1) +
- *    QQIC (1) + Number of Sources (2) + that many 4-byte source addresses, kept verbatim as `sources`
- *    hex (bounded by the source count and the IP payload).
+ *  - v3 Membership Query (Type 0x11 with an IP payload ≥ 12 bytes; on encode, Type 0x11 with any v3
+ *    field given): Group Address (4) + Resv/S/QRV (1) + QQIC (1) + Number of Sources (2) + that many
+ *    4-byte source addresses, kept verbatim as `sources` hex (bounded by the source count and the IP
+ *    payload).
  *  - v3 Membership Report (Type 0x22): 2 reserved bytes + Number of Group Records (2) + the group
  *    records, kept verbatim as `records` hex (bounded by the IP payload).
  *
- * The Checksum is honored verbatim, never recomputed (encode is a faithful executor); a well-formed
- * message round-trips byte-for-byte. The message is bounded by the enclosing IPv4 datagram (total
- * length − IP header length) so trailing padding is left to the codec's recursion / RawData. The v3
- * source/record counts are honor-else-derive; the v3 record structures are kept as bounded hex.
+ * The Checksum is computed over the whole IGMP message when left out, else written as given; a
+ * well-formed message round-trips byte-for-byte. The message is bounded by the enclosing IPv4 datagram
+ * (total length − IP header length) so trailing padding is left to the codec's recursion / RawData. The
+ * v3 source count is honor-else-derive; the v3 record structures are kept as bounded hex.
  */
 export class IGMP extends BaseHeader {
 
@@ -60,6 +62,18 @@ export class IGMP extends BaseHeader {
         return type === 0x11 && this.#available() >= 12
     }
 
+    /**
+     * Encode-side counterpart of #isV3Query(): Type 0x11 with any v3 Query field given. The shape comes
+     * from the message's own fields, never from the IP length, which is not computed yet when IGMP
+     * encodes (it is filled in a post-packet handler once every layer is written).
+     */
+    #encodesV3Query(): boolean {
+        const type: number = this.instance.type.getValue(0)
+        if (type !== 0x11) return false
+        return !this.isLeftOut(this.instance.resvSQRV) || !this.isLeftOut(this.instance.qqic)
+            || !this.isLeftOut(this.instance.numSources) || !this.isLeftOut(this.instance.sources)
+    }
+
     /** True when this is an IGMPv3 Membership Report (Type 0x22): reserved + group records, no group address. */
     #isV3Report(): boolean {
         const type: number = this.instance.type.getValue(0)
@@ -74,9 +88,33 @@ export class IGMP extends BaseHeader {
                 //==== Fixed 4-byte header (RFC 2236 §2, RFC 3376 §4) ====
                 type: this.fieldUInt('type', 0, 1, 'Type'),
                 maxRespCode: this.fieldUInt('maxRespCode', 1, 1, 'Max Resp Code'),
-                //Honored verbatim: the IGMP checksum (ones-complement over the whole message) is never
-                //recomputed, so a captured packet round-trips byte-for-byte even if it lies.
-                checksum: this.fieldUInt('checksum', 2, 2, 'Checksum'),
+                //Internet checksum over the whole IGMP message (RFC 2236 §2.3, RFC 3376 §4.1.2), computed
+                //once every field is written when left out; a given value is written as given.
+                checksum: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: IGMP): void {
+                        this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
+                    },
+                    encode: function (this: IGMP): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            const checksum: number = this.instance.checksum.getValue(0)
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(2, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                        })
+                    }
+                },
                 //==== Group Address (offset 4): present for every type except the v3 Report (0x22),
                 //whose bytes 4-7 are reserved + record count instead. ====
                 groupAddress: {
@@ -96,7 +134,8 @@ export class IGMP extends BaseHeader {
                         this.writeBytes(4, IPv4ToBuffer(groupAddress))
                     }
                 },
-                //==== IGMPv3 Membership Query body (RFC 3376 §4.1), decoded only when #isV3Query() ====
+                //==== IGMPv3 Membership Query body (RFC 3376 §4.1), decoded only when #isV3Query() and
+                //encoded only when #encodesV3Query() ====
                 resvSQRV: {
                     type: 'integer',
                     label: 'Resv/S/QRV',
@@ -107,7 +146,7 @@ export class IGMP extends BaseHeader {
                         this.instance.resvSQRV.setValue(this.readBytes(8, 1)[0] ?? 0)
                     },
                     encode: function (this: IGMP): void {
-                        if (!this.#isV3Query()) return
+                        if (!this.#encodesV3Query()) return
                         this.writeBytes(8, Buffer.from([this.instance.resvSQRV.getValue(0) & 0xff]))
                     }
                 },
@@ -121,7 +160,7 @@ export class IGMP extends BaseHeader {
                         this.instance.qqic.setValue(this.readBytes(9, 1)[0] ?? 0)
                     },
                     encode: function (this: IGMP): void {
-                        if (!this.#isV3Query()) return
+                        if (!this.#encodesV3Query()) return
                         this.writeBytes(9, Buffer.from([this.instance.qqic.getValue(0) & 0xff]))
                     }
                 },
@@ -136,13 +175,12 @@ export class IGMP extends BaseHeader {
                         this.instance.numSources.setValue(BufferToUInt16(this.readBytes(10, 2)))
                     },
                     encode: function (this: IGMP): void {
-                        if (!this.#isV3Query()) return
+                        if (!this.#encodesV3Query()) return
                         //honor-else-derive: honored when supplied (a crafted message may lie); else the
                         //number of 4-byte source addresses carried in the `sources` hex.
-                        const provided: number | undefined = this.instance.numSources.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : Math.floor(HexToBuffer(this.instance.sources.getValue('')).length / 4)
+                        let value: number = this.isLeftOut(this.instance.numSources)
+                            ? Math.floor(HexToBuffer(this.instance.sources.getValue('')).length / 4)
+                            : this.instance.numSources.getValue(0)
                         if (value > 65535) {
                             this.recordError(this.instance.numSources.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -168,7 +206,7 @@ export class IGMP extends BaseHeader {
                         if (byteLength > 0) this.instance.sources.setValue(BufferToHex(this.readBytes(12, byteLength)))
                     },
                     encode: function (this: IGMP): void {
-                        if (!this.#isV3Query()) return
+                        if (!this.#encodesV3Query()) return
                         const sources: string = this.instance.sources.getValue('')
                         if (sources) this.writeBytes(12, HexToBuffer(sources))
                     }

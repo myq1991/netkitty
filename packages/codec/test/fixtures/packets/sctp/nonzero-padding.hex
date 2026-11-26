@@ -1,0 +1,6 @@
+# SCTP (RFC 9260) over IPv4 carrying one DATA chunk (TSN 1, stream 0, PPID 0, user data "hello") whose
+# Chunk Length 21 leaves 3 alignment bytes; they are aabbcc instead of the zeros a sender must put there
+# (a receiver ignores them, RFC 9260 §3.2). CRC32c 0x32725153 (tshark: correct) covers the padding too.
+# source: constructed with the netkitty encoder (checksum left out) because no capture in the corpus has
+# a chunk with non-zero padding; tshark dissects it as eth:ethertype:ip:sctp:data with no expert info.
+00112233445566778899aabb080045000038000240004084b6d1c0a8010ac0a8011404d2162e12345678327251530003001500000001000000000000000068656c6c6faabbcc

@@ -4,6 +4,7 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
 
 // NHRP (ip proto 54, RFC 2332) Resolution Request — 20-byte Fixed Header + Mandatory Part, carried
 // directly over IPv4. Byte-perfect decode→encode of the real frame.
@@ -16,7 +17,7 @@ test('NHRP Resolution Request: fixed header + body + byte-perfect round-trip', a
     assert.strictEqual(nhrp.protocolSnap, '0000000000', 'no SNAP')
     assert.strictEqual(nhrp.hopCount, 255, 'hop count')
     assert.strictEqual(nhrp.packetSize, 52, 'total NHRP packet length incl 20-byte fixed header')
-    assert.strictEqual(nhrp.checksum, 0x881c, 'checksum honored verbatim')
+    assert.strictEqual(nhrp.checksum, 0x881c, 'checksum as captured')
     assert.strictEqual(nhrp.extensionOffset, 0, 'no extensions')
     assert.strictEqual(nhrp.opVersion, 1, 'version 1')
     assert.strictEqual(nhrp.opType, 1, 'Resolution Request')
@@ -74,4 +75,19 @@ test('NHRP rejects a sub-header-length payload on proto 54, and truncation survi
 
     const full: Buffer = LoadPacket('nhrp/resolution-request').buffer
     await AssertDecodeSurvives(full.subarray(0, full.length - 8))
+})
+
+// The checksum covers the whole NHRP packet. Left out it is computed (the capture reproduces 0x881c);
+// given, it is written as given, 0 included.
+test('NHRP checksum: computed when left out, written as given otherwise', async (): Promise<void> => {
+    const capture: Buffer = LoadPacket('nhrp/resolution-request').buffer
+    const layers: () => Promise<CodecEncodeInput[]> = async (): Promise<CodecEncodeInput[]> => (await codec.decode(capture)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+    const leftOut: CodecEncodeInput[] = await layers()
+    delete (leftOut[2].data as any).checksum
+    assert.strictEqual((await codec.encode(leftOut)).packet.toString('hex'), capture.toString('hex'), 'left out, 0x881c is computed')
+    const zero: CodecEncodeInput[] = await layers()
+    ;(zero[2].data as any).checksum = 0
+    const packet: Buffer = (await codec.encode(zero)).packet
+    assert.strictEqual(packet.readUInt16BE(34 + 12), 0, 'explicit 0 is written as 0')
+    assert.strictEqual(packet.length, capture.length)
 })

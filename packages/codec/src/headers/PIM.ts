@@ -3,7 +3,11 @@ import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
+import {BufferToUInt16} from '../helper/BufferToNumber'
+import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {CodecModule} from '../types/CodecModule'
 
 /**
  * PIM — Protocol Independent Multicast, Sparse Mode version 2 (RFC 7761), carried directly over IP as
@@ -15,9 +19,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * 5 Assert, 8 Candidate-RP-Advertisement — and several bodies embed Encoded-Address / Encoded-Group /
  * Encoded-Source structures whose parsing depends on address-family and PIM-neighbour context, so this
  * single-message codec keeps the body verbatim as `body` hex (byte-perfect) and does not sub-decode it.
- * The Checksum and Reserved byte are honored verbatim, never recomputed (encode is a faithful executor);
- * a well-formed PIM message round-trips byte-for-byte. The body is bounded by the enclosing IP payload
- * so a trailing FCS / pipelined data is left to the codec's recursion / RawData.
+ * The Reserved byte is honored verbatim; the Checksum is computed when left out (RFC 7761 §4.9), else
+ * written as given. A well-formed PIM message round-trips byte-for-byte. The body is bounded by the
+ * enclosing IP payload so a trailing FCS / pipelined data is left to the codec's recursion / RawData.
  */
 export class PIM extends BaseHeader {
 
@@ -48,6 +52,27 @@ export class PIM extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
+    /**
+     * The PIM checksum (RFC 7761 §4.9): the Internet checksum of the whole PIM message, except that a
+     * Register (type 1) covers only its 8-byte header, not the encapsulated data packet. Over IPv6 the
+     * IPv6 pseudo-header (next header 103, upper-layer length = the bytes covered) is prepended; over
+     * IPv4 there is none. Called once every field is written, with the checksum field still zero.
+     * @private
+     */
+    #calculateChecksum(): number {
+        const message: Buffer = this.packet.subarray(this.startPos, this.endPos)
+        const type: number = this.instance.type.getValue(0)
+        const covered: Buffer = type === 1 ? message.subarray(0, 8) : message
+        const ip: CodecModule | undefined = this.nearestIPModule()
+        if (!ip || ip.id !== 'ipv6') return InternetChecksum(covered)
+        const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(103, covered.length)
+        if (!pseudoHeader) {
+            this.recordError(this.instance.checksum.getPath(), 'Cannot compute PIM checksum: the IPv6 addresses beneath are unusable')
+            return 0
+        }
+        return InternetChecksum(pseudoHeader, covered)
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -59,6 +84,7 @@ export class PIM extends BaseHeader {
                     label: 'Version',
                     minimum: 0,
                     maximum: 15,
+                    default: 2,
                     decode: function (this: PIM): void {
                         this.instance.version.setValue(this.readBits(0, 1, 0, 4))
                     },
@@ -85,9 +111,33 @@ export class PIM extends BaseHeader {
                 //Byte 1: Reserved (0 on transmit for most types, a flags/subtype byte for a few). Kept
                 //verbatim and re-emitted so a non-canonical frame is still byte-perfect.
                 reserved: this.fieldHex('reserved', 1, 1, 'Reserved'),
-                //Bytes 2-3: Checksum (ones-complement over the PIM message). Honored verbatim, never
-                //recomputed, so a captured message round-trips byte-for-byte.
-                checksum: this.fieldUInt('checksum', 2, 2, 'Checksum'),
+                //Bytes 2-3: Checksum, computed once every field is written when left out (#calculateChecksum);
+                //a given value is written as given.
+                checksum: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    minimum: 0,
+                    maximum: 65535,
+                    decode: function (this: PIM): void {
+                        this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
+                    },
+                    encode: function (this: PIM): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            const checksum: number = this.instance.checksum.getValue(0)
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                            return
+                        }
+                        this.instance.checksum.setValue(0)
+                        this.writeBytes(2, UInt16ToBuffer(0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: number = this.#calculateChecksum()
+                            this.instance.checksum.setValue(checksum)
+                            this.writeBytes(2, UInt16ToBuffer(checksum))
+                        })
+                    }
+                },
                 //The type-specific body after the 4-byte header, kept verbatim. Bounded by the enclosing
                 //IP payload (#available) so trailing FCS / pipelined data is left to the codec's recursion.
                 body: {

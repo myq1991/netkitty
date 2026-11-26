@@ -1,0 +1,6 @@
+# OSPFv2 Hello (RFC 2328) over IPv4 with cryptographic authentication (AuType 2, key id 1, 16-byte MD5
+# digest appended after the 48-byte OSPF packet, inside the IP payload, decoded as raw). With AuType 2
+# the OSPF checksum is not calculated and is 0x0000 (RFC 2328 §D.4.3; tshark shows "None").
+# src 192.168.0.1, dst 224.0.0.5, router 10.0.0.1, area 0.0.0.0.
+# source: real capture, Wireshark sample capture ospf-md5.cap frame 21.
+01005e000005000c29dd4c54080045c0005435f400000159e1eec0a80001e0000005020100300a00000100000000000000020000011046ae378affffff00000a020300000028c0a80002c0a80001c0a80002a8bebf4068271bc8691fe905634986c1

@@ -1,0 +1,6 @@
+# IGMPv3 Group-Specific Membership Query (RFC 3376 §4.1, Type 0x11, 12-byte message) over IPv4 with a
+# Router Alert option (IHL 24, total length 36): Max Resp Code 10, group 224.0.23.46, Resv/S/QRV 0x02,
+# QQIC 60, 0 sources, IGMP checksum 0xf58a (tshark: Good). src 10.254.159.10, dst 224.0.23.46.
+# source: real capture, Wireshark sample capture dof-small-device.pcapng frame 49, with the 10 bytes of
+# Ethernet padding after the IP datagram trimmed.
+01005e00172e0018b977f1c4080046c000249a8a00000102e8520afe9f0ae000172e94040000110af58ae000172e023c0000

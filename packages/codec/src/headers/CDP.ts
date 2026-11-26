@@ -5,6 +5,7 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -15,9 +16,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * Capabilities, 0x0005 Software Version, 0x0006 Platform.
  *
  * The TLV values are kept verbatim as hex (device names, address lists and capability bitmaps need no
- * form structure), the Checksum is honored verbatim (never recomputed), and the TLV walk is bounded by
- * the captured bytes so a corrupt Length can't run past the frame. A well-formed CDP frame round-trips
- * byte-for-byte.
+ * form structure), and the TLV walk is bounded by the captured bytes so a corrupt Length can't run past
+ * the frame. The Checksum and each TLV Length are computed on encode when left out and written as given
+ * otherwise. A well-formed CDP frame round-trips byte-for-byte.
  */
 export class CDP extends BaseHeader {
 
@@ -27,6 +28,21 @@ export class CDP extends BaseHeader {
         return (CDP.#schemaCache ??= CDP.#buildSchema())
     }
 
+    /**
+     * The CDP checksum: the Internet checksum of the whole CDP message, except for an odd trailing
+     * octet. RFC 1071 pads it with a zero octet (word 0xXX00); Cisco adds it as a signed low byte
+     * instead, which comes out as the word 0x00XX below 0x80 and 0xFF(XX-1) from 0x80 on. This is what
+     * Wireshark's CDP dissector checks, and real Cisco captures carry it.
+     * @param message the CDP message with the checksum field zeroed
+     * @private
+     */
+    static #checksum(message: Buffer): number {
+        if (message.length % 2 === 0) return InternetChecksum(message)
+        const last: number = message[message.length - 1]
+        const finalWord: Buffer = (last & 0x80) ? Buffer.from([0xFF, last - 1]) : Buffer.from([0x00, last])
+        return InternetChecksum(message.subarray(0, message.length - 1), finalWord)
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -34,9 +50,29 @@ export class CDP extends BaseHeader {
             properties: {
                 version: this.fieldUInt('version', 0, 1, 'Version'),
                 ttl: this.fieldUInt('ttl', 1, 1, 'TTL'),
-                //Honored verbatim — the ones-complement checksum is never recomputed, so a captured frame
-                //round-trips byte-for-byte.
-                checksum: this.fieldHex('checksum', 2, 2, 'Checksum'),
+                //Left out, computed once every TLV is written (#checksum); a given value is written as given.
+                checksum: {
+                    type: 'string',
+                    autoCalculated: true,
+                    label: 'Checksum',
+                    contentEncoding: StringContentEncodingEnum.HEX,
+                    decode: function (this: CDP): void {
+                        this.instance.checksum.setValue(BufferToHex(this.readBytes(2, 2)))
+                    },
+                    encode: function (this: CDP): void {
+                        if (!this.isLeftOut(this.instance.checksum)) {
+                            this.writeBytes(2, HexToBuffer(this.instance.checksum.getValue('0000')))
+                            return
+                        }
+                        this.instance.checksum.setValue('0000')
+                        this.writeBytes(2, Buffer.alloc(2, 0))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const checksum: Buffer = UInt16ToBuffer(CDP.#checksum(this.packet.subarray(this.startPos, this.endPos)))
+                            this.instance.checksum.setValue(BufferToHex(checksum))
+                            this.writeBytes(2, checksum)
+                        })
+                    }
+                },
                 tlvs: {
                     type: 'array',
                     label: 'TLVs',
@@ -78,10 +114,10 @@ export class CDP extends BaseHeader {
                         let offset: number = 4
                         for (const tlv of tlvs) {
                             const valueBuffer: Buffer = HexToBuffer(tlv && tlv.value ? String(tlv.value) : '')
-                            const providedLength: number = Number(tlv && tlv.length)
-                            const lengthValue: number = (Number.isFinite(providedLength) && providedLength > 0)
-                                ? providedLength
-                                : 4 + valueBuffer.length
+                            //Length written as given, 0 included (a crafted TLV may lie); left out, derived
+                            //from the 4-byte header + value.
+                            const lengthLeftOut: boolean = !tlv || tlv.length === undefined || tlv.length === null
+                            const lengthValue: number = lengthLeftOut ? 4 + valueBuffer.length : (Number(tlv.length) || 0)
                             const type: number = Number(tlv && tlv.type) || 0
                             this.writeBytes(offset, UInt16ToBuffer(type & 0xffff))
                             this.writeBytes(offset + 2, UInt16ToBuffer(lengthValue > 65535 ? 65535 : lengthValue))

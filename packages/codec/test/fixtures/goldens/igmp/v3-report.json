@@ -1,0 +1,49 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "01:00:5e:00:00:16",
+      "smac": "ee:b1:4e:94:62:25",
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 4,
+      "hdrLen": 24,
+      "dsfield": {
+        "dscp": 48,
+        "ecn": 0
+      },
+      "length": 40,
+      "id": 0,
+      "flags": {
+        "rb": 0,
+        "df": 1,
+        "mf": 0
+      },
+      "fragOffset": 0,
+      "ttl": 1,
+      "protocol": 2,
+      "checksum": 22502,
+      "sip": "172.18.0.1",
+      "dip": "224.0.0.22",
+      "options": "94040000"
+    },
+    "errors": []
+  },
+  {
+    "id": "igmp",
+    "data": {
+      "type": 34,
+      "maxRespCode": 0,
+      "checksum": 63745,
+      "reserved": "0000",
+      "numGroupRecords": 1,
+      "records": "04000000e00000fc"
+    },
+    "errors": []
+  }
+]

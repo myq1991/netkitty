@@ -208,16 +208,10 @@ const CONSTRUCTED: {name: string, build: () => Promise<Buffer>}[] = [
     },
     {
         name: 'igmpv3 query',
-        build: async (): Promise<Buffer> => {
-            //The v3 query body is only emitted when the IP layer states how many bytes follow, so the
-            //total length stays explicit (20 IP + 12 query + 2 sources × 4).
-            const layers: Layers = withoutAutoCalculated([...(await fixtureLayers('igmp/v2-query')).slice(0, 2), {
-                id: 'igmp',
-                data: {type: 17, maxRespCode: 100, groupAddress: '0.0.0.0', resvSQRV: 2, qqic: 125, sources: '0a0000010a000002'}
-            }])
-            layers[1].data.length = 40
-            return (await codec.encode(layers)).packet
-        }
+        build: async (): Promise<Buffer> => build([...(await fixtureLayers('igmp/v2-query')).slice(0, 2), {
+            id: 'igmp',
+            data: {type: 17, maxRespCode: 100, groupAddress: '0.0.0.0', resvSQRV: 2, qqic: 125, sources: '0a0000010a000002'}
+        }])
     },
     {
         name: 'teredo with authentication',
@@ -407,7 +401,11 @@ const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
     //Names compressed with a pointer: left out, encode writes the name uncompressed.
     'dns/response · dns.answers[].name.raw': 'compressed name; encode writes it uncompressed',
     'mdns/query · mdns.authorities[].name.raw': 'compressed name; encode writes it uncompressed',
-    'mdns/response · mdns.answers[].name.raw': 'compressed name; encode writes it uncompressed'
+    'mdns/response · mdns.answers[].name.raw': 'compressed name; encode writes it uncompressed',
+    'cdp/device-id · cdp.checksum': 'stored checksum 0xe2c8 is wrong: tshark reports it Bad, should be 0xa9bb, which encode computes',
+    //Version 0 / IHL 4: tshark stops at the bogus IPv4 header; the bytes after it decode as PIM only by accident.
+    'ipv4/bogus-ihl4 · pim.checksum': 'the "PIM" bytes are header garbage behind a bogus IPv4 header and carry no PIM checksum',
+    'sctp/nonzero-padding · sctp.chunks[].padding': 'non-zero padding on purpose; left out, encode pads with zeros (RFC 9260 §3.2)'
 }
 
 /**
