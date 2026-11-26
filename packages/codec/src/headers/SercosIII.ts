@@ -4,6 +4,7 @@ import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {Crc32} from '../helper/Crc'
 
 /**
  * Sercos III — the real-time industrial Ethernet of the Sercos automation bus (IEC 61491 / IEC 61158,
@@ -24,8 +25,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  *   Byte 1 — Phase field (the Master Sync Telegram, MST):
  *     - the Phase occupies mask 0x8f (bit 7 = phase switching, bits 0..3 = communication phase CP0..CP4),
  *       a non-contiguous field kept as one value; the Cycle Count occupies mask 0x70 (bits 4..6).
- *   Bytes 2..5 — CRC32 of the MST, kept verbatim (little-endian on the wire per the dissector) and never
- *     recomputed, so a captured frame round-trips byte-for-byte.
+ *   Bytes 2..5 — CRC32 of the MST, little-endian on the wire (per the dissector): CRC-32 (IEEE 802.3) over
+ *     the Ethernet header (destination, source, EtherType) and bytes 0..1. Written as given; computed only
+ *     when left out (checked against a real capture: the openSAFETY-over-Sercos III Wireshark sample).
  *
  * Everything after the 6-byte header (the phase-dependent per-device connection / service-channel data) is
  * command- and topology-dependent, so this slice keeps it verbatim as `data` hex (byte-perfect), bounded by
@@ -41,6 +43,16 @@ export class SercosIII extends BaseHeader {
 
     public get SCHEMA(): ProtocolJSONSchema {
         return (SercosIII.#schemaCache ??= SercosIII.#buildSchema())
+    }
+
+    /**
+     * The octets the MST CRC32 covers: the 14-byte Ethernet header beneath (destination, source, EtherType)
+     * followed by the Telegram Type and Phase octets. undefined when this layer does not sit directly on
+     * an Ethernet header.
+     */
+    #mstCrcCoverage(): Buffer | undefined {
+        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth' || this.startPos < 14) return undefined
+        return this.packet.subarray(this.startPos - 14, this.startPos + 2)
     }
 
     static #buildSchema(): ProtocolJSONSchema {
@@ -154,9 +166,32 @@ export class SercosIII extends BaseHeader {
                     }
                 },
                 //==== Bytes 2..5: MST CRC32 ====
-                //Honored verbatim (little-endian on the wire) and never recomputed, so a captured frame
-                //round-trips byte-for-byte.
-                crc32: this.fieldHex('crc32', 2, 4, 'CRC32'),
+                //Little-endian on the wire. Bytes 0..1 are already written when this runs, so a left-out
+                //CRC is computed right here; a given one (any value, a wrong one included) is written as is.
+                crc32: {
+                    type: 'string',
+                    autoCalculated: true,
+                    label: 'CRC32',
+                    contentEncoding: StringContentEncodingEnum.HEX,
+                    decode: function (this: SercosIII): void {
+                        this.instance.crc32.setValue(BufferToHex(this.readBytes(2, 4)))
+                    },
+                    encode: function (this: SercosIII): void {
+                        if (!this.isLeftOut(this.instance.crc32)) {
+                            this.writeBytes(2, HexToBuffer(this.instance.crc32.getValue()))
+                            return
+                        }
+                        const crc: Buffer = Buffer.alloc(4)
+                        const covered: Buffer | undefined = this.#mstCrcCoverage()
+                        if (covered) {
+                            crc.writeUInt32LE(Crc32(covered), 0)
+                        } else {
+                            this.recordError(this.instance.crc32.getPath(), 'Cannot compute CRC32: no Ethernet header beneath Sercos III')
+                        }
+                        this.instance.crc32.setValue(BufferToHex(crc))
+                        this.writeBytes(2, crc)
+                    }
+                },
                 //==== Bytes 6..end: per-device payload ====
                 //Kept verbatim (byte-perfect). Sercos III has no length field of its own — it runs to the end
                 //of the Ethernet payload (like LLDP/GOOSE), so the body is bounded by the captured frame.

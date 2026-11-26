@@ -1,0 +1,4 @@
+# TLS 1.2 ChangeCipherSpec record alone in a TCP segment (SMTP STARTTLS, tcp:25): 14 0303 0001 01.
+# tshark: frame.protocols eth:ethertype:ip:tcp:tls, "Change Cipher Spec".
+# source: real capture, Wireshark sample smtp-ssl.pcapng frame 18 (filter: tls.record.content_type == 20)
+00000000000000000000000008004500003a845240004006b8697f0000017f0000010019e59a2f0e4edbac26616680180167fe2e00000101080a28dfc2fb28dfc2e9140303000101

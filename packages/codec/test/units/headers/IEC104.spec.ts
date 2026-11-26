@@ -3,6 +3,13 @@ import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, Decode, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {HeaderTreeNode} from '../../../src/types/HeaderTreeNode'
+
+async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
+    return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+}
 
 test('IEC104 I-format frame with ASDU: decode + round-trip', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('iec104/i-frame').buffer)
@@ -196,4 +203,53 @@ test('IEC 104 double / regulating-step commands keep their QU qualifier through 
         const decoded: CodecDecodeResult[] = await AssertRoundTrip(encoded.packet)
         assert.deepStrictEqual(Layer(decoded, 'IEC104_I_Frame').data.IOA, [item])
     }
+})
+
+// APDU Length left out is the octet count after it, computed once the APDU is written: every frame
+// format re-encodes to its capture, the SQ=1 multi-object frame included (its objects are then spaced
+// by what the first one takes, not by the length).
+test('IEC104 computes the APDU length when it is left out, reproducing the captures', async (): Promise<void> => {
+    for (const name of ['iec104/i-frame', 'iec104/i-frame-sq1-multi', 'iec104/i-frame-mdp-tb', 'iec104/i-frame-unknown-typeid', 'iec104/s-frame', 'iec104/u-frame']) {
+        const layers: CodecEncodeInput[] = await fixtureLayers(name)
+        delete layers[3].data.apduLength
+        assert.strictEqual((await codec.encode(layers)).packet.toString('hex'), LoadPacket(name).buffer.toString('hex'), name)
+    }
+})
+
+// SQ=0 with several objects and no APDU length: each object carries its own address, and the frame
+// re-opens with the same objects.
+test('IEC104 SQ=0 multi-object frame built without an APDU length re-decodes to the same objects', async (): Promise<void> => {
+    const IOA: HeaderTreeNode[] = [
+        {address: 1, NVA: 100, OV: 0, BL: 0, SB: 0, NT: 0, IV: 0},
+        {address: 2, NVA: 200, OV: 1, BL: 0, SB: 0, NT: 0, IV: 0},
+        {address: 300, NVA: 0, OV: 0, BL: 0, SB: 0, NT: 0, IV: 1}
+    ]
+    const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 2404}}, {id: 'IEC104_I_Frame', data: {
+        messageTypeId: 9, numberOfObject: 3, causeOfTransmission: 3, asduAddressField: 1, IOA: IOA
+    }}])
+    const frame: any = Layer(await AssertRoundTrip(packet), 'IEC104_I_Frame').data
+    assert.strictEqual(frame.apduLength, 10 + 3 * 6, 'control field + ASDU header + 3 × (address 3 + NVA 2 + QDS 1)')
+    assert.deepStrictEqual(frame.IOA, IOA)
+})
+
+// Any given APDU length, 0 included, is written as given.
+test('IEC104 writes an explicit APDU length as given, zero included', async (): Promise<void> => {
+    for (const name of ['iec104/i-frame', 'iec104/s-frame']) {
+        const layers: CodecEncodeInput[] = await fixtureLayers(name)
+        layers[3].data.apduLength = 0
+        const packet: Buffer = (await codec.encode(layers)).packet
+        const apdu: number = LoadPacket(name).buffer.length - (Layer(await Decode(LoadPacket(name).buffer), layers[3].id).data as any).apduLength - 2
+        assert.strictEqual(packet[apdu + 1], 0, `${name}: APDU length 0 on the wire`)
+    }
+})
+
+// An I-frame added with nothing filled in (start byte defaults to 0x68) re-opens as an I-frame with
+// APDU length 10 (control field + ASDU header, no objects).
+test('IEC104 I-frame built from defaults re-decodes as an I-frame', async (): Promise<void> => {
+    const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 2404}}, {id: 'IEC104_I_Frame', data: {}}])
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
+    assert.deepStrictEqual(decoded.map((layer: CodecDecodeResult): string => layer.id), ['eth', 'ipv4', 'tcp', 'IEC104_I_Frame'])
+    const frame: any = Layer(decoded, 'IEC104_I_Frame').data
+    assert.strictEqual(frame.startByte, 104)
+    assert.strictEqual(frame.apduLength, 10)
 })

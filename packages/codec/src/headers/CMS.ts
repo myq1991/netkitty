@@ -60,9 +60,9 @@ export class CMS extends BaseHeader {
                 err: this.#bit('err', 2, 'Err'),
                 //bak: reserved.
                 bak: this.#bit('bak', 3, 'bak'),
-                //Protocol type PI — the low nibble, 0x01 for DL/T 2811.
+                //Protocol type PI — the low nibble, 0x01 for DL/T 2811 (the default, and what match() requires).
                 protocolType: {
-                    type: 'integer', label: 'Protocol Type', minimum: 0, maximum: 15,
+                    type: 'integer', label: 'Protocol Type', minimum: 0, maximum: 15, default: 1,
                     decode: function (this: CMS): void {
                         this.instance.protocolType.setValue(this.readBits(0, 1, 4, 4))
                     },
@@ -73,18 +73,33 @@ export class CMS extends BaseHeader {
                 //Service Code SC (byte 2) — the service in the data area (Table 1).
                 serviceCode: this.fieldUInt('serviceCode', 1, 1, 'Service Code'),
                 //Frame Length FL (bytes 3-4, LITTLE-ENDIAN) — the APDU length excluding the 4-byte APCH,
-                //i.e. the ASDU length. Honored verbatim.
+                //i.e. the ASDU length. Written as given; left out, it is the ASDU this layer writes
+                //(ReqID + service data), known once the whole layer is encoded.
                 frameLength: {
-                    type: 'integer', label: 'Frame Length', minimum: 0, maximum: 65535,
+                    type: 'integer', autoCalculated: true, label: 'Frame Length', minimum: 0, maximum: 65535,
                     decode: function (this: CMS): void {
                         const b: Buffer = this.readBytes(2, 2)
                         this.instance.frameLength.setValue((b[0] | (b[1] << 8)) & 0xffff)
                     },
                     encode: function (this: CMS): void {
-                        let value: number = this.instance.frameLength.getValue(0)
-                        if (value > 65535) value = 65535
-                        if (value < 0) value = 0
-                        this.writeBytes(2, Buffer.from([value & 0xff, (value >> 8) & 0xff]))
+                        const write: (value: number) => void = (value: number): void => this.writeBytes(2, Buffer.from([value & 0xff, (value >> 8) & 0xff]))
+                        if (!this.isLeftOut(this.instance.frameLength)) {
+                            let value: number = this.instance.frameLength.getValue(0)
+                            if (value > 65535) value = 65535
+                            if (value < 0) value = 0
+                            write(value)
+                            return
+                        }
+                        write(0)
+                        this.addPostSelfEncodeHandler((): void => {
+                            let value: number = this.length - 4
+                            if (value > 65535) {
+                                this.recordError(this.instance.frameLength.getPath(), 'Maximum value is 65535')
+                                value = 65535
+                            }
+                            this.instance.frameLength.setValue(value)
+                            write(value)
+                        })
                     }
                 },
                 //==== ASDU ====

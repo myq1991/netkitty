@@ -72,9 +72,25 @@ export class CoAP extends BaseHeader {
             summary: 'CoAP type=${type} code=${code}',
             properties: {
                 //Byte 0 (MSB first): Version (bits 7:6, always 1), Type (bits 5:4), Token Length (bits 3:0).
-                version: this.#bitField('version', 0, 2, 3, 'Version'),
+                //Default version 1: the only CoAP version (RFC 7252), and what match() requires.
+                version: {...this.#bitField('version', 0, 2, 3, 'Version'), default: 1},
                 type: this.#bitField('type', 2, 2, 3, 'Type'),
-                tokenLength: this.#bitField('tokenLength', 4, 4, 15, 'Token Length'),
+                //Written as given (a crafted TKL may disagree with the token); left out, the token's octet count.
+                tokenLength: {
+                    ...this.#bitField('tokenLength', 4, 4, 15, 'Token Length'),
+                    autoCalculated: true,
+                    encode: function (this: CoAP): void {
+                        if (!this.isLeftOut(this.instance.tokenLength)) {
+                            this.writeBits(0, 1, 4, 4, this.instance.tokenLength.getValue(0))
+                            return
+                        }
+                        let tokenLength: number = HexToBuffer(this.instance.token.getValue('')).length
+                        if (tokenLength > 8) this.recordError(this.instance.tokenLength.getPath(), 'A CoAP token is at most 8 octets (RFC 7252 section 3)')
+                        if (tokenLength > 15) tokenLength = 15
+                        this.instance.tokenLength.setValue(tokenLength)
+                        this.writeBits(0, 1, 4, 4, tokenLength)
+                    }
+                },
                 //Byte 1: Code — a 3-bit class and 5-bit detail packed as one octet (e.g. 0x01 = 0.01 GET).
                 code: this.fieldUInt('code', 1, 1, 'Code'),
                 //Bytes 2-3: Message ID (big-endian uint16).

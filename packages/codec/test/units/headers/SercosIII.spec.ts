@@ -4,6 +4,11 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+
+async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
+    return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+}
 
 // Sercos III (ethertype 0x88CD) MDT0 carrying the Master Sync Telegram (MST). The 6-byte header —
 // Telegram Type byte (channel/type/cycle-count-valid/telegram number) + Phase field byte + CRC32 —
@@ -19,7 +24,7 @@ test('Sercos III MDT0: MST header fields + byte-perfect round-trip', async (): P
     assert.strictEqual(s.telegramNumber, 0, 'telegram 0')
     assert.strictEqual(s.phase, 2, 'communication phase CP2')
     assert.strictEqual(s.cycleCnt, 0, 'cycle count')
-    assert.strictEqual(s.crc32, '12345678', 'MST CRC32 honored verbatim')
+    assert.strictEqual(s.crc32, '12345678', 'MST CRC32 written as given (a placeholder in this hand-built frame)')
 })
 
 // AT0 (Acknowledge Telegram) — the same EtherType, distinguished only by the Telegram Type bit (0x40).
@@ -30,7 +35,7 @@ test('Sercos III AT0: telegram type bit distinguishes AT from MDT + byte-perfect
     assert.strictEqual(s.telegramType, 1, 'AT')
     assert.strictEqual(s.telegramNumber, 0, 'telegram 0')
     assert.strictEqual(s.phase, 2, 'communication phase CP2')
-    assert.strictEqual(s.crc32, '90abcdef', 'MST CRC32 honored verbatim')
+    assert.strictEqual(s.crc32, '90abcdef', 'MST CRC32 written as given (a placeholder in this hand-built frame)')
 })
 
 // Crafting: a minimal MDT is assembled from header fields only. The Phase field byte is reassembled from
@@ -76,4 +81,43 @@ test('Sercos III requires the 6-byte header, and truncation survives', async ():
     const full: Buffer = LoadPacket('sercos3/mdt0').buffer
     const survived: CodecDecodeResult[] = await AssertDecodeSurvives(full.subarray(0, full.length - 4))
     AssertLayers(survived, ['eth', 'sercos3'])
+})
+
+// A real AT0 (openSAFETY over Sercos III, Wireshark sample capture). The MST CRC32 is CRC-32 (IEEE 802.3)
+// over the Ethernet destination, source and EtherType plus the Telegram Type and Phase octets, sent
+// little-endian: left out, encode reproduces the captured 0x653ac03b.
+test('Sercos III real AT0: MST CRC32 left out reproduces the capture', async (): Promise<void> => {
+    const capture: Buffer = LoadPacket('sercos3/at0-cp4-opensafety').buffer
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(capture)
+    const s: any = Layer(decoded, 'sercos3').data
+    assert.strictEqual(s.phase, 4, 'CP4')
+    assert.strictEqual(s.cycleCnt, 2)
+    assert.strictEqual(s.crc32, '3bc03a65', 'tshark: siii.mst.crc32 0x653ac03b')
+    const layers: CodecEncodeInput[] = await fixtureLayers('sercos3/at0-cp4-opensafety')
+    delete layers[1].data.crc32
+    assert.strictEqual((await codec.encode(layers)).packet.toString('hex'), capture.toString('hex'))
+    //The CRC covers the cycle count (byte 1): the capture's next cycle carries 0x788dd05f.
+    layers[1].data.cycleCnt = 3
+    const next: Buffer = (await codec.encode(layers)).packet
+    assert.strictEqual(next.subarray(16, 20).toString('hex'), '5fd08d78')
+})
+
+// Any given CRC, 0 included, is written as given.
+test('Sercos III writes an explicit CRC32 as given, zero included', async (): Promise<void> => {
+    const layers: CodecEncodeInput[] = await fixtureLayers('sercos3/at0-cp4-opensafety')
+    layers[1].data.crc32 = '00000000'
+    const packet: Buffer = (await codec.encode(layers)).packet
+    assert.strictEqual(packet.subarray(16, 20).toString('hex'), '00000000')
+})
+
+// A Sercos III layer added with nothing filled in re-opens as Sercos III with a computed CRC32; with no
+// Ethernet header beneath there is nothing to compute it over, which is reported.
+test('Sercos III built from defaults re-decodes with a computed CRC32', async (): Promise<void> => {
+    const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'sercos3', data: {}}])
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
+    AssertLayers(decoded, ['eth', 'sercos3'])
+    assert.notStrictEqual((Layer(decoded, 'sercos3').data as any).crc32, '00000000')
+    const alone: CodecEncodeResult = await codec.encode([{id: 'sercos3', data: {}}])
+    assert.strictEqual(alone.packet.subarray(2, 6).toString('hex'), '00000000')
+    assert.ok(alone.errors.some((error: any): boolean => error.id === 'sercos3' && error.path === 'crc32'), 'no Ethernet header beneath is reported')
 })

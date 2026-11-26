@@ -3,6 +3,12 @@ import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, Layer, Decode, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+
+async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
+    return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+}
 
 test('TLS 1.2 application data record: field decode + round-trip', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('tls/tls12-record').buffer)
@@ -98,4 +104,69 @@ test('TLS Heartbeat: mandatory padding is preserved and round-trips', async (): 
     assert.strictEqual(hb.heartbeatType, 'HeartbeatRequest')
     assert.strictEqual(hb.payloadMessage, 'deadbeef')
     assert.strictEqual(hb.padding, 'abababababababababababababababab', 'the >=16-byte padding must be preserved')
+})
+
+// A real ChangeCipherSpec record on its own (SMTP STARTTLS): 14 0303 0001 01.
+test('TLS ChangeCipherSpec record (real capture): decode + round-trip', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('tls/change-cipher-spec').buffer)
+    const ccs: any = Layer(decoded, 'tls-ccsp').data
+    assert.strictEqual(ccs.contentType, 20)
+    assert.strictEqual(ccs.length, 1)
+    assert.strictEqual(ccs.change_cipher_spec_message, '01')
+})
+
+// Every record Length (and the handshake / heartbeat inner lengths) left out is computed from what the
+// layer writes, so each capture re-encodes to its own bytes. Two records in one segment
+// (handshake-fragment) each count only their own body, not the record that follows.
+test('TLS computes record lengths left out, reproducing the captures', async (): Promise<void> => {
+    const cases: [string, string[]][] = [
+        ['tls/alert-no-app-protocol', ['length']],
+        ['tls/change-cipher-spec', ['length']],
+        ['tls/record-2', ['length']],
+        ['tls/clienthello', ['length', 'handshakeLength']],
+        ['tls/heartbeat', ['length', 'payloadLength']],
+        ['tls/handshake-fragment', ['length']]
+    ]
+    for (const [name, fields] of cases) {
+        const layers: CodecEncodeInput[] = await fixtureLayers(name)
+        for (const layer of layers.slice(3)) for (const field of fields) delete layer.data[field]
+        assert.strictEqual((await codec.encode(layers)).packet.toString('hex'), LoadPacket(name).buffer.toString('hex'), `${name}: ${fields.join(', ')}`)
+    }
+})
+
+// Any given length, 0 included, is written as given — and so is a fragment's handshake length, which
+// announces more than this record carries.
+test('TLS writes explicit lengths as given, zero included', async (): Promise<void> => {
+    const fragment: CodecEncodeInput[] = await fixtureLayers('tls/handshake-fragment')
+    assert.strictEqual(fragment[3].data.handshakeLength, 16)
+    assert.strictEqual((await codec.encode(fragment)).packet.toString('hex'), LoadPacket('tls/handshake-fragment').buffer.toString('hex'))
+    for (const [name, field, offset, size] of [['tls/record-2', 'length', 3, 2], ['tls/clienthello', 'handshakeLength', 6, 3]] as [string, string, number, number][]) {
+        const layers: CodecEncodeInput[] = await fixtureLayers(name)
+        const record: number = LoadPacket(name).buffer.length - (layers[3].data.length as number) - 5
+        layers[3].data[field] = 0
+        const packet: Buffer = (await codec.encode(layers)).packet
+        assert.strictEqual(packet.length, LoadPacket(name).buffer.length, `${name}: the record body is still written in full`)
+        assert.strictEqual(packet.subarray(record + offset, record + offset + size).toString('hex'), '00'.repeat(size), `${name}: ${field} 0 on the wire`)
+    }
+})
+
+// A TLS record added with nothing filled in (content type and TLS 1.2 version default) re-opens as the
+// same record type with its computed length. Left-out bodies are empty, except the one-octet
+// ChangeCipherSpec message (default 0x01) and the ClientHello skeleton the handshake encoder writes.
+test('TLS records built from defaults re-decode as themselves', async (): Promise<void> => {
+    const expected: [string, {[field: string]: number}][] = [
+        ['tls-alert', {length: 2}],
+        ['tls-appdata', {length: 0}],
+        ['tls-ccsp', {length: 1}],
+        ['tls-handshake', {length: 10, handshakeLength: 6}],
+        ['tls-heartbeat', {length: 3, payloadLength: 0}]
+    ]
+    for (const [id, lengths] of expected) {
+        const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 443}}, {id: id, data: {}}])
+        const decoded: CodecDecodeResult[] = await codec.decode(packet)
+        assert.deepStrictEqual(decoded.map((layer: CodecDecodeResult): string => layer.id), ['eth', 'ipv4', 'tcp', id])
+        const record: any = Layer(decoded, id).data
+        assert.strictEqual(record.version, 'TLS1.2', id)
+        for (const [field, value] of Object.entries(lengths)) assert.strictEqual(record[field], value, `${id}.${field}`)
+    }
 })

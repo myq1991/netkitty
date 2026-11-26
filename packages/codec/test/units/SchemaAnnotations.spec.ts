@@ -349,6 +349,7 @@ const CHECKSUM_NOT_CAPTURED: string[] = [
     'snmp/v1-trap',
     'stun/binding-request',
     'stun/binding-response',
+    'tls/change-cipher-spec',
     'syslog/rfc5424',
     'tacacs/authen-start',
     'tftp/read-request',
@@ -405,7 +406,14 @@ const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
     'cdp/device-id · cdp.checksum': 'stored checksum 0xe2c8 is wrong: tshark reports it Bad, should be 0xa9bb, which encode computes',
     //Version 0 / IHL 4: tshark stops at the bogus IPv4 header; the bytes after it decode as PIM only by accident.
     'ipv4/bogus-ihl4 · pim.checksum': 'the "PIM" bytes are header garbage behind a bogus IPv4 header and carry no PIM checksum',
-    'sctp/nonzero-padding · sctp.chunks[].padding': 'non-zero padding on purpose; left out, encode pads with zeros (RFC 9260 §3.2)'
+    'sctp/nonzero-padding · sctp.chunks[].padding': 'non-zero padding on purpose; left out, encode pads with zeros (RFC 9260 §3.2)',
+    //Hand-constructed frames with placeholder MST CRCs. Wireshark shows siii.mst.crc32 without checking
+    //it; the computed CRC-32 (destination through Phase) reproduces the real sercos3/at0-cp4-opensafety.
+    'sercos3/at0 · sercos3.crc32': 'placeholder CRC 90abcdef, not the CRC-32 of the frame',
+    'sercos3/mdt0 · sercos3.crc32': 'placeholder CRC 12345678, not the CRC-32 of the frame',
+    //tshark: "[Client Hello Fragment]". The handshake length announces the whole 16-octet message, of
+    //which this record carries the first 4; the rest would follow in later records.
+    'tls/handshake-fragment · tls-handshake.handshakeLength': 'a fragment: the message is longer than this record'
 }
 
 /**
@@ -430,7 +438,7 @@ const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {
     'nbns.answers[].name.raw': TSHARK_CONSTRUCTED,
     'nbns.authorities[].name.raw': TSHARK_CONSTRUCTED,
     'nfs.fragmentLength': TSHARK_CONSTRUCTED,
-    'rtp.extensionHeader.length': TSHARK_CONSTRUCTED,
+    'rtp.extensionHeader.length': TSHARK_CONSTRUCTED
 }
 
 /**
@@ -440,7 +448,13 @@ const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {
 const NOT_AUTO_CALCULATED: {[field: string]: string} = {
     //A display projection of the first octet: `message` re-emits that octet verbatim, so deleting
     //type reproduces it; type is only written when no message is given.
-    'lisp.type': 'projection of the first octet of message'
+    'lisp.type': 'projection of the first octet of message',
+    //iec104/i-frame-unknown-typeid: an unknown type id leaves the ASDU unparsed in `raw`, which starts at the
+    //type id octet, so re-emitting raw writes these octets back. Encode computes none of them.
+    'IEC104_I_Frame.messageTypeId': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
+    'IEC104_I_Frame.numberOfObject': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
+    'IEC104_I_Frame.causeOfTransmission': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
+    'IEC104_I_Frame.asduAddressField': 'rewritten by the unparsed ASDU (raw) of an unknown type id'
 }
 
 /**

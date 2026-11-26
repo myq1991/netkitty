@@ -27,11 +27,13 @@ export class IEC104_U_Frame extends BaseHeader {
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
+            //Default 0x68: the start byte of every IEC 104 APDU, and what match() requires.
             startByte: {
                 type: 'integer',
                 label: 'Start Byte',
                 minimum: 0,
                 maximum: 255,
+                default: 104,
                 decode: (): void => {
                     this.instance.startByte.setValue(BufferToUInt8(this.readBytes(0, 1)))
                 },
@@ -39,8 +41,11 @@ export class IEC104_U_Frame extends BaseHeader {
                     this.writeBytes(0, UInt8ToBuffer(this.instance.startByte.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
                 }
             },
+            //The octet count after this field (the 4-octet control field). Written as given; left out,
+            //it is what this layer writes after it.
             apduLength: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'APDU Length',
                 minimum: 0,
                 maximum: 255,
@@ -48,7 +53,20 @@ export class IEC104_U_Frame extends BaseHeader {
                     this.instance.apduLength.setValue(BufferToUInt8(this.readBytes(1, 1)))
                 },
                 encode: (): void => {
-                    this.writeBytes(1, UInt8ToBuffer(this.instance.apduLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
+                    if (!this.isLeftOut(this.instance.apduLength)) {
+                        this.writeBytes(1, UInt8ToBuffer(this.instance.apduLength.getValue(0)))
+                        return
+                    }
+                    this.writeBytes(1, UInt8ToBuffer(0))
+                    this.addPostSelfEncodeHandler((): void => {
+                        let apduLength: number = this.length - 2
+                        if (apduLength > 255) {
+                            this.recordError(this.instance.apduLength.getPath(), 'Maximum value is 255')
+                            apduLength = 255
+                        }
+                        this.instance.apduLength.setValue(apduLength)
+                        this.writeBytes(1, UInt8ToBuffer(apduLength))
+                    })
                 }
             },
             controlField: {

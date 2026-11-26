@@ -25,19 +25,22 @@ enum TLSver {
  *
  * Per RFC 6520 §4 the padding is at least 16 octets and fills the record after the type and payload, so its
  * length is derived as recordLength - 3 - payloadLength and preserved for a byte-exact re-encode. The
- * payload and padding are kept verbatim and lengths are honored as given, so a well-formed record
- * round-trips byte-for-byte. In the heuristic chain (`heuristicFallback`), match() requires a Content Type
- * of 0x18 and a recognized legacy Version (0x0300-0x0304).
+ * payload and padding are kept verbatim and lengths are written as given (left out, the record Length is
+ * the octets after the record header and the Payload Length the payload's octet count), so a well-formed
+ * record round-trips byte-for-byte. In the heuristic chain (`heuristicFallback`), match() requires a
+ * Content Type of 0x18 and a recognized legacy Version (0x0300-0x0304).
  */
 export class TLS_Heartbeat extends BaseHeader {
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
+            //Default 24 (heartbeat): the content type match() requires.
             contentType: {
                 type: 'integer',
                 label: 'Content Type',
                 minimum: 0,
                 maximum: 255,
+                default: 24,
                 decode: (): void => {
                     this.instance.contentType.setValue(BufferToUInt8(this.readBytes(0, 1)))
                 },
@@ -51,6 +54,8 @@ export class TLS_Heartbeat extends BaseHeader {
                 label: 'Version',
                 //Closed set: decode stores one of these names, or '0' for an unrecognized version.
                 enum: [...Object.values(TLSver), '0'],
+                //Default TLS 1.2 (0x0303, also the record version of TLS 1.3): match() requires a known version.
+                default: TLSver.TLS_1_2,
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -114,6 +119,7 @@ export class TLS_Heartbeat extends BaseHeader {
             },
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 minimum: 0,
                 maximum: 65535,
@@ -121,8 +127,21 @@ export class TLS_Heartbeat extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    const length: number = this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                    this.writeBytes(3, UInt16ToBuffer(length))
+                    if (!this.isLeftOut(this.instance.length)) {
+                        this.writeBytes(3, UInt16ToBuffer(this.instance.length.getValue(0)))
+                        return
+                    }
+                    //The record payload: every octet this layer writes after the 5-octet record header.
+                    this.writeBytes(3, UInt16ToBuffer(0))
+                    this.addPostSelfEncodeHandler((): void => {
+                        let length: number = this.length - 5
+                        if (length > 65535) {
+                            this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
+                            length = 65535
+                        }
+                        this.instance.length.setValue(length)
+                        this.writeBytes(3, UInt16ToBuffer(length))
+                    })
                 }
             },
             heartbeatType: {
@@ -169,6 +188,7 @@ export class TLS_Heartbeat extends BaseHeader {
             },
             payloadLength: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Payload Length',
                 minimum: 0,
                 maximum: 65535,
@@ -176,7 +196,18 @@ export class TLS_Heartbeat extends BaseHeader {
                     this.instance.payloadLength.setValue(BufferToUInt16(this.readBytes(6, 2)))
                 },
                 encode: (): void => {
-                    const payloadLength: number = this.instance.payloadLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //Computed right here, not after the layer: padding is placed after payloadLength octets.
+                    let payloadLength: number
+                    if (!this.isLeftOut(this.instance.payloadLength)) {
+                        payloadLength = this.instance.payloadLength.getValue(0)
+                    } else {
+                        payloadLength = HexToBuffer(this.instance.payloadMessage.getValue('')).length
+                        if (payloadLength > 65535) {
+                            this.recordError(this.instance.payloadLength.getPath(), 'Maximum value is 65535')
+                            payloadLength = 65535
+                        }
+                        this.instance.payloadLength.setValue(payloadLength)
+                    }
                     this.writeBytes(6, UInt16ToBuffer(payloadLength))
                 }
             },
@@ -189,7 +220,8 @@ export class TLS_Heartbeat extends BaseHeader {
                     this.instance.payloadMessage.setValue(payloadMessage)
                 },
                 encode: (): void => {
-                    const payloadMessage: string = this.instance.payloadMessage.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //Left out, the message carries no payload (Payload Length 0 when computed).
+                    const payloadMessage: string = this.instance.payloadMessage.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.writeBytes(8, HexToBuffer(payloadMessage))
                 }
 

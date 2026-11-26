@@ -65,11 +65,13 @@ export class TLS_Alert extends BaseHeader {
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
+            //Default 21 (alert): the content type match() requires.
             contentType: {
                 type: 'integer',
                 label: 'Content Type',
                 minimum: 0,
                 maximum: 65535,
+                default: 21,
                 decode: (): void => {
                     this.instance.contentType.setValue(BufferToUInt8(this.readBytes(0, 1)))
                 },
@@ -83,6 +85,8 @@ export class TLS_Alert extends BaseHeader {
                 label: 'Legacy Version',
                 //Closed set: decode stores one of these names, or '0' for an unrecognized version.
                 enum: [...Object.values(TLSver), '0'],
+                //Default TLS 1.2 (0x0303, also the record version of TLS 1.3): match() requires a known version.
+                default: TLSver.TLS_1_2,
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
@@ -152,6 +156,7 @@ export class TLS_Alert extends BaseHeader {
             },
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 minimum: 0,
                 maximum: 65535,
@@ -159,9 +164,21 @@ export class TLS_Alert extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    const length: Buffer = UInt16ToBuffer(this.instance.length.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
-                    this.writeBytes(3, length)
-
+                    if (!this.isLeftOut(this.instance.length)) {
+                        this.writeBytes(3, UInt16ToBuffer(this.instance.length.getValue(0)))
+                        return
+                    }
+                    //The record payload: every octet this layer writes after the 5-octet record header.
+                    this.writeBytes(3, UInt16ToBuffer(0))
+                    this.addPostSelfEncodeHandler((): void => {
+                        let length: number = this.length - 5
+                        if (length > 65535) {
+                            this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
+                            length = 65535
+                        }
+                        this.instance.length.setValue(length)
+                        this.writeBytes(3, UInt16ToBuffer(length))
+                    })
                 }
             },
             levelType: {

@@ -5,6 +5,8 @@ import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {BufferToUInt8} from '../helper/BufferToNumber'
+import {UInt8ToBuffer} from '../helper/NumberToBuffer'
 
 /**
  * BFD — Bidirectional Forwarding Detection Control (RFC 5880), UDP port 3784 (single-hop) and 4784
@@ -18,7 +20,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * If the A (Authentication Present) flag is set an optional Authentication Section follows the
  * mandatory 24 bytes (Auth Type, Auth Len, then type-specific auth data). It is kept verbatim as
  * `authSection` hex so any auth variant round-trips byte-for-byte; when A is clear it is empty. The
- * Length field is honoured verbatim (not recomputed) so a captured packet re-encodes byte-for-byte.
+ * Length field is written as given (so a captured packet re-encodes byte-for-byte); left out, it is the
+ * 24 mandatory bytes plus the authentication section.
  * BFD Control is a leaf — nothing rides on top of it.
  */
 export class BFD extends BaseHeader {
@@ -66,11 +69,13 @@ export class BFD extends BaseHeader {
             properties: {
                 //Byte 0: Version (top 3 bits, = 1 for RFC 5880) + Diagnostic (low 5 bits). MSB-first,
                 //so version is bitOffset 0..2 and diagnostic bitOffset 3..7 of a 1-octet window.
+                //Default 1: the RFC 5880 version, which encode writes when it is left out.
                 version: {
                     type: 'integer',
                     label: 'Version',
                     minimum: 0,
                     maximum: 7,
+                    default: 1,
                     decode: function (this: BFD): void { this.instance.version.setValue(this.readBits(0, 1, 0, 3)) },
                     encode: function (this: BFD): void { this.writeBits(0, 1, 0, 3, this.instance.version.getValue(1)) }
                 },
@@ -104,9 +109,30 @@ export class BFD extends BaseHeader {
                     }
                 },
                 detectMult: this.fieldUInt('detectMult', 2, 1, 'Detect Mult'),
-                //Length of the entire BFD Control packet in bytes. Honoured verbatim (a real no-auth
-                //packet carries 24) — not recomputed, so a captured packet re-encodes byte-for-byte.
-                length: this.fieldUInt('length', 3, 1, 'Length'),
+                //Length of the entire BFD Control packet in bytes (a real no-auth packet carries 24).
+                length: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Length',
+                    minimum: 0,
+                    maximum: 255,
+                    decode: function (this: BFD): void {
+                        this.instance.length.setValue(BufferToUInt8(this.readBytes(3, 1)))
+                    },
+                    encode: function (this: BFD): void {
+                        if (!this.isLeftOut(this.instance.length)) {
+                            this.writeBytes(3, UInt8ToBuffer(this.instance.length.getValue(0)))
+                            return
+                        }
+                        let length: number = 24 + HexToBuffer(this.instance.authSection.getValue('')).length
+                        if (length > 255) {
+                            this.recordError(this.instance.length.getPath(), 'Maximum value is 255')
+                            length = 255
+                        }
+                        this.instance.length.setValue(length)
+                        this.writeBytes(3, UInt8ToBuffer(length))
+                    }
+                },
                 myDiscriminator: this.fieldUInt('myDiscriminator', 4, 4, 'My Discriminator'),
                 yourDiscriminator: this.fieldUInt('yourDiscriminator', 8, 4, 'Your Discriminator'),
                 desiredMinTxInterval: this.fieldUInt('desiredMinTxInterval', 12, 4, 'Desired Min TX Interval'),

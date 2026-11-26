@@ -1,0 +1,5 @@
+# DNP3 (IEEE 1815, tcp:20000) Select (CROB, group 12 var 1) spanning two data blocks: Length 26 = 5 + 21 user
+# data octets, carried as a 16-octet block + CRC 0x5e7b and a 5-octet block + CRC 0x5b00; header CRC 0xb7c9.
+# tshark: Data Link Header / Data Chunk Checksum Status Good.
+# source: real capture, Wireshark sample dnp3_select_operate.pcap frame 4 (filter: dnp3)
+06050403020101020304050608004500004b03000000400679ab7f0000017f000001fd394e200000000200000002501880008c12000005641ac403000400c9b7c1c1030c0128010001000301640000007b5e6400000000005b

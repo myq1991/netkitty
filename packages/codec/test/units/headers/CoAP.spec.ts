@@ -4,6 +4,11 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+
+async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
+    return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+}
 
 // A real CoAP CON GET request (RFC 7252) on UDP 5683: 4-byte fixed header (version 1, type CON, TKL 4),
 // code 0.01 GET, a message id, a 4-byte token, then a Uri-Path option — the whole options+payload
@@ -61,4 +66,29 @@ test('CoAP truncated mid-header: decode survives without throwing', async (): Pr
     const full: Buffer = LoadPacket('coap/get').buffer
     // Chop into the CoAP header (keep eth+ip+udp, drop most of the CoAP payload).
     await AssertDecodeSurvives(full.subarray(0, 44))
+})
+
+// Token Length (TKL) is the token's octet count: left out, the capture re-encodes to its own bytes; given,
+// it is written as is, 0 included (the token itself is still written).
+test('CoAP computes Token Length when it is left out and writes an explicit 0 as given', async (): Promise<void> => {
+    const layers: CodecEncodeInput[] = await fixtureLayers('coap/get')
+    delete layers[3].data.tokenLength
+    assert.strictEqual((await codec.encode(layers)).packet.toString('hex'), LoadPacket('coap/get').buffer.toString('hex'))
+    layers[3].data.tokenLength = 0
+    const packet: Buffer = (await codec.encode(layers)).packet
+    assert.strictEqual(packet[packet.length - 13] & 0x0f, 0, 'TKL 0 on the wire')
+    assert.strictEqual(packet.subarray(packet.length - 9, packet.length - 5).toString('hex'), '74657374', 'the token is still written')
+})
+
+// A CoAP layer added with nothing filled in (version defaults to 1) re-opens as CoAP; a token given
+// without a TKL gets its length.
+test('CoAP built from defaults re-decodes as CoAP', async (): Promise<void> => {
+    for (const [data, tokenLength] of [[{}, 0], [{token: 'a1b2'}, 2]] as [object, number][]) {
+        const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'udp', data: {dstport: 5683}}, {id: 'coap', data: data}])
+        const decoded: CodecDecodeResult[] = await codec.decode(packet)
+        AssertLayers(decoded, ['eth', 'ipv4', 'udp', 'coap'])
+        const coap: any = Layer(decoded, 'coap').data
+        assert.strictEqual(coap.version, 1)
+        assert.strictEqual(coap.tokenLength, tokenLength)
+    }
 })
