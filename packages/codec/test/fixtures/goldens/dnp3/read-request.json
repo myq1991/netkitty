@@ -87,7 +87,7 @@
       "destination": 4,
       "source": 1,
       "headerCrc": "0130",
-      "payload": "c0c0013c0106ff50"
+      "userData": "c0c0013c0106"
     },
     "errors": []
   }
