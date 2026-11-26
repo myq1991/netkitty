@@ -35,6 +35,8 @@ export class RDP extends BaseHeader {
                 flags: this.fieldUInt('flags', 1, 1, 'Flags'),
                 //2-byte LITTLE-ENDIAN length — always 8 for the Negotiation. Honored verbatim.
                 length: {
+                    //Always 8 for the Negotiation structure; left out, encode writes 8.
+                    autoCalculated: true,
                     type: 'integer', label: 'Length', minimum: 0, maximum: 65535,
                     decode: function (this: RDP): void {
                         const bytes: Buffer = this.readBytes(2, 2)

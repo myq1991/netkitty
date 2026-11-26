@@ -63,6 +63,7 @@ export class VLAN_802dot1Q extends BaseHeader {
                 }
             },
             etherType: {
+                autoCalculated: true,
                 type: 'string',
                 minLength: 4,
                 maxLength: 4,

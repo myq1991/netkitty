@@ -67,6 +67,7 @@ export class ISAKMP extends BaseHeader {
                     label: 'Version',
                     properties: {
                         major: {
+                            default: 2,
                             type: 'integer', label: 'Major', minimum: 0, maximum: 15,
                             decode: function (this: ISAKMP): void { this.instance.version.major.setValue(this.readBits(17, 1, 0, 4)) },
                             encode: function (this: ISAKMP): void { this.writeBits(17, 1, 0, 4, this.instance.version.major.getValue(2)) }

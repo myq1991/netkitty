@@ -178,7 +178,7 @@ export class LDAP extends BaseHeader {
                 //The protocolOp CHOICE tag: 0x60 bindRequest, 0x61 bindResponse, 0x63 searchRequest,
                 //0x64 searchResultEntry, 0x65 searchResultDone, 0x66 modifyRequest, 0x67 modifyResponse,
                 //0x68 addRequest, 0x69 addResponse, 0x4a delRequest, 0x42 unbindRequest, 0x73 extendedReq …
-                protocolOpTag: {type: 'integer', label: 'Protocol Op Tag', minimum: 0, maximum: 255},
+                protocolOpTag: {type: 'integer', label: 'Protocol Op Tag', minimum: 0, maximum: 255, default: 0x60},
                 //The protocolOp body (op length/content + any controls) kept verbatim as hex — see decode.
                 protocolOpData: {type: 'string', label: 'Protocol Op Data', contentEncoding: StringContentEncodingEnum.HEX}
             }

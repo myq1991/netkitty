@@ -71,6 +71,7 @@ export class EthernetII extends BaseHeader {
                 }
             },
             etherType: {
+                autoCalculated: true,
                 type: 'string',
                 minLength: 4,
                 maxLength: 4,

@@ -76,6 +76,7 @@ export class L2TP extends BaseHeader {
                         offset: this.#flagBit('offset', 6, 'Offset Present'),
                         priority: this.#flagBit('priority', 7, 'Priority'),
                         version: {
+                            default: 2,
                             type: 'integer',
                             label: 'Version',
                             minimum: 0,

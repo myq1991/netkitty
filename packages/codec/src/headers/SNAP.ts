@@ -27,7 +27,7 @@ export class SNAP extends BaseHeader {
             properties: {
                 //When oui / etherType are left out they are taken from ouiProtocol — the field the editor
                 //graph sets to route a vendor child (snap→cdp is ouiProtocol '00000c2000').
-                oui: {...this.fieldHex('oui', 0, 3, 'OUI'), encode: function (this: SNAP): void {
+                oui: {...this.fieldHex('oui', 0, 3, 'OUI'), autoCalculated: true, encode: function (this: SNAP): void {
                     const ouiProtocol: string = this.instance.ouiProtocol.getValue('')
                     const oui: string = this.instance.oui.getValue(ouiProtocol.length === 10 ? ouiProtocol.substring(0, 6) : '000000')
                     this.instance.oui.setValue(oui)
@@ -36,7 +36,7 @@ export class SNAP extends BaseHeader {
                 //Named `etherType` (not `pid`) so the existing ethertype demux + IPv4/ARP/IPv6 match() —
                 //which read the parent's `etherType` field literally — route through SNAP unchanged, exactly
                 //as they do through Ethernet II and 802.1Q.
-                etherType: {...this.fieldHex('etherType', 3, 2, 'Protocol Type'), encode: function (this: SNAP): void {
+                etherType: {...this.fieldHex('etherType', 3, 2, 'Protocol Type'), autoCalculated: true, encode: function (this: SNAP): void {
                     const ouiProtocol: string = this.instance.ouiProtocol.getValue('')
                     const etherType: string = this.instance.etherType.getValue(ouiProtocol.length === 10 ? ouiProtocol.substring(6, 10) : '0000')
                     this.instance.etherType.setValue(etherType)

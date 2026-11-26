@@ -53,6 +53,7 @@ export class HTTP2 extends BaseHeader {
                 //The 24-byte connection preface, kept verbatim. match() requires it, so it is always
                 //present on decode; the default lets a crafted frame re-emit the standard preface.
                 preface: {
+                    default: HTTP2.#PREFACE_HEX,
                     type: 'string',
                     label: 'Connection Preface',
                     contentEncoding: StringContentEncodingEnum.HEX,

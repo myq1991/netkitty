@@ -45,6 +45,7 @@ export class RTCP extends BaseHeader {
                 //separate field over the same octet window; writeBits read-modify-writes so sequential
                 //encode of the three composes byte 0 correctly.
                 version: {
+                    default: 2,
                     type: 'integer',
                     label: 'Version',
                     minimum: 0,

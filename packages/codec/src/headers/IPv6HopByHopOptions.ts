@@ -125,6 +125,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
         type: 'object',
         properties: {
             nxt: {
+                autoCalculated: true,
                 type: 'integer',
                 label: 'Next Header',
                 minimum: 0,

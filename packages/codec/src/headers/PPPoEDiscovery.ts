@@ -42,6 +42,7 @@ export class PPPoEDiscovery extends BaseHeader {
                 //Byte 0 high nibble: PPPoE Version (1). Written MSB-first; shares byte 0 with Type
                 //(writeBits masks each field so they never clobber).
                 version: {
+                    default: 1,
                     type: 'integer', label: 'Version', minimum: 0, maximum: 15,
                     decode: function (this: PPPoEDiscovery): void {
                         this.instance.version.setValue(this.readBits(0, 1, 0, 4))
@@ -54,6 +55,7 @@ export class PPPoEDiscovery extends BaseHeader {
                 },
                 //Byte 0 low nibble: PPPoE Type (1).
                 type: {
+                    default: 1,
                     type: 'integer', label: 'Type', minimum: 0, maximum: 15,
                     decode: function (this: PPPoEDiscovery): void {
                         this.instance.type.setValue(this.readBits(0, 1, 4, 4))

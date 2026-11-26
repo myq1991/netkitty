@@ -91,6 +91,7 @@ export class GTPv2C extends BaseHeader {
                     label: 'Flags',
                     properties: {
                         version: {
+                            default: 2,
                             type: 'integer',
                             label: 'Version',
                             minimum: 0,

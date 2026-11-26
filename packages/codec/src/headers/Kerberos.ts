@@ -132,6 +132,7 @@ export class Kerberos extends BaseHeader {
                 //The message-type application tag (0x6a AS-REQ … 0x7e KRB-ERROR). It is the outer BER tag
                 //of the message, so it is decoded/re-emitted together with the BER length and body below.
                 msgType: {
+                    default: 0x6a,
                     type: 'integer',
                     label: 'Message Type',
                     minimum: 0,

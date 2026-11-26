@@ -31,6 +31,7 @@ export class IPv6 extends BaseHeader {
         type: 'object',
         properties: {
             version: {
+                default: 6,
                 type: 'integer',
                 label: 'Version',
                 minimum: 0,
@@ -125,6 +126,7 @@ export class IPv6 extends BaseHeader {
                 }
             },
             nxt: {
+                autoCalculated: true,
                 type: 'integer',
                 label: 'Next Header',
                 minimum: 0,

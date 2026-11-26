@@ -62,6 +62,7 @@ export class HSR extends BaseHeader {
             },
             seqNr: BaseHeader.fieldUInt('seqNr', 2, 2, 'Sequence Number'),
             etherType: {
+                autoCalculated: true,
                 type: 'string',
                 minLength: 4,
                 maxLength: 4,

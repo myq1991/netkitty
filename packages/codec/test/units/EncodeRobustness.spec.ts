@@ -243,3 +243,38 @@ test('IEC 104 U-frame: an explicit controlField is kept when apciType is left ou
     assert.strictEqual((await encode({})).packet.subarray(54).toString('hex'), '680400000000')
     assert.strictEqual((await encode({apciType: 'U-Format Type:Test Frame Confirmation'})).packet.subarray(54).toString('hex'), '680483000000')
 })
+
+test('encode() never changes the input objects: no schema defaults or coerced types are written back', async (): Promise<void> => {
+    //tpkt/cotp/s7comm fill signature defaults; tcp.dstport is a numeric string Ajv coerces to a number.
+    const input: {id: string, data: any}[] = [
+        {id: 'eth', data: {}},
+        {id: 'ipv4', data: {}},
+        {id: 'tcp', data: {dstport: '102'}},
+        {id: 'tpkt', data: {}},
+        {id: 'cotp', data: {}},
+        {id: 's7comm', data: {}}
+    ]
+    const before: string = JSON.stringify(input)
+    const result: CodecEncodeResult = await codec.encode(input)
+    assert.strictEqual(JSON.stringify(input), before, 'input left exactly as given')
+    const redecoded: {id: string, data: any}[] = await codec.decode(result.packet)
+    assert.deepStrictEqual(redecoded.map((layer: {id: string}): string => layer.id), ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 's7comm'])
+    assert.strictEqual(redecoded[2].data.dstport, 102, 'the coerced value is still what gets encoded')
+    //Encoding the same input again gives the same bytes (nothing stale was replayed).
+    assert.strictEqual((await codec.encode(input)).packet.toString('hex'), result.packet.toString('hex'))
+})
+
+test('an autoCalculated field given as 0 is written as 0; left out it is computed', async (): Promise<void> => {
+    const stack: (udp: object) => {id: string, data: any}[] = (udp: object): {id: string, data: any}[] => [
+        {id: 'eth', data: {dmac: '02:00:00:00:00:02', smac: '02:00:00:00:00:01'}},
+        {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}},
+        {id: 'udp', data: {srcport: 1000, dstport: 2000, ...udp}},
+        {id: 'raw', data: {data: '6869'}}
+    ]
+    const given: {id: string, data: any}[] = await codec.decode((await codec.encode(stack({checksum: 0, length: 0}))).packet)
+    assert.strictEqual(given[2].data.checksum, 0, 'udp.checksum 0 is sent as 0 (no checksum)')
+    assert.strictEqual(given[2].data.length, 0, 'udp.length 0 is sent as 0')
+    const computed: {id: string, data: any}[] = await codec.decode((await codec.encode(stack({}))).packet)
+    assert.strictEqual(computed[2].data.length, 10, 'left out, udp.length is computed')
+    assert.notStrictEqual(computed[2].data.checksum, 0, 'left out, udp.checksum is computed')
+})

@@ -58,7 +58,7 @@ export class AH extends BaseHeader {
                 //Next Header is an IP-protocol number (the type of the protected payload); stored as
                 //`nxt` — the field name IPv6 extension headers use — so the `ipproto` demux routes the
                 //inner layer and TCP/UDP's `nxt`-aware match() accepts AH as a parent.
-                nxt: this.fieldUInt('nxt', 0, 1, 'Next Header'),
+                nxt: {...this.fieldUInt('nxt', 0, 1, 'Next Header'), autoCalculated: true},
                 //AH total length in 4-octet words minus 2. Honored-else-derived: a supplied value is
                 //kept verbatim, an absent (0) one is recomputed from the encoded ICV length.
                 payloadLen: {

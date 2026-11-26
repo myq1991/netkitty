@@ -121,6 +121,7 @@ export class RGoose extends BaseHeader {
                     }
                 },
                 commonHeaderId: {
+                    default: 0x80,
                     type: 'integer', label: 'Common Session Header Id', minimum: 0, maximum: 255,
                     decode: function (this: RGoose): void { this.instance.commonHeaderId.setValue(BufferToUInt8(this.readBytes(2, 1))) },
                     encode: function (this: RGoose): void {
@@ -166,6 +167,7 @@ export class RGoose extends BaseHeader {
                 },
                 spduNumber: this.fieldUInt('spduNumber', 8, 4, 'SPDU Number'),
                 version: {
+                    default: 1,
                     type: 'integer', label: 'Version', minimum: 0, maximum: 65535,
                     decode: function (this: RGoose): void { this.instance.version.setValue(BufferToUInt16(this.readBytes(12, 2))) },
                     encode: function (this: RGoose): void {

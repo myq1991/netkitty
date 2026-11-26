@@ -5,6 +5,7 @@ import {codec} from '../lib/RoundTrip'
 import {CodecDecodeResult} from '../../src/types/CodecDecodeResult'
 import {CodecEncodeInput} from '../../src/types/CodecEncodeInput'
 import {CodecSchema} from '../../src/types/CodecSchema'
+import {tsharkAvailable, tsharkFields} from '../lib/Tshark'
 
 /**
  * Gates for the declarative editor annotations on CODEC_SCHEMAS (closures stripped, exactly what a
@@ -299,31 +300,150 @@ async function corpus(): Promise<{name: string, layers: Layers, hex: string}[]> 
  * Corpus cases where deleting an autoCalculated field legitimately does not re-decode to a computed
  * value. Keyed `<packet> · <field>`; each entry says why.
  */
-const AUTO_CALCULATED_EXCEPTIONS: {[packetField: string]: string} = {
-    //UDP carried inside an IPv4 AH: the checksum derive reads the pseudo-header addresses from the
-    //immediate parent layer, which is AH (no addresses), so the computed checksum falls back to 0.
-    //The field is still computed for every UDP directly over IPv4/IPv6 in the corpus.
-    'ah/transport-udp · udp.checksum': 'UDP checksum derive needs an IP parent; AH sits in between'
-}
+const AUTO_CALCULATED_EXCEPTIONS: {[packetField: string]: string} = {}
+
+/**
+ * Captures whose TCP/UDP checksum is not the real one (see AUTO_CALCULATED_BYTE_EXCEPTIONS); found
+ * with tshark checksum validation.
+ */
+const CHECKSUM_NOT_CAPTURED: string[] = [
+    'amqp/method',
+    'bacnet/who-is',
+    'bfd/control-auth',
+    'bfd/control-up',
+    'c37118/command',
+    'cms/associate-request',
+    'cms/request-named',
+    'coap/get',
+    'dhcp/ack',
+    'dhcpv6/reply',
+    'dhcpv6/solicit',
+    'dnp3/read-request',
+    'dns/query',
+    'dns/response',
+    'enip/register-session',
+    'ftp/command',
+    'geneve/eth-inner-icmp',
+    'geneve/ipv4-inner-icmp',
+    'http/get',
+    'imap/command',
+    'irc/command',
+    'l2tp/control-sccrq',
+    'ldap/bind',
+    'llmnr/query',
+    'mdns/query',
+    'mdns/response',
+    'memcached/get',
+    'modbus/read-holding-registers',
+    'mqtt/connect',
+    'mysql/greeting',
+    'nbns/name-query',
+    'nntp/command',
+    'ntp/response',
+    'pop3/command',
+    'postgresql/query',
+    'radius/access-accept',
+    'radius/access-request',
+    'redis/command',
+    'rmcp/asf-ack',
+    'rmcp/asf-presence-ping',
+    'sip/register',
+    'slp/srvloc-v1-attrrqst',
+    'smtp/command',
+    'snmp/get-request',
+    'snmp/get-response',
+    'snmp/v1-trap',
+    'stun/binding-request',
+    'stun/binding-response',
+    'syslog/rfc5424',
+    'tacacs/authen-start',
+    'tftp/read-request',
+    'vxlan/inner-ipv6-icmpv6',
+    //synthetic fixtures with a placeholder checksum
+    'iec104/i-frame-ioa-65536',
+    'iec104/i-frame-mdp-iv',
+    'iec104/i-frame-nr-200',
+    'iec104/i-frame-sq1',
+    'iec104/i-frame-unknown-typeid',
+    'iec104/tcp-0x68-not-iec104',
+    'ripng/response'
+]
 
 /**
  * Corpus cases where deleting an autoCalculated field legitimately re-encodes to different bytes
  * (the capture carries a wrong value, e.g. a checksum left to NIC offload). Keyed
  * `<packet> · <field>`; each entry says why.
  */
-const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {}
+const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
+    //The transport checksum in these captures is not the real one (tshark: "matches partial checksum,
+    //likely caused by TCP checksum offload", or a placeholder in a synthetic fixture). What encode
+    //computes for them is checked against tshark's calculated checksum in ChecksumOracle.spec.
+    ...Object.fromEntries(CHECKSUM_NOT_CAPTURED.flatMap((name: string): [string, string][] => [
+        [`${name} · tcp.checksum`, 'stored transport checksum is not the real one'],
+        [`${name} · udp.checksum`, 'stored transport checksum is not the real one']
+    ])),
+    //UDP behind AH: the synthetic fixture carries 0xbeef; tshark and encode both compute 0x96cf.
+    'ah/transport-udp · udp.checksum': 'synthetic fixture checksum; computed value checked against tshark',
+    //2 bytes of Ethernet padding decode as UDP payload (IPv4 does not bound its payload by Total
+    //Length yet, a todo in RoundTrip.spec), so left-out lengths/checksum cover the padding.
+    'udp/baseline · ipv4.length': 'Ethernet padding counted as payload (IPv4 Total Length todo)',
+    'udp/baseline · udp.length': 'Ethernet padding counted as payload (IPv4 Total Length todo)',
+    'udp/baseline · udp.checksum': 'Ethernet padding counted as payload (IPv4 Total Length todo)',
+    //ICMP inside an IP fragment: the checksum covers the whole reassembled message.
+    'ipv4/fragment-first · icmp.checksum': 'checksum covers the reassembled message, not this fragment',
+    'ipv4/fragment-last · icmp.checksum': 'checksum covers the reassembled message, not this fragment',
+    //Deliberately malformed IPv4 header (IHL 4): its lengths and checksum are bogus on purpose.
+    'ipv4/bogus-ihl4 · ipv4.hdrLen': 'malformed on purpose',
+    'ipv4/bogus-ihl4 · ipv4.length': 'malformed on purpose',
+    'ipv4/bogus-ihl4 · ipv4.checksum': 'malformed on purpose',
+    //Snapped captures: the PDU length states more bytes than the frame holds.
+    'vlan/goose · goose.length': 'capture truncated: Length 116, frame holds 46 bytes of GOOSE',
+    'sv/baseline · sv.length': 'capture truncated: Length 1428, frame holds 309 bytes of SV',
+    //802.3 frames: the length field (left out, derived from the bytes after the header) states more
+    //than these trimmed fixtures hold, or the frame carries Ethernet padding after the LLC payload.
+    'cdp/device-id · eth.etherType': 'fixture trimmed: 802.3 length 32, 19 bytes follow the header',
+    'isis/l1-lan-hello · eth.etherType': 'fixture trimmed: 802.3 length 33, 21 bytes follow the header',
+    'stp/config-bpdu · eth.etherType': 'Ethernet padding after the BPDU decodes as raw and is counted',
+    //Names compressed with a pointer: left out, encode writes the name uncompressed.
+    'dns/response · dns.answers[].name.raw': 'compressed name; encode writes it uncompressed',
+    'mdns/query · mdns.authorities[].name.raw': 'compressed name; encode writes it uncompressed',
+    'mdns/response · mdns.answers[].name.raw': 'compressed name; encode writes it uncompressed'
+}
 
 /**
  * autoCalculated fields no capture in the corpus verifies, each with the oracle that covers it
  * instead (a tshark checksum-status test, or a hand-checked spec). Keyed `<layer>.<schema path>`.
  */
-const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {}
+const TSHARK_CONSTRUCTED: string = 'only CONSTRUCTED packets carry it; checked by "constructed packets dissect in tshark without malformed or error-level expert info"'
+
+const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {
+    'dns.additionals[].name.raw': TSHARK_CONSTRUCTED,
+    'dns.answers[].name.raw': TSHARK_CONSTRUCTED,
+    'dns.authorities[].name.raw': TSHARK_CONSTRUCTED,
+    'kerberos.recordLength': TSHARK_CONSTRUCTED,
+    'l2tp.offsetSize': TSHARK_CONSTRUCTED,
+    'llmnr.additionals[].name.raw': TSHARK_CONSTRUCTED,
+    'llmnr.answers[].name.raw': TSHARK_CONSTRUCTED,
+    'llmnr.authorities[].name.raw': TSHARK_CONSTRUCTED,
+    'mdns.additionals[].name.raw': TSHARK_CONSTRUCTED,
+    'mdns.answers[].name.raw': TSHARK_CONSTRUCTED,
+    'mdns.authorities[].name.raw': TSHARK_CONSTRUCTED,
+    'nbns.additionals[].name.raw': TSHARK_CONSTRUCTED,
+    'nbns.answers[].name.raw': TSHARK_CONSTRUCTED,
+    'nbns.authorities[].name.raw': TSHARK_CONSTRUCTED,
+    'nfs.fragmentLength': TSHARK_CONSTRUCTED,
+    'rtp.extensionHeader.length': TSHARK_CONSTRUCTED,
+}
 
 /**
  * Fields that re-encode to their original value when left out without being computed from the packet
  * (so they are deliberately not autoCalculated). Keyed `<layer>.<schema path>`; each entry says why.
  */
-const NOT_AUTO_CALCULATED: {[field: string]: string} = {}
+const NOT_AUTO_CALCULATED: {[field: string]: string} = {
+    //A display projection of the first octet: `message` re-emits that octet verbatim, so deleting
+    //type reproduces it; type is only written when no message is given.
+    'lisp.type': 'projection of the first octet of message'
+}
 
 /**
  * How to put an n-byte value into each byteAlignment field, on a well-formed base packet. Every
@@ -426,6 +546,7 @@ test('autoCalculated: deleting the field re-encodes to bytes that re-decode to a
                 //tell "computed" from "defaulted" — inconclusive here, exercised by another packet.
                 const fallback: unknown = schemaDefault(node.value, node.schema)
                 if (node.value === fallback) continue
+                if (nothingToInferFrom(packet.layers, i, field)) continue
                 const exception: string | undefined = AUTO_CALCULATED_EXCEPTIONS[`${packet.name} · ${field}`]
                 const layers: Layers = clone(packet.layers)
                 setPath(layers[i].data, node.path, undefined)
@@ -446,6 +567,24 @@ test('autoCalculated: deleting the field re-encodes to bytes that re-decode to a
     assert.deepStrictEqual(failures, [], `autoCalculated field(s) not computed when left out:\n  ${failures.join('\n  ')}`)
     assert.deepStrictEqual(unexercised, [], `autoCalculated field(s) never conclusively exercised — add a fixture or a CONSTRUCTED packet:\n  ${unexercised.join('\n  ')}`)
 })
+
+// Demux fields encode infers from the next layer when they are left out (Codec #INFERRED_NAMESPACES).
+const INFERRED_DEMUX_FIELDS: Set<string> = new Set([
+    'eth.etherType', 'vlan.etherType', 'hsr.etherType', 'snap.etherType', 'gre.protocolType', 'geneve.protocolType',
+    'ipv4.protocol', 'ipv6.nxt', 'ipv6-hopopt.nxt', 'ah.nxt'
+])
+
+// True when a left-out inferred demux field has nothing to be inferred from: no next layer, or one that
+// field does not route to (e.g. raw). It then stays 0 ('Not Found'), so deleting it cannot reproduce
+// the packet. An EtherType followed by LLC is not skipped: encode derives the 802.3 length.
+function nothingToInferFrom(layers: Layers, i: number, field: string): boolean {
+    if (!INFERRED_DEMUX_FIELDS.has(field)) return false
+    const next: CodecEncodeInput | undefined = layers[i + 1]
+    if (!next) return true
+    if (next.id === 'llc' && field.endsWith('.etherType')) return false
+    const discriminator: {field: string, value: string | number} | null = codec.childDiscriminator(layers[i].id, next.id)
+    return !discriminator || `${layers[i].id}.${discriminator.field}` !== field
+}
 
 // The all-zero value of a scalar field: 0, or a hex string of zeros of the same length.
 function zeroOf(value: unknown, schema: any): unknown {
@@ -468,7 +607,7 @@ test('autoCalculated: deleting the field reproduces the bytes of a real capture'
                 if (!node.schema || !node.schema.autoCalculated) continue
                 if (node.value === null || typeof node.value === 'object') continue
                 const field: string = `${id}.${node.schemaPath}`
-                if (AUTO_CALCULATED_BYTE_EXCEPTIONS[`${packet.name} · ${field}`]) continue
+                if (AUTO_CALCULATED_BYTE_EXCEPTIONS[`${packet.name} · ${field}`] || nothingToInferFrom(packet.layers, i, field)) continue
                 const layers: Layers = clone(packet.layers)
                 setPath(layers[i].data, node.path, undefined)
                 let hex: string
@@ -505,9 +644,9 @@ test('autoCalculated: an explicit value, zero included, is written as given', as
                 const layers: Layers = clone(packet.layers)
                 setPath(layers[i].data, node.path, zero)
                 //Checked on the bytes, not by re-decoding: a zero length legitimately changes how the
-                //rest re-decodes. Written as given, the packet keeps its size and the field's bytes
-                //change; unchanged bytes mean the zero was taken as "compute", a size change means it
-                //was not written in place.
+                //rest re-decodes, and where a length positions what follows (decode walks by it, e.g.
+                //QUIC connection IDs, S7comm data, Diameter AVPs) it legitimately reshapes the packet.
+                //Unchanged bytes are the failure: the zero was taken as "compute".
                 let hex: string
                 try {
                     hex = await encodeHex(layers)
@@ -516,7 +655,6 @@ test('autoCalculated: an explicit value, zero included, is written as given', as
                     continue
                 }
                 if (hex === packet.hex) failures.push(`${packet.name} · ${field}: explicit ${JSON.stringify(zero)} was recomputed`)
-                else if (hex.length !== packet.hex.length) failures.push(`${packet.name} · ${field}: explicit ${JSON.stringify(zero)} changed the packet size`)
                 else exercised.add(field)
             }
         }
@@ -551,6 +689,21 @@ test('a field encode computes when it is left out is annotated autoCalculated', 
         }
     }
     assert.deepStrictEqual([...missing].sort(), [], `field(s) computed when left out but not annotated autoCalculated:\n  ${[...missing].sort().join('\n  ')}`)
+})
+
+test('constructed packets dissect in tshark without malformed or error-level expert info', {skip: !tsharkAvailable() && 'tshark not available'}, async (): Promise<void> => {
+    //The fields only CONSTRUCTED packets exercise (AUTO_CALCULATED_UNVERIFIED) rely on this: the
+    //lengths encode derives must describe the bytes the way an independent dissector reads them.
+    const packets: {name: string, buffer: Buffer}[] = []
+    for (const constructed of CONSTRUCTED) packets.push({name: constructed.name, buffer: await constructed.build()})
+    const rows: {[field: string]: string[]}[] = tsharkFields(packets.map((packet: {name: string, buffer: Buffer}): Buffer => packet.buffer), ['_ws.malformed', '_ws.expert.severity', '_ws.expert.message', 'frame.protocols'])
+    const problems: string[] = []
+    rows.forEach((row: {[field: string]: string[]}, i: number): void => {
+        //Expert severity 8388608 is PI_ERROR.
+        const errors: string[] = row['_ws.expert.message'].filter((message: string, k: number): boolean => row['_ws.expert.severity'][k] === '8388608')
+        if (row['_ws.malformed'].length || errors.length) problems.push(`${packets[i].name} (${row['frame.protocols'].join(',')}): ${errors.join('; ') || 'malformed'}`)
+    })
+    assert.deepStrictEqual(problems, [], `tshark reports problems in constructed packets:\n  ${problems.join('\n  ')}`)
 })
 
 test('byteAlignment: a value of any length occupies a multiple of N bytes on the wire', async (): Promise<void> => {

@@ -93,6 +93,7 @@ export class GELF extends BaseHeader {
                 //when the form is chunked; otherwise it stays unset so it neither decodes phantom values
                 //nor writes bytes for the gzip/uncompressed forms.
                 magic: {
+                    default: '1e0f',
                     type: 'string',
                     label: 'Magic',
                     contentEncoding: StringContentEncodingEnum.HEX,

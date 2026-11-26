@@ -49,6 +49,7 @@ export class IPv4 extends BaseHeader {
         summary: '${sip} → ${dip}',
         properties: {
             version: {
+                default: 4,
                 type: 'integer',
                 label: 'Version',
                 minimum: 0,
@@ -183,6 +184,7 @@ export class IPv4 extends BaseHeader {
                         }
                     },
                     df: {
+                        default: 1,
                         type: 'integer',
                         enum: [0, 1],
                         label: 'Don\'t fragment',
@@ -239,6 +241,7 @@ export class IPv4 extends BaseHeader {
                 }
             },
             protocol: {
+                autoCalculated: true,
                 type: 'integer',
                 label: 'Protocol',
                 minimum: 0,

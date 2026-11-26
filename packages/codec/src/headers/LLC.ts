@@ -42,6 +42,7 @@ export class LLC extends BaseHeader {
                 //Supervisory). Stored as hex preserving its on-wire length so encode reproduces it exactly;
                 //because the non-dry read grows headerLength, the child layer starts at the correct offset.
                 control: {
+                    default: '03',
                     type: 'string',
                     label: 'Control',
                     contentEncoding: StringContentEncodingEnum.HEX,

@@ -81,6 +81,7 @@ export class GENEVE extends BaseHeader {
                 //Protocol Type is the EtherType of the inner frame — stored as a lowercase hex string
                 //(like eth.etherType) so it can drive the `ethertype` demux dimension to the inner codec.
                 protocolType: {
+                    autoCalculated: true,
                     type: 'string', label: 'Protocol Type', contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: GENEVE): void { this.instance.protocolType.setValue(BufferToHex(this.readBytes(2, 2))) },
                     encode: function (this: GENEVE): void {

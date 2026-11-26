@@ -264,7 +264,7 @@ export class SNMP extends BaseHeader {
                 community: {type: 'string', label: 'Community'},
                 //The PDU context tag: 0xa0 get-request, 0xa1 get-next-request, 0xa2 get-response,
                 //0xa3 set-request, 0xa5 get-bulk-request, 0xa6 inform-request, 0xa7 snmpV2-trap, 0xa8 report.
-                pduType: {type: 'integer', label: 'PDU Type', minimum: 0, maximum: 255},
+                pduType: {type: 'integer', label: 'PDU Type', minimum: 0, maximum: 255, default: 0xa0},
                 //Verbatim PDU body for non-RFC-3416 PDUs (SNMPv1 Trap 0xa4 / unknown tags). Hidden and
                 //empty for the common request/response PDUs, which use the structured fields below.
                 pduRaw: {type: 'string', label: 'PDU Body', contentEncoding: StringContentEncodingEnum.HEX, hidden: true},
@@ -279,7 +279,7 @@ export class SNMP extends BaseHeader {
                         label: 'Variable Binding',
                         properties: {
                             oid: {type: 'string', label: 'Object Identifier'},
-                            valueType: {type: 'integer', label: 'Value Type', minimum: 0, maximum: 255},
+                            valueType: {type: 'integer', label: 'Value Type', minimum: 0, maximum: 255, default: 0x05},
                             value: {type: 'string', label: 'Value', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     }
