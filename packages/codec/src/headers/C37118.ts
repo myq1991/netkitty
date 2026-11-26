@@ -6,6 +6,7 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {Crc16CcittFalse} from '../helper/Crc'
 
 /**
  * C37.118 — IEEE Std C37.118.2 synchrophasor data transfer (PMU/PDC), typically TCP port 4712 and UDP
@@ -17,8 +18,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  *
  * The frame body between the header and the CHK is frame-type-specific (a configuration frame defines
  * the data layout for the data frames that follow — cross-frame state, not a single-packet concern), so
- * this codec keeps the body verbatim as `body` hex, bounded by FRAMESIZE, and keeps the CHK verbatim
- * (never recomputed). A well-formed frame round-trips byte-for-byte.
+ * this codec keeps the body verbatim as `body` hex, bounded by FRAMESIZE. FRAMESIZE and CHK are written
+ * as given; left out, FRAMESIZE is the actual frame length and CHK the CRC-CCITT (CRC-16/CCITT-FALSE:
+ * polynomial 0x1021, initial 0xFFFF) of every octet before it. A well-formed frame round-trips byte-for-byte.
  */
 export class C37118 extends BaseHeader {
 
@@ -33,7 +35,8 @@ export class C37118 extends BaseHeader {
             type: 'object',
             summary: 'C37.118 type=${sync.frameType} id=${idcode}',
             properties: {
-                leadIn: this.fieldHex('leadIn', 0, 1, 'Lead-in (0xAA)'),
+                //Default 0xAA: the SYNC lead-in every frame begins with, and what match() requires.
+                leadIn: {...this.fieldHex('leadIn', 0, 1, 'Lead-in (0xAA)'), default: 'aa'},
                 //SYNC byte 1 (MSB first): reserved bit, 3-bit Frame Type, 4-bit Version.
                 sync: {
                     type: 'object',
@@ -49,8 +52,9 @@ export class C37118 extends BaseHeader {
                             decode: function (this: C37118): void { this.instance.sync.frameType.setValue(this.readBits(1, 1, 1, 3)) },
                             encode: function (this: C37118): void { this.writeBits(1, 1, 1, 3, this.instance.sync.frameType.getValue(0)) }
                         },
+                        //Default 1 (IEEE C37.118-2005), the version encode writes when it is left out.
                         version: {
-                            type: 'integer', label: 'Version', minimum: 0, maximum: 15,
+                            type: 'integer', label: 'Version', minimum: 0, maximum: 15, default: 1,
                             decode: function (this: C37118): void { this.instance.sync.version.setValue(this.readBits(1, 1, 4, 4)) },
                             encode: function (this: C37118): void { this.writeBits(1, 1, 4, 4, this.instance.sync.version.getValue(1)) }
                         }
@@ -67,11 +71,19 @@ export class C37118 extends BaseHeader {
                     },
                     encode: function (this: C37118): void {
                         //Honored when supplied (a crafted frame may lie); else derived from the actual
-                        //body + CHK (FRAMESIZE is the total frame length: 14-byte header + body + CHK).
-                        const provided: number | undefined = this.instance.framesize.getValue()
-                        const value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 14 + HexToBuffer(this.instance.body.getValue('')).length + HexToBuffer(this.instance.chk.getValue('')).length
+                        //body + CHK (FRAMESIZE is the total frame length: 14-byte header + body + CHK, the
+                        //CHK being 2 bytes when it is left out to be computed).
+                        let value: number
+                        if (!this.isLeftOut(this.instance.framesize)) {
+                            value = this.instance.framesize.getValue(0)
+                        } else {
+                            const chkLength: number = this.isLeftOut(this.instance.chk) ? 2 : HexToBuffer(this.instance.chk.getValue('')).length
+                            value = 14 + HexToBuffer(this.instance.body.getValue('')).length + chkLength
+                            if (value > 65535) {
+                                this.recordError(this.instance.framesize.getPath(), 'Maximum value is 65535')
+                                value = 65535
+                            }
+                        }
                         this.instance.framesize.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
                     }
@@ -112,13 +124,20 @@ export class C37118 extends BaseHeader {
                         const body: string = this.instance.body.getValue('')
                         const bodyBuffer: Buffer = HexToBuffer(body)
                         if (bodyBuffer.length) this.writeBytes(14, bodyBuffer)
-                        const chk: string = this.instance.chk.getValue('')
-                        if (chk) this.writeBytes(14 + bodyBuffer.length, HexToBuffer(chk))
+                        const chkOffset: number = 14 + bodyBuffer.length
+                        if (!this.isLeftOut(this.instance.chk)) {
+                            this.writeBytes(chkOffset, HexToBuffer(this.instance.chk.getValue('')))
+                            return
+                        }
+                        //Every octet before the CHK (header, FRAMESIZE included, and body) is written by now.
+                        const chk: Buffer = UInt16ToBuffer(Crc16CcittFalse(this.readBytes(0, chkOffset)))
+                        this.instance.chk.setValue(BufferToHex(chk))
+                        this.writeBytes(chkOffset, chk)
                     }
                 },
-                //The check word (CRC-CCITT), honored verbatim (never recomputed) — populated by the body
-                //master since its offset (FRAMESIZE - 2) is frame-length dependent.
-                chk: {type: 'string', label: 'Check', contentEncoding: StringContentEncodingEnum.HEX}
+                //The check word (CRC-CCITT, big-endian) — encoded by the body master since its offset
+                //(FRAMESIZE - 2) is frame-length dependent; computed there when left out.
+                chk: {type: 'string', autoCalculated: true, label: 'Check', contentEncoding: StringContentEncodingEnum.HEX}
             }
         }
     }

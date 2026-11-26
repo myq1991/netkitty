@@ -1,0 +1,5 @@
+# Sercos III AT0 (Acknowledge Telegram 0) with the MST in phase CP4, cycle count 2, carrying openSAFETY SPDOs.
+# Byte0=0x60 (P-Telegram, AT, CycleCountValid, telegram 0), byte1=0x24 (Phase CP4, Cycle Cnt 2); MST CRC32
+# 0x653ac03b, little-endian on wire = CRC-32 (IEEE 802.3) over DA+SA+EtherType+bytes 0..1 (tshark: siii.mst.crc32).
+# source: real capture, Wireshark sample opensafety_sercosiii_trace.pcap frame 52 (filter: siii)
+ffffffffffff22334455660088cd60243bc03a6500000000000000000800010001000800010001000015030000c00300000000000000000000000000000003c80153007e02a85204017761000001010000c000000000010000000000000000000000000000000000000000000000000000000000

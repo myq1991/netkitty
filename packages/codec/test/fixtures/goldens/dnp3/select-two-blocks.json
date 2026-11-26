@@ -1,0 +1,81 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "06:05:04:03:02:01",
+      "smac": "01:02:03:04:05:06",
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 4,
+      "hdrLen": 20,
+      "dsfield": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "length": 75,
+      "id": 768,
+      "flags": {
+        "rb": 0,
+        "df": 0,
+        "mf": 0
+      },
+      "fragOffset": 0,
+      "ttl": 64,
+      "protocol": 6,
+      "checksum": 31147,
+      "sip": "127.0.0.1",
+      "dip": "127.0.0.1"
+    },
+    "errors": []
+  },
+  {
+    "id": "tcp",
+    "data": {
+      "srcport": 64825,
+      "dstport": 20000,
+      "seq": 2,
+      "ack": 2,
+      "hdrLen": 20,
+      "flags": {
+        "res": 0,
+        "ae": false,
+        "cwr": false,
+        "ece": false,
+        "urg": false,
+        "ack": true,
+        "push": true,
+        "rst": false,
+        "syn": false,
+        "fin": false
+      },
+      "window": 32768,
+      "checksum": 35858,
+      "urgPtr": 0
+    },
+    "errors": []
+  },
+  {
+    "id": "dnp3",
+    "data": {
+      "start": "0564",
+      "length": 26,
+      "control": {
+        "dir": true,
+        "prm": true,
+        "fcb": false,
+        "fcv": false,
+        "functionCode": 4
+      },
+      "destination": 3,
+      "source": 4,
+      "headerCrc": "c9b7",
+      "payload": "c1c1030c0128010001000301640000007b5e6400000000005b"
+    },
+    "errors": []
+  }
+]

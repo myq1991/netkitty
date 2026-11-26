@@ -311,7 +311,12 @@ const AUTO_CALCULATED_EXCEPTIONS: {[packetField: string]: string} = {
  * (the capture carries a wrong value, e.g. a checksum left to NIC offload). Keyed
  * `<packet> · <field>`; each entry says why.
  */
-const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {}
+const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
+    //Hand-constructed frames with placeholder MST CRCs. Wireshark shows siii.mst.crc32 without checking
+    //it; the computed CRC-32 (destination through Phase) reproduces the real sercos3/at0-cp4-opensafety.
+    'sercos3/at0 · sercos3.crc32': 'placeholder CRC 90abcdef, not the CRC-32 of the frame',
+    'sercos3/mdt0 · sercos3.crc32': 'placeholder CRC 12345678, not the CRC-32 of the frame'
+}
 
 /**
  * autoCalculated fields no capture in the corpus verifies, each with the oracle that covers it
