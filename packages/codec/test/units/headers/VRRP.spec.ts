@@ -133,10 +133,9 @@ test('VRRP version, type and v2 Adver Int default to 2, 1 and 1 when left out', 
     assert.strictEqual(vrrp.adverInt, 1)
 })
 
-// Independent oracle for the cases no capture has: v3 adds the IPv4 or IPv6 pseudo-header (protocol 112),
-// v2 with authentication data covers it too. Built with the checksum left out, each is valid to tshark.
-// For v3 over IPv4 tshark must be told to include the pseudo-header (RFC 5798); its default follows the
-// implementations that leave it out.
+// Independent oracle for the cases no capture has: v3 over IPv6 adds the IPv6 pseudo-header (protocol
+// 112), v3 over IPv4 has none (RFC 9568), v2 with authentication data covers it too. Built with the
+// checksum left out, each is valid to tshark with its default preferences.
 test('VRRP v3 over IPv4 and IPv6, and v2 with auth data, built with the checksum left out are valid to tshark', {skip: !tsharkAvailable() && 'tshark not installed'}, async (): Promise<void> => {
     const v3ipv4: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {dmac: '01:00:5e:00:00:12', smac: '00:00:5e:00:01:05', etherType: '0800'}},
@@ -155,7 +154,7 @@ test('VRRP v3 over IPv4 and IPv6, and v2 with auth data, built with the checksum
         {id: 'vrrp', data: {version: 2, type: 1, vrid: 1, priority: 100, count: 1, authType: 1, adverInt: 1, addresses: ['192.168.1.1'], authData: '7061737377643132'}}
     ])
     assert.deepStrictEqual({
-        'v3 over IPv4': tsharkChecksumStatus(v3ipv4.packet, ['vrrp.v3_checksum_as_in_v2:FALSE']),
+        'v3 over IPv4': tsharkChecksumStatus(v3ipv4.packet, []),
         'v3 over IPv6': tsharkChecksumStatus(v3ipv6.packet, []),
         'v2 with auth data': tsharkChecksumStatus(v2auth.packet, [])
     }, {'v3 over IPv4': '1', 'v3 over IPv6': '1', 'v2 with auth data': '1'}, 'tshark checksum status Good')

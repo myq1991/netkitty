@@ -1,4 +1,5 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {CodecModule} from '../types/CodecModule'
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToUInt8, BufferToUInt16} from '../helper/BufferToNumber'
@@ -49,17 +50,18 @@ export class VRRP extends BaseHeader {
     }
 
     /**
-     * The VRRP checksum: the Internet checksum of the whole VRRP message (v2, RFC 3768 §5.3.8); for v3
-     * (RFC 5798 §5.2.8) the pseudo-header of the nearest IPv4/IPv6 layer (protocol 112, upper-layer
-     * length = the message length) is prepended. Over IPv4 implementations differ: some leave the
-     * pseudo-header out, as v2 does, and so does Wireshark by default (vrrp.v3_checksum_as_in_v2).
+     * The VRRP checksum: the Internet checksum of the whole VRRP message (v2, RFC 3768 §5.3.8, and v3
+     * over IPv4); v3 over IPv6 prepends the IPv6 pseudo-header (protocol 112, upper-layer length = the
+     * message length). RFC 5798 was ambiguous for v3 over IPv4 and some implementations added an IPv4
+     * pseudo-header; RFC 9568, which obsoletes it, says there is none, as Wireshark checks by default.
      * Called once every field is written, with the checksum still zero.
      * @private
      */
     #calculateChecksum(): number {
         const message: Buffer = this.packet.subarray(this.startPos, this.endPos)
         const version: number = this.instance.version.getValue(2)
-        if (version !== 3) return InternetChecksum(message)
+        const ip: CodecModule | undefined = this.nearestIPModule()
+        if (version !== 3 || (ip && ip.id === 'ipv4')) return InternetChecksum(message)
         const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(112, message.length)
         if (!pseudoHeader) {
             this.recordError(this.instance.checksum.getPath(), 'Cannot compute VRRP v3 checksum: no IP layer beneath VRRP')

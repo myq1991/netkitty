@@ -644,6 +644,9 @@ test('autoCalculated: deleting the field reproduces the bytes of a real capture'
 test('autoCalculated: an explicit value, zero included, is written as given', async (): Promise<void> => {
     const failures: string[] = []
     const exercised: Set<string> = new Set()
+    //Fields seen only with a value that has no zero to try (an enum string) or that is zero already
+    //(e.g. AVP padding): nothing to probe, so they are not required to be exercised.
+    const probeable: Set<string> = new Set()
     for (const packet of await corpus()) {
         for (let i: number = 0; i < packet.layers.length; i++) {
             const id: string = packet.layers[i].id
@@ -653,6 +656,7 @@ test('autoCalculated: an explicit value, zero included, is written as given', as
                 const zero: unknown = zeroOf(node.value, node.schema)
                 if (zero === undefined || node.value === zero) continue
                 const field: string = `${id}.${node.schemaPath}`
+                probeable.add(field)
                 const layers: Layers = clone(packet.layers)
                 setPath(layers[i].data, node.path, zero)
                 //Checked on the bytes, not by re-decoding: a zero length legitimately changes how the
@@ -671,7 +675,15 @@ test('autoCalculated: an explicit value, zero included, is written as given', as
             }
         }
     }
-    const unexercised: string[] = annotated('autoCalculated').map((a: {id: string, schemaPath: string}): string => `${a.id}.${a.schemaPath}`).filter((field: string): boolean => !exercised.has(field)).sort()
+    const seen: Set<string> = new Set()
+    for (const packet of await corpus()) {
+        for (const layer of packet.layers) {
+            const root: any = SCHEMAS[layer.id]
+            for (const node of dataNodes(root, layer.data, root, [], '', false)) if (node.schema && node.schema.autoCalculated) seen.add(`${layer.id}.${node.schemaPath}`)
+        }
+    }
+    const unexercised: string[] = annotated('autoCalculated').map((a: {id: string, schemaPath: string}): string => `${a.id}.${a.schemaPath}`)
+        .filter((field: string): boolean => !exercised.has(field) && (probeable.has(field) || !seen.has(field))).sort()
     assert.deepStrictEqual(failures, [], `explicit zero not written as given:\n  ${failures.join('\n  ')}`)
     assert.deepStrictEqual(unexercised, [], `autoCalculated field(s) whose explicit zero no well-formed packet checks:\n  ${unexercised.join('\n  ')}`)
 })
