@@ -9,7 +9,7 @@ import {DemuxProducer} from '../types/DemuxProducer'
 import {FlexibleObject} from '../lib/FlexibleObject'
 import {ValidateFunction} from 'ajv'
 import {HeaderTreeNode} from '../types/HeaderTreeNode'
-import {SchemaValidatorOf, SchemaValidateErrorOf} from '../lib/SchemaValidator'
+import {SchemaValidatorOf, SchemaValidateErrorOf, DeriveContentConstraints} from '../lib/SchemaValidator'
 import {BufferToUInt8, BufferToUInt16, BufferToUInt32, BufferToInt8} from '../helper/BufferToNumber'
 import {UInt8ToBuffer, UInt16ToBuffer, UInt32ToBuffer, Int8ToBuffer} from '../helper/NumberToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -95,11 +95,12 @@ export abstract class BaseHeader {
         return this.CODEC_INSTANCE.matchPriority
     }
 
-    //The JSON round-trip strips the decode/encode closures, leaving the declarative shell. The Ajv
+    //The JSON round-trip strips the decode/encode closures, leaving the declarative shell (plus the
+    //format/pattern each contentEncoding implies, see DeriveContentConstraints). The Ajv
     //validator is no longer compiled here (it was, for every protocol, at `new Codec()`); validate()
     //compiles it on first encode of that protocol.
     public static get PROTOCOL_SCHEMA(): ProtocolJSONSchema {
-        return JSON.parse(JSON.stringify(this.CODEC_INSTANCE.SCHEMA))
+        return DeriveContentConstraints(JSON.parse(JSON.stringify(this.CODEC_INSTANCE.SCHEMA)))
     }
 
     public static MATCH(codecData: CodecData, codecModules: CodecModule[]): boolean {

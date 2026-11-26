@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {UInt16ToHex} from '../helper/NumberToHex'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -65,6 +66,7 @@ export class HSR extends BaseHeader {
                 minLength: 4,
                 maxLength: 4,
                 label: 'EtherType',
+                contentEncoding: StringContentEncodingEnum.HEX,
                 //The ORIGINAL EtherType of the carried frame. MUST be named `etherType` and stored as a
                 //lowercase 4-hex string exactly like VLAN/Ethernet, because L2 children (GOOSE, SV,
                 //VLAN, ARP) discriminate by reading prevCodecModule.instance.etherType — a different

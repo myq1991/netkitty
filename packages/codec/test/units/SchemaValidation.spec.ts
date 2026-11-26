@@ -109,3 +109,61 @@ test('a missing required property is reported at its own path', async (): Promis
     assert.strictEqual(error.layerIndex, 0)
     assert.strictEqual(error.path, 'name')
 })
+
+//Every string node of every published schema, with its dotted path.
+function StringNodes(codec: Codec): {path: string, node: any}[] {
+    const nodes: {path: string, node: any}[] = []
+    const walk: (node: any, path: string) => void = (node: any, path: string): void => {
+        if (!node || typeof node !== 'object') return
+        if (node.type === 'string') nodes.push({path: path, node: node})
+        for (const [key, child] of Object.entries(node.properties || {})) walk(child, path ? `${path}.${key}` : key)
+        if (node.items) (node.items.anyOf || [node.items]).forEach((item: any): void => walk(item, `${path}[]`))
+        for (const keyword of ['anyOf', 'oneOf']) if (Array.isArray(node[keyword])) node[keyword].forEach((item: any): void => walk(item, path))
+    }
+    for (const codecSchema of codec.CODEC_SCHEMAS) walk(codecSchema.schema, codecSchema.id)
+    return nodes
+}
+
+// N4: an address/number-string field is validated by what it is, not just by its length, and the
+// published schema shows the same constraint the encoder enforces (derived from contentEncoding).
+test('address and bigint fields publish and enforce format/pattern from their contentEncoding', async (): Promise<void> => {
+    const codec: Codec = new Codec()
+    const expected: Record<string, string> = {ipv4: 'ipv4', ipv6: 'ipv6', mac: 'mac'}
+    for (const {path, node} of StringNodes(codec)) {
+        if (expected[node.contentEncoding]) assert.strictEqual(node.format, expected[node.contentEncoding], `${path} should publish format ${expected[node.contentEncoding]}`)
+        if (node.contentEncoding === 'bigint') assert.ok(typeof node.pattern === 'string', `${path} should publish a numeric pattern`)
+    }
+    const ipv4: (sip: string) => Promise<CodecSchemaValidateError | null> = async (sip: string): Promise<CodecSchemaValidateError | null> => {
+        try {
+            await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: sip}}])
+            return null
+        } catch (e) {
+            return e as CodecSchemaValidateError
+        }
+    }
+    const rejected: CodecSchemaValidateError | null = await ipv4('abcdefg')
+    assert.ok(rejected)
+    assert.strictEqual(rejected!.path, 'sip')
+    assert.strictEqual(rejected!.errors[0].keyword, 'format')
+    assert.ok(await ipv4('256.1.1.1'))
+    assert.strictEqual(await ipv4('192.168.1.10'), null)
+    assert.strictEqual(await ipv4('010.000.001.001'), null, 'leading zeros encode as decimal, so they stay accepted')
+
+    await codec.encode([{id: 'eth', data: {}}, {id: 'ipv6', data: {sip: '::1', dip: '2001:db8::ff00:42:8329'}}])
+    assert.strictEqual((await EncodeError(codec, [{id: 'eth', data: {}}, {id: 'ipv6', data: {sip: 'zz::1'}}])).path, 'sip')
+    await codec.encode([{id: 'eth', data: {dmac: 'AA:BB:CC:DD:EE:FF'}}])
+    assert.strictEqual((await EncodeError(codec, [{id: 'eth', data: {dmac: 'aa-bb-cc-dd-ee-ff'}}])).path, 'dmac')
+    assert.strictEqual((await EncodeError(codec, [{id: 'eth', data: {}}, {id: 'arp', data: {sender: {ipv4: 'abcdefg'}}}])).path, 'sender.ipv4')
+
+    const sv: (refrTm: string) => {id: string, data: any}[] = (refrTm: string): {id: string, data: any}[] => [{id: 'eth', data: {}}, {id: 'sv', data: {svPdu: {noASDU: 1, seqASDU: [{svID: 'a', smpCnt: 1, confRev: 1, refrTm: refrTm, smpSynch: 1, sample: '00'}]}}}]
+    assert.strictEqual((await EncodeError(codec, sv('test'))).path, 'svPdu.seqASDU[0].refrTm')
+    await codec.encode(sv('1234567890123'))
+    await codec.encode(sv('0x10'))
+})
+
+test('the same concept uses the same representation: every etherType field is hex', (): void => {
+    const codec: Codec = new Codec()
+    const etherTypes: {path: string, node: any}[] = StringNodes(codec).filter(({path}: {path: string}): boolean => /\.etherType$/.test(path))
+    assert.ok(etherTypes.length >= 4)
+    for (const {path, node} of etherTypes) assert.strictEqual(node.contentEncoding, 'hex', `${path} should be contentEncoding hex`)
+})

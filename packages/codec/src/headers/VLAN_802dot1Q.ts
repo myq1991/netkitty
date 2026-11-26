@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {UInt16ToHex} from '../helper/NumberToHex'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -66,6 +67,7 @@ export class VLAN_802dot1Q extends BaseHeader {
                 minLength: 4,
                 maxLength: 4,
                 label: 'EtherType',
+                contentEncoding: StringContentEncodingEnum.HEX,
                 decode: (): void => {
                     this.instance.etherType.setValue(BufferToHex(this.readBytes(2, 2)))
                 },

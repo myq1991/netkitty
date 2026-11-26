@@ -154,7 +154,7 @@ export class ARP extends BaseHeader {
                         label: 'MAC address',
                         minLength: 17,
                         maxLength: 17,
-                        contentEncoding: StringContentEncodingEnum.UTF8,
+                        contentEncoding: StringContentEncodingEnum.MAC,
                         decode: (): void => {
                             const macAddrBuffer: Buffer = Buffer.alloc(6, this.readBytes(8, 6))
                             this.instance.sender.mac.setValue(Array.from(macAddrBuffer).map((value: number): string => UInt8ToHex(value)).join(':'))
@@ -171,7 +171,7 @@ export class ARP extends BaseHeader {
                         label: 'IP address',
                         minLength: 7,
                         maxLength: 15,
-                        contentEncoding: StringContentEncodingEnum.UTF8,
+                        contentEncoding: StringContentEncodingEnum.IPv4,
                         decode: (): void => {
                             const ipv4Buffer: Buffer = Buffer.alloc(4, this.readBytes(14, 4))
                             this.instance.sender.ipv4.setValue(BufferToIPv4(ipv4Buffer))
@@ -192,7 +192,7 @@ export class ARP extends BaseHeader {
                         label: 'MAC address',
                         minLength: 17,
                         maxLength: 17,
-                        contentEncoding: StringContentEncodingEnum.UTF8,
+                        contentEncoding: StringContentEncodingEnum.MAC,
                         decode: (): void => {
                             const macAddrBuffer: Buffer = Buffer.alloc(6, this.readBytes(18, 6))
                             this.instance.target.mac.setValue(Array.from(macAddrBuffer).map((value: number): string => UInt8ToHex(value)).join(':'))
@@ -209,7 +209,7 @@ export class ARP extends BaseHeader {
                         label: 'IP address',
                         minLength: 7,
                         maxLength: 15,
-                        contentEncoding: StringContentEncodingEnum.UTF8,
+                        contentEncoding: StringContentEncodingEnum.IPv4,
                         decode: (): void => {
                             const ipv4Buffer: Buffer = Buffer.alloc(4, this.readBytes(24, 4))
                             this.instance.target.ipv4.setValue(BufferToIPv4(ipv4Buffer))

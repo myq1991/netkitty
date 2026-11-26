@@ -5,6 +5,7 @@ import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
+import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
  * SOCKS4 — the SOCKS Protocol Version 4 (and the SOCKS4a extension), carried over TCP well-known
@@ -224,6 +225,7 @@ export class SOCKS4 extends BaseHeader {
                     type: 'string',
                     label: 'Destination IP',
                     default: '0.0.0.0',
+                    contentEncoding: StringContentEncodingEnum.IPv4,
                     decode: function (this: SOCKS4): void {
                         this.instance.dstIp.setValue(this.#payloadLength() >= 8 ? BufferToIPv4(this.readBytes(4, 4)) : '0.0.0.0')
                     },

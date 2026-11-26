@@ -1,6 +1,55 @@
 import {Ajv, ErrorObject, ValidateFunction} from 'ajv'
+import {Address6} from 'ip-address'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {CodecSchemaValidateError, CodecSchemaValidationIssue} from '../errors/CodecSchemaValidateError'
+import {StringContentEncodingEnum} from './StringContentEncodingEnum'
+
+/**
+ * Dotted-quad IPv4: four 0–255 decimal octets. Leading zeros ('010') are accepted because encode
+ * parses each octet as decimal (IPv4ToBuffer), so such input already encoded deterministically.
+ */
+const IPV4_PATTERN: RegExp = /^((25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(25[0-5]|2[0-4]\d|[01]?\d?\d)$/
+
+/** Colon-separated 6-octet MAC (what decode emits and encode parses). */
+const MAC_PATTERN: RegExp = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/
+
+/** A BigInt-convertible integer string: decimal (optionally negative) or 0x-hex. */
+const BIGINT_PATTERN: string = '^(-?[0-9]+|0[xX][0-9a-fA-F]+)$'
+
+/** Ajv `format` name each address content encoding validates against. */
+const CONTENT_ENCODING_FORMATS: Record<string, string> = {
+    [StringContentEncodingEnum.IPv4]: 'ipv4',
+    [StringContentEncodingEnum.IPv6]: 'ipv6',
+    [StringContentEncodingEnum.MAC]: 'mac'
+}
+
+/**
+ * Derive the validation keywords a string field's `contentEncoding` implies, in place: an ipv4/ipv6/mac
+ * field gets `format: 'ipv4'|'ipv6'|'mac'`, a bigint field gets a numeric `pattern`. An explicit
+ * `format`/`pattern` on the field is left alone. Applied to every published schema (PROTOCOL_SCHEMA)
+ * and to every compiled validator, so the shape a UI sees and the shape encode enforces are the same,
+ * and every address field is constrained consistently without repeating the keyword per field.
+ */
+export function DeriveContentConstraints<T>(node: T): T {
+    if (!node || typeof node !== 'object') return node
+    if (Array.isArray(node)) {
+        node.forEach((item: unknown): unknown => DeriveContentConstraints(item))
+        return node
+    }
+    const schemaNode: Record<string, any> = node as Record<string, any>
+    const encoding: unknown = schemaNode.contentEncoding
+    if (typeof encoding === 'string') {
+        if (CONTENT_ENCODING_FORMATS[encoding] && schemaNode.format === undefined) schemaNode.format = CONTENT_ENCODING_FORMATS[encoding]
+        if (encoding === StringContentEncodingEnum.BIGINT && schemaNode.pattern === undefined) schemaNode.pattern = BIGINT_PATTERN
+    }
+    for (const key of ['properties', 'items', 'anyOf', 'oneOf', 'allOf', 'definitions', '$defs']) {
+        const child: unknown = schemaNode[key]
+        if (!child || typeof child !== 'object') continue
+        if (key === 'properties' || key === 'definitions' || key === '$defs') Object.values(child as Record<string, unknown>).forEach((value: unknown): unknown => DeriveContentConstraints(value))
+        else DeriveContentConstraints(child)
+    }
+    return node
+}
 
 //Own-property slot on each header class holding its compiled validator. Own (not inherited) so a
 //custom codec extending a built-in compiles its own schema instead of reusing the base class's.
@@ -12,11 +61,15 @@ const VALIDATOR_KEY: string = '__validate'
  * shell is compiled. One place for the Ajv options keeps every validator identical.
  */
 export function CompileSchemaValidator(schema: ProtocolJSONSchema): ValidateFunction {
-    return new Ajv({
+    const ajv: Ajv = new Ajv({
         strict: false,
         useDefaults: true,
         coerceTypes: true
-    }).compile(JSON.parse(JSON.stringify(schema)))
+    })
+    ajv.addFormat('ipv4', IPV4_PATTERN)
+    ajv.addFormat('ipv6', (value: string): boolean => Address6.isValid(value))
+    ajv.addFormat('mac', MAC_PATTERN)
+    return ajv.compile(DeriveContentConstraints(JSON.parse(JSON.stringify(schema))))
 }
 
 /**
