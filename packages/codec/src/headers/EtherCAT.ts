@@ -52,6 +52,7 @@ export class EtherCAT extends BaseHeader {
                 //(so the three fields never clobber each other). reserved/type are decode-only.
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     //The on-wire field is 11 bits (max 0x7FF); the schema bound is left wider (uint16) so an

@@ -104,7 +104,7 @@ export class AMQP extends BaseHeader {
                 },
                 //Decode-only display string for the Info summary (populated above); carries no encode, so
                 //it never affects the emitted bytes.
-                info: {type: 'string', label: 'Info'},
+                info: {type: 'string', label: 'Info', readOnly: true},
 
                 // ===== Protocol-header handshake form ("AMQP" + four version octets) =====
                 protocol: {
@@ -193,6 +193,7 @@ export class AMQP extends BaseHeader {
                 //recorded), and a well-formed frame (Length == payload bytes) never triggers it.
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 4294967295,

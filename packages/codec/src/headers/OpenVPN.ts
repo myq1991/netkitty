@@ -78,6 +78,7 @@ export class OpenVPN extends BaseHeader {
                 //The number of OpenVPN packet bytes that follow this prefix. Absent over UDP.
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

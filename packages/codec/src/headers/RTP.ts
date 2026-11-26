@@ -107,6 +107,7 @@ export class RTP extends BaseHeader {
                 //packet may lie), else derived from the CSRC list length; written into byte 0 bits 4-7.
                 csrcCount: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'CSRC Count',
                     minimum: 0,
                     maximum: 15,
@@ -153,7 +154,7 @@ export class RTP extends BaseHeader {
                     label: 'Header Extension',
                     properties: {
                         profile: {type: 'integer', label: 'Profile', minimum: 0, maximum: 65535},
-                        length: {type: 'integer', label: 'Length (32-bit words)', minimum: 0, maximum: 65535},
+                        length: {type: 'integer', label: 'Length (32-bit words)', autoCalculated: true, minimum: 0, maximum: 65535},
                         data: {type: 'string', label: 'Data', contentEncoding: StringContentEncodingEnum.HEX}
                     }
                 },

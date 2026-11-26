@@ -68,6 +68,7 @@ export class HTTP2 extends BaseHeader {
                 //frame may lie); else derived from the payload byte length.
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 16777215,

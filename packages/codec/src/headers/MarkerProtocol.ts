@@ -52,7 +52,7 @@ export class MarkerProtocol extends BaseHeader {
                         label: 'TLV',
                         properties: {
                             type: {type: 'integer', label: 'Type', minimum: 0, maximum: 255},
-                            length: {type: 'integer', label: 'Length', minimum: 0, maximum: 255},
+                            length: {type: 'integer', label: 'Length', autoCalculated: true, minimum: 0, maximum: 255},
                             value: {type: 'string', label: 'Value', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

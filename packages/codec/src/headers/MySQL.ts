@@ -38,6 +38,7 @@ export class MySQL extends BaseHeader {
                 //The 3-byte payload length is LITTLE-ENDIAN (MySQL wire byte order); read/written by hand.
                 payloadLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Payload Length',
                     minimum: 0,
                     maximum: 0xffffff,

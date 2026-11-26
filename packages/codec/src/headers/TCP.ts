@@ -203,6 +203,7 @@ export class TCP extends BaseHeader {
             },
             hdrLen: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Header Length',
                 minimum: 0,
                 maximum: 60,
@@ -382,6 +383,7 @@ export class TCP extends BaseHeader {
             },
             checksum: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Checksum',
                 minimum: 0,
                 maximum: 65535,
@@ -435,6 +437,7 @@ export class TCP extends BaseHeader {
             },
             options: {
                 type: 'array',
+                byteAlignment: 4,
                 label: 'Options',
                 items: {
                     anyOf: [

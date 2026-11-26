@@ -77,6 +77,7 @@ export class NBDS extends BaseHeader {
                 //derived from the body. Meaningless for other types (not present on the wire — left 0).
                 dgmLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Datagram Length',
                     minimum: 0,
                     maximum: 65535,

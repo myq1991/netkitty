@@ -65,6 +65,7 @@ export class DTLS extends BaseHeader {
                 sequenceNumber: this.fieldHex('sequenceNumber', 5, 6, 'Sequence Number'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

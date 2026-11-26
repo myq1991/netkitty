@@ -101,6 +101,7 @@ export class MQTT extends BaseHeader {
                 //The decoded value of the Remaining Length varint (length of Variable Header + Payload).
                 remainingLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Remaining Length',
                     minimum: 0,
                     maximum: 268435455,

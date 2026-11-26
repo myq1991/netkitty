@@ -83,6 +83,7 @@ export class SLMP extends BaseHeader {
                 //may lie); else derived from the encoded `data` length.
                 requestDataLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Request Data Length',
                     minimum: 0,
                     maximum: 65535,

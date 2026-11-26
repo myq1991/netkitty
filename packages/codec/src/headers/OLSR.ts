@@ -88,6 +88,7 @@ export class OLSR extends BaseHeader {
             properties: {
                 packetLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Packet Length',
                     minimum: 0,
                     maximum: 65535,
@@ -138,7 +139,7 @@ export class OLSR extends BaseHeader {
                             //Wire fields are plain integers (no hard enum) so any on-wire value re-encodes.
                             messageType: {type: 'integer', label: 'Message Type', minimum: 0, maximum: 255},
                             vTime: {type: 'integer', label: 'Vtime', minimum: 0, maximum: 255},
-                            messageSize: {type: 'integer', label: 'Message Size', minimum: 0, maximum: 65535},
+                            messageSize: {type: 'integer', label: 'Message Size', autoCalculated: true, minimum: 0, maximum: 65535},
                             originatorAddress: {type: 'string', label: 'Originator Address', minLength: 7, maxLength: 15, contentEncoding: StringContentEncodingEnum.IPv4},
                             ttl: {type: 'integer', label: 'Time To Live', minimum: 0, maximum: 255},
                             hopCount: {type: 'integer', label: 'Hop Count', minimum: 0, maximum: 255},

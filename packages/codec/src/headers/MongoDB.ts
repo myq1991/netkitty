@@ -74,6 +74,7 @@ export class MongoDB extends BaseHeader {
                 //supplied (a crafted message may lie); else derived from the header + body byte length.
                 messageLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     minimum: 0,
                     maximum: 4294967295,

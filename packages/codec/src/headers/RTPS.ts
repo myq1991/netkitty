@@ -90,6 +90,7 @@ export class RTPS extends BaseHeader {
                             },
                             submessageLength: {
                                 type: 'integer',
+                                autoCalculated: true,
                                 label: 'Submessage Length',
                                 minimum: 0,
                                 maximum: 65535

@@ -70,6 +70,7 @@ export class GELF extends BaseHeader {
                 //form-specific field, silently encoding an empty layer.
                 form: {
                     type: 'string',
+                    autoCalculated: true,
                     label: 'Form',
                     enum: ['chunked', 'gzip', 'uncompressed'],
                     decode: function (this: GELF): void {

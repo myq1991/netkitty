@@ -59,6 +59,7 @@ export class LDP extends BaseHeader {
                 version: this.fieldUInt('version', 0, 2, 'Version'),
                 pduLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'PDU Length',
                     minimum: 0,
                     maximum: 65535,

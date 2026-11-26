@@ -50,6 +50,7 @@ export class STUN extends BaseHeader {
                 //from the encoded attributes after they are written.
                 messageLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     minimum: 0,
                     maximum: 65535,
@@ -91,6 +92,7 @@ export class STUN extends BaseHeader {
                             },
                             value: {
                                 type: 'string',
+                                byteAlignment: 4,
                                 label: 'Value',
                                 contentEncoding: StringContentEncodingEnum.HEX
                             },

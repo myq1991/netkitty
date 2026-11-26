@@ -120,10 +120,10 @@ export class IRC extends BaseHeader {
                 //message field above, never read back). prefix is the optional message source; command is
                 //the verb word or numeric reply code; params is the remainder (including any :trailing);
                 //isNumeric marks a 3-digit numeric reply.
-                prefix: {type: 'string', label: 'Prefix'},
-                command: {type: 'string', label: 'Command'},
-                params: {type: 'string', label: 'Params'},
-                isNumeric: {type: 'boolean', label: 'Is Numeric'}
+                prefix: {type: 'string', label: 'Prefix', readOnly: true},
+                command: {type: 'string', label: 'Command', readOnly: true},
+                params: {type: 'string', label: 'Params', readOnly: true},
+                isNumeric: {type: 'boolean', label: 'Is Numeric', readOnly: true}
             }
         }
     }

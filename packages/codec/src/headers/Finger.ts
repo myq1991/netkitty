@@ -80,10 +80,10 @@ export class Finger extends BaseHeader {
                 //Display-only metadata parsed from the first line on decode (no encode — populated by the
                 //`message` field below, never read back). isVerbose flags a query opening with "/W"; query
                 //is the username text with the verbose switch and surrounding whitespace removed.
-                isVerbose: {type: 'boolean', label: 'Is Verbose', default: false},
-                query: {type: 'string', label: 'Query', default: ''},
+                isVerbose: {type: 'boolean', label: 'Is Verbose', readOnly: true, default: false},
+                query: {type: 'string', label: 'Query', readOnly: true, default: ''},
                 //Drives the one-line summary: the query text, or 'list all' for the empty query.
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and re-emitted
                 //untouched (byte-perfect for any Finger payload). The first line is parsed into the
                 //display-only metadata above, which carry no codec of their own.

@@ -140,6 +140,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
             },
             len: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Length',
                 minimum: 0,
                 maximum: 255,

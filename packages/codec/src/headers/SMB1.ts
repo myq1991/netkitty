@@ -110,6 +110,7 @@ export class SMB1 extends BaseHeader {
                 //else derived as 32 + body bytes.
                 streamProtocolLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Stream Protocol Length',
                     minimum: 0,
                     maximum: 16777215,

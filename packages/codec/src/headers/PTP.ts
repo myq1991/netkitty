@@ -98,6 +98,7 @@ export class PTP extends BaseHeader {
                 versionPTP: this.#nibble('versionPTP', 1, 4, 'Version PTP'),
                 messageLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     minimum: 34,
                     maximum: 65535,

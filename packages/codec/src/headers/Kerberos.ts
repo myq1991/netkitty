@@ -93,6 +93,7 @@ export class Kerberos extends BaseHeader {
                 //lie); else derived at self-post-encode time as the encoded message length.
                 recordLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Record Length',
                     minimum: 0,
                     maximum: 4294967295,

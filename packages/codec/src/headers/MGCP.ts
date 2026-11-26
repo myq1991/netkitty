@@ -115,13 +115,13 @@ export class MGCP extends BaseHeader {
                 //Display-only metadata parsed from the first line on decode (no encode — populated by the
                 //message field above, never read back). isResponse distinguishes a response line from a
                 //command line; verb/endpoint/version are for commands, responseCode/comment for responses.
-                isResponse: {type: 'boolean', label: 'Is Response'},
-                verb: {type: 'string', label: 'Verb'},
-                transactionId: {type: 'string', label: 'Transaction ID'},
-                endpoint: {type: 'string', label: 'Endpoint'},
-                version: {type: 'string', label: 'Version'},
-                responseCode: {type: 'integer', label: 'Response Code', minimum: 0, maximum: 999},
-                comment: {type: 'string', label: 'Comment'}
+                isResponse: {type: 'boolean', label: 'Is Response', readOnly: true},
+                verb: {type: 'string', label: 'Verb', readOnly: true},
+                transactionId: {type: 'string', label: 'Transaction ID', readOnly: true},
+                endpoint: {type: 'string', label: 'Endpoint', readOnly: true},
+                version: {type: 'string', label: 'Version', readOnly: true},
+                responseCode: {type: 'integer', label: 'Response Code', readOnly: true, minimum: 0, maximum: 999},
+                comment: {type: 'string', label: 'Comment', readOnly: true}
             }
         }
     }

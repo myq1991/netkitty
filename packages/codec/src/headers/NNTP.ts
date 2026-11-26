@@ -116,12 +116,12 @@ export class NNTP extends BaseHeader {
                 //message field above, never read back). isReply distinguishes a server reply from a
                 //client command; replyCode/isMultiline/replyText describe a reply, command/argument a
                 //command.
-                isReply: {type: 'boolean', label: 'Is Reply'},
-                replyCode: {type: 'integer', label: 'Reply Code', minimum: 0, maximum: 999},
-                isMultiline: {type: 'boolean', label: 'Is Multiline'},
-                replyText: {type: 'string', label: 'Reply Text'},
-                command: {type: 'string', label: 'Command'},
-                argument: {type: 'string', label: 'Argument'}
+                isReply: {type: 'boolean', label: 'Is Reply', readOnly: true},
+                replyCode: {type: 'integer', label: 'Reply Code', readOnly: true, minimum: 0, maximum: 999},
+                isMultiline: {type: 'boolean', label: 'Is Multiline', readOnly: true},
+                replyText: {type: 'string', label: 'Reply Text', readOnly: true},
+                command: {type: 'string', label: 'Command', readOnly: true},
+                argument: {type: 'string', label: 'Argument', readOnly: true}
             }
         }
     }

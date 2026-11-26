@@ -63,6 +63,7 @@ export class AH extends BaseHeader {
                 //kept verbatim, an absent (0) one is recomputed from the encoded ICV length.
                 payloadLen: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Payload Length',
                     minimum: 0,
                     maximum: 255,

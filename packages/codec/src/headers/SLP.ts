@@ -87,6 +87,7 @@ export class SLP extends BaseHeader {
                 functionId: this.fieldUInt('functionId', 1, 1, 'Function-ID'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 16777215,
@@ -118,6 +119,7 @@ export class SLP extends BaseHeader {
                 xid: this.fieldUInt('xid', 10, 2, 'XID'),
                 langTagLen: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Language Tag Length',
                     minimum: 0,
                     maximum: 65535,

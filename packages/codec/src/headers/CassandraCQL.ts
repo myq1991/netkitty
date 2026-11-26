@@ -49,6 +49,7 @@ export class CassandraCQL extends BaseHeader {
                 opcode: this.fieldUInt('opcode', 4, 1, 'Opcode'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 4294967295,

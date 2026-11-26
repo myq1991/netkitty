@@ -68,6 +68,7 @@ export class NBSS extends BaseHeader {
                 flags: this.fieldUInt('flags', 1, 1, 'Flags'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

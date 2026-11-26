@@ -98,11 +98,11 @@ export class SSH extends BaseHeader {
                 },
                 //Display-only metadata parsed from the identification line on decode (no encode —
                 //populated by `message` below for the identification shape, empty for a binary packet).
-                protoVersion: {type: 'string', label: 'Protocol Version', default: ''},
-                softwareVersion: {type: 'string', label: 'Software Version', default: ''},
-                identString: {type: 'string', label: 'Identification String', default: ''},
+                protoVersion: {type: 'string', label: 'Protocol Version', readOnly: true, default: ''},
+                softwareVersion: {type: 'string', label: 'Software Version', readOnly: true, default: ''},
+                identString: {type: 'string', label: 'Identification String', readOnly: true, default: ''},
                 //Drives the one-line summary: the software version for an identification, else 'packet'.
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //IDENTIFICATION shape: the whole line kept verbatim (byte-perfect) and re-emitted
                 //untouched. The display metadata above is parsed from it on decode; encode never
                 //reconstructs the line from that metadata.
@@ -136,6 +136,7 @@ export class SSH extends BaseHeader {
                 //whole message spans packet_length + 4 bytes. Big-endian (unlike ENIP's CIP order).
                 packetLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Packet Length',
                     minimum: 0,
                     maximum: 4294967295,

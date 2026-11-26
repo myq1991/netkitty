@@ -38,6 +38,7 @@ export class BACnetIP extends BaseHeader {
                 'function': this.fieldUInt('function', 1, 1, 'Function'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

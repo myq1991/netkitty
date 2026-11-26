@@ -101,10 +101,10 @@ export class StatsD extends BaseHeader {
                 },
                 //Display-only metadata parsed from the first metric line on decode (no encode — populated
                 //by the message field above, never read back). sampleRate is empty when absent.
-                metricName: {type: 'string', label: 'Metric Name'},
-                metricValue: {type: 'string', label: 'Metric Value'},
-                metricType: {type: 'string', label: 'Metric Type'},
-                sampleRate: {type: 'string', label: 'Sample Rate'}
+                metricName: {type: 'string', label: 'Metric Name', readOnly: true},
+                metricValue: {type: 'string', label: 'Metric Value', readOnly: true},
+                metricType: {type: 'string', label: 'Metric Type', readOnly: true},
+                sampleRate: {type: 'string', label: 'Sample Rate', readOnly: true}
             }
         }
     }

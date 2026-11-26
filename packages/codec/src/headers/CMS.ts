@@ -146,10 +146,10 @@ export class CMS extends BaseHeader {
                 //(DL/T 2811 §6.10) per the Service Code. Populated on decode by the serviceData closure
                 //above; it has no encode closure, so `serviceData` (hex) stays the authoritative encode
                 //form and the structured view can never perturb the re-emitted bytes.
-                serviceDataDecoded: {type: 'object', label: 'Service Data (decoded)'},
+                serviceDataDecoded: {type: 'object', label: 'Service Data (decoded)', readOnly: true, properties: {}, additionalProperties: true},
                 //Display-only best-effort readable identifiers extracted from a service data area that has
                 //no transcribed structure (the GB/T 33603 M-coded responses). No encode closure.
-                serviceDataStrings: {type: 'array', label: 'Readable Identifiers', items: {type: 'string'}}
+                serviceDataStrings: {type: 'array', label: 'Readable Identifiers', readOnly: true, items: {type: 'string'}}
             }
         }
     }

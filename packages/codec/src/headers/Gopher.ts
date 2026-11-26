@@ -120,13 +120,13 @@ export class Gopher extends BaseHeader {
                 //Display-only metadata parsed on decode (no encode — populated by the `message` field
                 //below, never read back). isRequest is decided by the TCP port direction; selector and
                 //searchTerm apply to a request; itemCount to a response; hasTerminator flags the "." end.
-                isRequest: {type: 'boolean', label: 'Is Request', default: false},
-                selector: {type: 'string', label: 'Selector', default: ''},
-                searchTerm: {type: 'string', label: 'Search Term', default: ''},
-                itemCount: {type: 'integer', label: 'Item Count', minimum: 0, default: 0},
-                hasTerminator: {type: 'boolean', label: 'Has Terminator', default: false},
+                isRequest: {type: 'boolean', label: 'Is Request', readOnly: true, default: false},
+                selector: {type: 'string', label: 'Selector', readOnly: true, default: ''},
+                searchTerm: {type: 'string', label: 'Search Term', readOnly: true, default: ''},
+                itemCount: {type: 'integer', label: 'Item Count', readOnly: true, minimum: 0, default: 0},
+                hasTerminator: {type: 'boolean', label: 'Has Terminator', readOnly: true, default: false},
                 //Drives the one-line summary (request selector / response line count).
-                summaryInfo: {type: 'string', label: 'Summary', hidden: true, default: ''},
+                summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any Gopher payload). The first line is parsed into
                 //the display-only metadata above, which carry no codec of their own.

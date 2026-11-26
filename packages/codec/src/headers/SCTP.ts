@@ -81,9 +81,9 @@ export class SCTP extends BaseHeader {
                         properties: {
                             type: {type: 'integer', label: 'Chunk Type', minimum: 0, maximum: 255},
                             flags: {type: 'integer', label: 'Chunk Flags', minimum: 0, maximum: 255},
-                            length: {type: 'integer', label: 'Chunk Length', minimum: 0, maximum: 65535},
+                            length: {type: 'integer', label: 'Chunk Length', autoCalculated: true, minimum: 0, maximum: 65535},
                             value: {type: 'string', label: 'Value', contentEncoding: StringContentEncodingEnum.HEX},
-                            padding: {type: 'string', label: 'Padding', contentEncoding: StringContentEncodingEnum.HEX}
+                            padding: {type: 'string', label: 'Padding', autoCalculated: true, contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },
                     decode: function (this: SCTP): void {

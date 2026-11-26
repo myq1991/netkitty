@@ -36,6 +36,7 @@ export class TPKT extends BaseHeader {
                 reserved: this.fieldUInt('reserved', 1, 1, 'Reserved'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

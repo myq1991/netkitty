@@ -47,6 +47,7 @@ export class Codesys extends BaseHeader {
                 //Honored when supplied (a crafted frame may lie); else derived from the payload bytes.
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 4294967295,

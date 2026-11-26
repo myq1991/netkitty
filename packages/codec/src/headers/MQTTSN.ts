@@ -66,6 +66,7 @@ export class MQTTSN extends BaseHeader {
                 //supplied (a crafted datagram may lie); else derived from the body byte length.
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

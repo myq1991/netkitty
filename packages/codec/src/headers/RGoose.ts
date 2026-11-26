@@ -108,6 +108,7 @@ export class RGoose extends BaseHeader {
             properties: {
                 si: this.fieldUInt('si', 0, 1, 'Session Identifier'),
                 li: {
+                    autoCalculated: true,
                     type: 'integer', label: 'Session Header Length', minimum: 0, maximum: 255,
                     decode: function (this: RGoose): void { this.instance.li.setValue(BufferToUInt8(this.readBytes(1, 1))) },
                     encode: function (this: RGoose): void {
@@ -130,6 +131,7 @@ export class RGoose extends BaseHeader {
                     }
                 },
                 headerLength: {
+                    autoCalculated: true,
                     type: 'integer', label: 'Header Length', minimum: 0, maximum: 255,
                     decode: function (this: RGoose): void { this.instance.headerLength.setValue(BufferToUInt8(this.readBytes(3, 1))) },
                     encode: function (this: RGoose): void {
@@ -142,6 +144,7 @@ export class RGoose extends BaseHeader {
                     }
                 },
                 spduLength: {
+                    autoCalculated: true,
                     type: 'integer', label: 'SPDU Length', minimum: 0, maximum: 4294967295,
                     decode: function (this: RGoose): void { this.instance.spduLength.setValue(BufferToUInt32(this.readBytes(4, 4))) },
                     encode: function (this: RGoose): void {
@@ -192,6 +195,7 @@ export class RGoose extends BaseHeader {
                             encode: function (this: RGoose): void { this.writeBytes(20, UInt32ToBuffer(this.instance.security.keyId.getValue(0))) }
                         },
                         initVecLength: {
+                            autoCalculated: true,
                             type: 'integer', label: 'Init Vector Length', minimum: 0, maximum: 255,
                             decode: function (this: RGoose): void { this.instance.security.initVecLength.setValue(BufferToUInt8(this.readBytes(24, 1))) },
                             encode: function (this: RGoose): void {
@@ -217,6 +221,7 @@ export class RGoose extends BaseHeader {
                     }
                 },
                 payloadLength: {
+                    autoCalculated: true,
                     type: 'integer', label: 'Payload Length', minimum: 0, maximum: 4294967295,
                     decode: function (this: RGoose): void {
                         this.instance.payloadLength.setValue(BufferToUInt32(this.readBytes(this.#payloadLengthOffset(), 4)))
@@ -246,7 +251,7 @@ export class RGoose extends BaseHeader {
                             payloadType: {type: 'integer', label: 'Payload Type', minimum: 0, maximum: 255},
                             simulation: {type: 'integer', label: 'Simulation', minimum: 0, maximum: 255},
                             appid: {type: 'integer', label: 'APPID', minimum: 0, maximum: 65535},
-                            apduLength: {type: 'integer', label: 'APDU Length', minimum: 0, maximum: 65535},
+                            apduLength: {type: 'integer', label: 'APDU Length', autoCalculated: true, minimum: 0, maximum: 65535},
                             apdu: {type: 'string', label: 'APDU', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

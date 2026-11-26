@@ -112,9 +112,9 @@ export class Megaco extends BaseHeader {
                 //Display-only metadata parsed from the header line on decode (no encode — populated by the
                 //message field above, never read back). startToken is "MEGACO" (or "!" short form),
                 //version is the protocol version, messageId is the message identifier (mId).
-                startToken: {type: 'string', label: 'Start Token'},
-                version: {type: 'string', label: 'Version'},
-                messageId: {type: 'string', label: 'Message Identifier'}
+                startToken: {type: 'string', label: 'Start Token', readOnly: true},
+                version: {type: 'string', label: 'Version', readOnly: true},
+                messageId: {type: 'string', label: 'Message Identifier', readOnly: true}
             }
         }
     }

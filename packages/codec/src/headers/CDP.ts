@@ -44,7 +44,7 @@ export class CDP extends BaseHeader {
                         type: 'object',
                         properties: {
                             type: {type: 'integer', label: 'Type', minimum: 0, maximum: 65535},
-                            length: {type: 'integer', label: 'Length', minimum: 0, maximum: 65535},
+                            length: {type: 'integer', label: 'Length', autoCalculated: true, minimum: 0, maximum: 65535},
                             value: {type: 'string', label: 'Value', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

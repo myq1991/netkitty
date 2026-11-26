@@ -100,6 +100,7 @@ export class CAPWAP extends BaseHeader {
                 //header plus the verbatim optional (headerRemainder) bytes. HLEN × 4 delimits the header.
                 hlen: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'HLEN',
                     minimum: 0,
                     maximum: 31,

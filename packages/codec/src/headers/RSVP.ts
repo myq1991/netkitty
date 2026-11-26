@@ -126,6 +126,7 @@ export class RSVP extends BaseHeader {
                 reserved: this.fieldUInt('reserved', 5, 1, 'Reserved'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,
@@ -167,7 +168,7 @@ export class RSVP extends BaseHeader {
                     items: {
                         type: 'object',
                         properties: {
-                            length: {type: 'integer', label: 'Length', minimum: 0, maximum: 65535},
+                            length: {type: 'integer', label: 'Length', autoCalculated: true, minimum: 0, maximum: 65535},
                             classNum: {type: 'integer', label: 'Class-Num', minimum: 0, maximum: 255},
                             cType: {type: 'integer', label: 'C-Type', minimum: 0, maximum: 255},
                             data: {type: 'string', label: 'Data', contentEncoding: StringContentEncodingEnum.HEX}

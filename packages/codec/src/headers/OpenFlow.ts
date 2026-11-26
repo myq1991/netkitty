@@ -45,6 +45,7 @@ export class OpenFlow extends BaseHeader {
                 type: this.fieldUInt('type', 1, 1, 'Type'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     //Full uint16 range: Length is honored verbatim on encode, so any on-wire value
                     //(including a crafted/short one) must re-encode without Ajv rejecting it.

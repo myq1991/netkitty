@@ -51,6 +51,7 @@ export class SLPv1 extends BaseHeader {
                 functionId: this.fieldUInt('functionId', 1, 1, 'Function'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

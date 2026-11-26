@@ -69,6 +69,7 @@ export class Diameter extends BaseHeader {
                 version: this.fieldUInt('version', 0, 1, 'Version'),
                 messageLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Length',
                     minimum: 0,
                     maximum: 16777215,
@@ -129,10 +130,10 @@ export class Diameter extends BaseHeader {
                         properties: {
                             code: {type: 'integer', label: 'AVP Code', minimum: 0, maximum: 4294967295},
                             flags: {type: 'integer', label: 'AVP Flags', minimum: 0, maximum: 255},
-                            length: {type: 'integer', label: 'AVP Length', minimum: 0, maximum: 16777215},
+                            length: {type: 'integer', label: 'AVP Length', autoCalculated: true, minimum: 0, maximum: 16777215},
                             vendorId: {type: 'integer', label: 'Vendor-Id', minimum: 0, maximum: 4294967295},
                             data: {type: 'string', label: 'Data', contentEncoding: StringContentEncodingEnum.HEX},
-                            padding: {type: 'string', label: 'Padding', contentEncoding: StringContentEncodingEnum.HEX}
+                            padding: {type: 'string', label: 'Padding', autoCalculated: true, contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },
                     decode: function (this: Diameter): void {

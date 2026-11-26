@@ -67,6 +67,7 @@ export class KNXnetIP extends BaseHeader {
                 serviceType: this.fieldUInt('serviceType', 2, 2, 'Service Type'),
                 totalLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Total Length',
                     //minimum 0 (not 6): a crafted/corrupt frame may carry a Total Length below the 6-byte
                     //header, and that value must round-trip (honored verbatim) rather than be rejected by

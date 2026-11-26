@@ -123,6 +123,7 @@ export class SunRPC extends BaseHeader {
                 },
                 fragmentLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Fragment Length',
                     minimum: 0,
                     maximum: 2147483647,

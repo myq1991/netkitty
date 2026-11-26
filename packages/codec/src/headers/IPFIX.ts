@@ -44,6 +44,7 @@ export class IPFIX extends BaseHeader {
                 version: this.fieldUInt('version', 0, 2, 'Version'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,
@@ -81,7 +82,7 @@ export class IPFIX extends BaseHeader {
                         label: 'Set',
                         properties: {
                             setId: {type: 'integer', label: 'Set ID', minimum: 0, maximum: 65535},
-                            setLength: {type: 'integer', label: 'Set Length', minimum: 0, maximum: 65535},
+                            setLength: {type: 'integer', label: 'Set Length', autoCalculated: true, minimum: 0, maximum: 65535},
                             body: {type: 'string', label: 'Body', contentEncoding: StringContentEncodingEnum.HEX}
                         }
                     },

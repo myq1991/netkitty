@@ -65,6 +65,7 @@ export class EAPOL extends BaseHeader {
                 },
                 bodyLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Body Length',
                     minimum: 0,
                     maximum: 65535,

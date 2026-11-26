@@ -126,6 +126,7 @@ export class QUIC extends BaseHeader {
                 //when supplied, else derived from the DCID bytes.
                 dcidLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'DCID Length',
                     minimum: 0,
                     maximum: 255,
@@ -160,6 +161,7 @@ export class QUIC extends BaseHeader {
                 //Source Connection ID length. Offset is dynamic (after the DCID). Honored else derived.
                 scidLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'SCID Length',
                     minimum: 0,
                     maximum: 255,

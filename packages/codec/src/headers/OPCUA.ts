@@ -89,6 +89,7 @@ export class OPCUA extends BaseHeader {
                 //supplied (a crafted message may lie); else derived as 8 + body bytes.
                 messageSize: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Message Size',
                     minimum: 0,
                     maximum: 4294967295,

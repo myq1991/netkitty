@@ -36,6 +36,7 @@ export class ModbusTCP extends BaseHeader {
                 protocolId: this.fieldUInt('protocolId', 2, 2, 'Protocol Identifier'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

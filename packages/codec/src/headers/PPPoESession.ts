@@ -53,6 +53,7 @@ export class PPPoESession extends BaseHeader {
                 sessionId: this.fieldUInt('sessionId', 2, 2, 'Session ID'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Length',
                     minimum: 0,
                     maximum: 65535,

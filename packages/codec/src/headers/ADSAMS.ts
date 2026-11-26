@@ -102,6 +102,7 @@ export class ADSAMS extends BaseHeader {
                 reserved: this.fieldHex('reserved', 0, 2, 'Reserved'),
                 length: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'AMS/TCP Length',
                     minimum: 0,
                     maximum: 4294967295,
@@ -141,6 +142,7 @@ export class ADSAMS extends BaseHeader {
                 stateFlags: this.#fieldUInt16LE('stateFlags', 24, 'State Flags'),
                 dataLength: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Data Length',
                     minimum: 0,
                     maximum: 4294967295,

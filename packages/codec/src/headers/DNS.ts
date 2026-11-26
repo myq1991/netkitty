@@ -83,7 +83,7 @@ export class DNS extends BaseHeader {
             label: 'Name',
             properties: {
                 value: {type: 'string', label: 'Name'},
-                raw: {type: 'string', label: 'Raw', contentEncoding: StringContentEncodingEnum.HEX, hidden: true}
+                raw: {type: 'string', label: 'Raw', autoCalculated: true, contentEncoding: StringContentEncodingEnum.HEX, hidden: true}
             }
         }
         return {
@@ -172,7 +172,7 @@ export class DNS extends BaseHeader {
             label: 'Name',
             properties: {
                 value: {type: 'string', label: 'Name'},
-                raw: {type: 'string', label: 'Raw', contentEncoding: StringContentEncodingEnum.HEX, hidden: true}
+                raw: {type: 'string', label: 'Raw', autoCalculated: true, contentEncoding: StringContentEncodingEnum.HEX, hidden: true}
             }
         }
         return {
@@ -186,7 +186,7 @@ export class DNS extends BaseHeader {
                     type: {type: 'integer', label: 'Type', minimum: 0, maximum: 65535},
                     class: {type: 'integer', label: 'Class', minimum: 0, maximum: 65535},
                     ttl: {type: 'integer', label: 'Time to Live', minimum: 0, maximum: 4294967295},
-                    rdlength: {type: 'integer', label: 'Data Length', minimum: 0, maximum: 65535},
+                    rdlength: {type: 'integer', label: 'Data Length', readOnly: true, minimum: 0, maximum: 65535},
                     rdata: {type: 'string', label: 'Data', contentEncoding: StringContentEncodingEnum.HEX}
                 }
             },

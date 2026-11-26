@@ -75,6 +75,7 @@ export class ICMP extends BaseHeader {
             },
             checksum: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Checksum',
                 minimum: 0,
                 maximum: 65535,

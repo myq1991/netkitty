@@ -68,6 +68,7 @@ export class IPv4 extends BaseHeader {
             },
             hdrLen: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Header Length',
                 //The field floor (IHL 0), not the protocol minimum of 20: a decoded malformed header (IHL
                 //1–4) must re-encode. 0 means "compute"; a value below 20 is written as given, flagged.
@@ -121,6 +122,7 @@ export class IPv4 extends BaseHeader {
             },
             length: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Total Length',
                 minimum: 0,
                 maximum: 65535,
@@ -250,6 +252,7 @@ export class IPv4 extends BaseHeader {
             },
             checksum: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Header Checksum',
                 minimum: 0,
                 maximum: 65535,
@@ -308,6 +311,7 @@ export class IPv4 extends BaseHeader {
             },
             options: {
                 type: 'string',
+                byteAlignment: 4,
                 label: 'Options',
                 minLength: 0,
                 maxLength: 40 * 2,
