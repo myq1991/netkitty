@@ -60,12 +60,15 @@ rebuilt.equals(packet)   // true for a well-formed packet — decode/encode roun
 ```
 
 Build a packet from scratch by handing `encode` an array of `{id, data}` inputs in outer-to-inner
-order; any field you omit is filled from the schema's defaults, and form-string values are coerced:
+order; any field you omit is filled from the schema's defaults, and form-string values are coerced.
+A parent's demux field you leave out — an EtherType (`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap`), the
+IPv4 `protocol`, the IPv6 `nxt` — is filled from the layer that follows (eth before LLC gets the IEEE
+802.3 length instead); a value you do supply is always written as given:
 
 ```ts
 const {packet} = await codec.encode([
-  {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
-  {id: 'ipv4', data: {sip: '192.168.0.1', dip: '192.168.0.2', protocol: 17}},
+  {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55'}},   // etherType → '0800'
+  {id: 'ipv4', data: {sip: '192.168.0.1', dip: '192.168.0.2'}},                // protocol → 17
   {id: 'udp', data: {srcport: 12345, dstport: 53}}
 ])
 ```
@@ -84,12 +87,19 @@ type CodecDecodeResult = {
   name: string               // human-readable name, e.g. 'Ethernet II'
   nickname: string           // short tag, e.g. 'ETH'
   protocol: boolean          // whether this layer is a real protocol (false for raw payload)
-  errors: CodecErrorInfo[]   // {id, path, message}[] — field-path-addressed decode errors
+  errors: CodecErrorInfo[]   // {id, path, message, severity}[] — field-path-addressed decode errors
   data: HeaderTreeNode       // the decoded field tree
 }
 
 type CodecEncodeInput  = Pick<CodecDecodeResult, 'id' | 'data'> & Partial<Omit<CodecDecodeResult, 'id' | 'data'>>
 type CodecEncodeResult = {packet: Buffer, errors: CodecErrorInfo[]}
+
+type CodecErrorInfo = {
+  id: string                 // layer id
+  path: string               // dotted field path inside the layer, e.g. 'flags.df', 'options[0].kind'
+  message: string            // e.g. 'Not Found', 'IPv4 version should be 4'
+  severity?: 'error' | 'warning' | 'info'   // always set by the built-in codec, see below
+}
 ```
 
 ## Key concepts
@@ -107,17 +117,38 @@ declaration plays four parts at once:
    yields exact dotted field paths (`options[3].kind`) for binding errors to UI inputs.
 3. **Input validation** — `encode` validates each input with Ajv against the schema. `useDefaults`
    makes the schema double as a packet template (omitted fields are filled in); `coerceTypes` tolerates
-   form-string input.
+   form-string input. A string field's `contentEncoding` implies its format: `ipv4`/`ipv6`/`mac` fields
+   carry `format: 'ipv4'|'ipv6'|'mac'` and `bigint` fields a numeric `pattern`, in the published schema
+   and in the validator alike, so `'abcdefg'` is rejected as an IPv4 address.
 4. **UI form metadata** — custom keywords (`label`, `hidden`, `contentEncoding`) plus `enum`/`min`/`max`
    and `anyOf` + `const` discriminators describe how a form should render each field.
 
 ### Decode never fails; errors accumulate instead of throwing
 
 Malformed packets are first-class input. A field whose bytes are truncated or invalid records an error
-via `recordError()` (a `{id, path, message}` entry on the layer's `errors`) and clamps to a best-effort
-value — it does not throw. Decode therefore always returns a full best-effort layer list plus a
-field-path-addressed error list you can use to highlight problems in a UI. The only deliberate fast-fail
-is the Ajv shape check at the `encode` entry point.
+via `recordError()` (a `{id, path, message, severity}` entry on the layer's `errors`) and clamps to a
+best-effort value — it does not throw. Decode therefore always returns a full best-effort layer list plus
+a field-path-addressed error list you can use to highlight problems in a UI. Whatever decode returns is
+accepted by `encode` (a header its fields could not reproduce — IPv4 with IHL 0, a header cut short — is
+left to `raw` instead), so read → edit → re-emit never dead-ends.
+
+`severity` grades each entry: every decode error is `error`; on encode, a field left out that fell back to
+its default (`'Not Found'`) is `info`, a value encode adjusted or flagged but still wrote (clamped to its
+range, IPv4 version ≠ 4, a checksum with no IP layer to compute it from) is `warning`, and a value that
+could not be encoded as given (an internal failure, an unknown name such as a TLS alert level) is `error`.
+
+The only deliberate fast-fail is the Ajv shape check at the `encode` entry point. It throws a
+`CodecSchemaValidateError` that names the input: `layerId` and `layerIndex` (its position in the `encode`
+array), `path` (same dotted form as `errors[].path`) and `errors` (Ajv's error objects); `message` is
+Ajv's message for the most specific failure.
+
+```ts
+try {
+  await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: 'abc'}}])
+} catch (e) {
+  if (e instanceof CodecSchemaValidateError) e.layerId + '.' + e.path   // 'ipv4.sip'
+}
+```
 
 ### RawData is the catch-all
 
@@ -156,6 +187,13 @@ editor UI: `dissect(packet)` returns a field tree annotated with each field's ex
 error/ok severity (a Wireshark-style hex-to-field view); `summary(decoded)` renders a one-line
 description (Wireshark's Info column); `allowedNextLayers`, `childDiscriminator` and `checkConsistency`
 describe and validate which layer may follow which.
+
+`allowedNextLayers(parent)` lists each child with the `{field, value}` to set on the parent so decode
+routes to it. Children decode recognizes by their own bytes (LLC after an 802.3 frame, COTP after TPKT,
+S7comm / ISO-Session / RDP after COTP, MMS after ISO-Session, RTPS, BitTorrent) are listed too — a header
+declares them with `heuristicParents` — usually with a `null` discriminator (nothing to set), or with the
+parent value they need (RDP: COTP `pduType` 0xE0). Their signature fields default to the protocol
+constants, so a layer added from scratch re-opens as that layer.
 
 ## Built-in headers
 

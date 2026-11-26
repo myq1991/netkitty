@@ -58,12 +58,14 @@ rebuilt.equals(packet)   // 对于结构完好的报文为 true —— 解码/�
 ```
 
 想从零构造一个报文,只要按从外到内的顺序给 `encode` 传一组 `{id, data}` 输入即可;没填的字段会用
-schema 里的默认值补齐,表单传来的字符串也会被自动转换成对应类型:
+schema 里的默认值补齐,表单传来的字符串也会被自动转换成对应类型。上一层用来区分下一层的字段如果没填
+(`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap` 的 EtherType、IPv4 的 `protocol`、IPv6 的 `nxt`),会按
+后面那一层自动填写(eth 后面接 LLC 时填 IEEE 802.3 长度);显式填写的值总是原样写出:
 
 ```ts
 const {packet} = await codec.encode([
-  {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
-  {id: 'ipv4', data: {sip: '192.168.0.1', dip: '192.168.0.2', protocol: 17}},
+  {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55'}},   // etherType → '0800'
+  {id: 'ipv4', data: {sip: '192.168.0.1', dip: '192.168.0.2'}},                // protocol → 17
   {id: 'udp', data: {srcport: 12345, dstport: 53}}
 ])
 ```
@@ -82,12 +84,19 @@ type CodecDecodeResult = {
   name: string               // 可读名称,如 'Ethernet II'
   nickname: string           // 简称,如 'ETH'
   protocol: boolean          // 该层是否为真正的协议(原始载荷为 false)
-  errors: CodecErrorInfo[]   // {id, path, message}[] —— 用字段路径定位的解码错误
+  errors: CodecErrorInfo[]   // {id, path, message, severity}[] —— 用字段路径定位的解码错误
   data: HeaderTreeNode       // 解码出来的字段树
 }
 
 type CodecEncodeInput  = Pick<CodecDecodeResult, 'id' | 'data'> & Partial<Omit<CodecDecodeResult, 'id' | 'data'>>
 type CodecEncodeResult = {packet: Buffer, errors: CodecErrorInfo[]}
+
+type CodecErrorInfo = {
+  id: string                 // 协议层 id
+  path: string               // 层内的点分字段路径,如 'flags.df'、'options[0].kind'
+  message: string            // 如 'Not Found'、'IPv4 version should be 4'
+  severity?: 'error' | 'warning' | 'info'   // 内置编解码器总会填写,含义见下文
+}
 ```
 
 ## 关键概念
@@ -104,16 +113,35 @@ type CodecEncodeResult = {packet: Buffer, errors: CodecErrorInfo[]}
    路径的代理对象,深层访问永远不会抛异常,并能给出精确的点分字段路径(如 `options[3].kind`),用来把
    错误绑定到界面上对应的输入框。
 3. **输入校验**——`encode` 会用 Ajv 按 schema 校验每一份输入。`useDefaults` 让 schema 同时充当报文
-   模板(缺失字段自动补齐);`coerceTypes` 则容忍来自表单的字符串输入。
+   模板(缺失字段自动补齐);`coerceTypes` 则容忍来自表单的字符串输入。字符串字段的 `contentEncoding`
+   同时决定它的格式约束:`ipv4`/`ipv6`/`mac` 字段带 `format: 'ipv4'|'ipv6'|'mac'`,`bigint` 字段带数字
+   `pattern`,公开的 schema 和编码校验器里都一样,所以 `'abcdefg'` 不会再被当成 IPv4 地址接受。
 4. **界面表单元数据**——自定义关键字(`label`、`hidden`、`contentEncoding`),加上 `enum`/`min`/`max`
    以及 `anyOf` + `const` 判别式,共同描述表单该如何渲染每个字段。
 
 ### 解码永不失败,错误只累积不抛出
 
 畸形报文本身就是合法输入。某个字段的字节被截断或取值非法时,会通过 `recordError()` 记录一条错误(即该
-层 `errors` 上的一条 `{id, path, message}`),并把值收敛到一个尽力而为的结果——而不是抛异常。因此解码
-总能返回一份完整的、尽力而为的分层结果,外加一份用字段路径定位的错误清单,供界面高亮问题。唯一刻意的
-快速失败,是 `encode` 入口处的 Ajv 形状校验。
+层 `errors` 上的一条 `{id, path, message, severity}`),并把值收敛到一个尽力而为的结果——而不是抛异常。
+因此解码总能返回一份完整的、尽力而为的分层结果,外加一份用字段路径定位的错误清单,供界面高亮问题。解码
+返回的任何结果 `encode` 都能接受(字段无法复原的协议头,比如 IHL 为 0 的 IPv4、被截断的头部,会直接留给
+`raw`),所以"读取 → 编辑 → 重新写出"不会卡住。
+
+`severity` 给每条错误分级:解码错误一律是 `error`;编码时,没填而用了默认值的字段(`'Not Found'`)是
+`info`,编码器调整或标记过、但仍然写出的值(超范围被钳位、IPv4 version 不是 4、没有 IP 层算不了校验和)
+是 `warning`,无法按给定值编码的(内部异常、TLS 告警级别这类不认识的名称)是 `error`。
+
+唯一刻意的快速失败,是 `encode` 入口处的 Ajv 形状校验。它抛出的 `CodecSchemaValidateError` 会指明是哪一项
+输入:`layerId` 和 `layerIndex`(在 `encode` 数组里的位置)、`path`(与 `errors[].path` 同样的点分形式),
+以及 `errors`(Ajv 的原始错误对象);`message` 是最具体那一条失败的 Ajv 信息。
+
+```ts
+try {
+  await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: 'abc'}}])
+} catch (e) {
+  if (e instanceof CodecSchemaValidateError) e.layerId + '.' + e.path   // 'ipv4.sip'
+}
+```
 
 ### RawData 兜底
 
@@ -146,6 +174,12 @@ decode 处理器按先进先出执行(内层语义依赖外层上下文,例如 T
 `dissect(packet)` 返回一棵字段树,每个字段都标注了它占据的精确字节区间、标签,以及错误/正常的严重级别
 (类似 Wireshark 的字节到字段视图);`summary(decoded)` 渲染出一行描述(相当于 Wireshark 的 Info 列);
 `allowedNextLayers`、`childDiscriminator` 和 `checkConsistency` 则描述并校验哪一层可以接在哪一层之后。
+
+`allowedNextLayers(parent)` 列出每个可接的下一层,以及要在上一层设置的 `{field, value}`,解码才会走到它。
+靠自身内容识别的协议(802.3 帧后的 LLC、TPKT 后的 COTP、COTP 后的 S7comm / ISO-Session / RDP、
+ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuristicParents` 声明——通常区分字段为
+`null`(无需设置),或给出它需要的上一层取值(RDP 需要 COTP `pduType` 为 0xE0)。这些协议的签名字段默认就是
+协议常量,所以从零添加的一层重新打开时仍是这一层。
 
 ## 内置协议头
 
