@@ -1,0 +1,64 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "00:00:01:00:00:01",
+      "smac": "00:10:94:00:00:01",
+      "etherType": "8100"
+    },
+    "errors": []
+  },
+  {
+    "id": "vlan",
+    "data": {
+      "priority": 0,
+      "dei": false,
+      "id": 2,
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 0,
+      "hdrLen": 16,
+      "dsfield": {
+        "dscp": 25,
+        "ecn": 3
+      },
+      "length": 26730,
+      "id": 27267,
+      "flags": {
+        "rb": 0,
+        "df": 0,
+        "mf": 0
+      },
+      "fragOffset": 1128,
+      "ttl": 103,
+      "protocol": 103,
+      "checksum": 26500,
+      "sip": "8.0.0.0",
+      "dip": "0.0.0.22"
+    },
+    "errors": [
+      {
+        "id": "ipv4",
+        "path": "version",
+        "message": "IPv4 version should be 4",
+        "severity": "error"
+      }
+    ]
+  },
+  {
+    "id": "pim",
+    "data": {
+      "version": 2,
+      "type": 3,
+      "reserved": "85",
+      "checksum": 514,
+      "body": "2e860212f788010b8a0108"
+    },
+    "errors": []
+  }
+]

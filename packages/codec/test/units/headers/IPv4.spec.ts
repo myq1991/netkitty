@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
-import {AssertRoundTrip, AssertDecodeSurvives, Layer, codec} from '../../lib/RoundTrip'
+import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 
 test('IPv4 header with options (IHL > 5): field decode + round-trip', async (): Promise<void> => {
@@ -58,4 +58,27 @@ test('IPv4 options must be padded to a full 32-bit word', async (): Promise<void
     // 20 base + 1 option byte padded up to the next 32-bit word => 24-byte header (IHL = 6).
     assert.strictEqual(headerBytes, 24, 'IHL must cover the padded options and be a 32-bit multiple')
     assert.strictEqual(headerBytes % 4, 0, 'IPv4 header length must be a multiple of 4 (RFC 791)')
+})
+
+// N8: decode accepted these (as ipv4 with a version error) but re-encode threw "must be >= 20".
+// IHL 1–4 re-encodes through the fields; IHL 0 (the encode "compute" sentinel) and a header shorter
+// than 20 bytes cannot, so they are left to raw and round-trip byte-exact.
+test('IPv4 with a bogus header length round-trips: IHL 4 through the fields, IHL 0 / short as raw', async (): Promise<void> => {
+    const ihl4: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('ipv4/bogus-ihl4').buffer)
+    AssertLayers(ihl4.slice(0, 3), ['eth', 'vlan', 'ipv4'])
+    assert.strictEqual(Layer(ihl4, 'ipv4').data.hdrLen, 16)
+    AssertLayers(await AssertRoundTrip(LoadPacket('ipv4/bogus-ihl0').buffer), ['eth', 'vlan', 'raw'])
+    AssertLayers(await AssertRoundTrip(LoadPacket('ipv4/bogus-ihl0-short').buffer), ['eth', 'vlan', 'raw'])
+})
+
+test('IPv4 hdrLen below 20 is encoded as given and flagged, not rejected', async (): Promise<void> => {
+    const result = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {hdrLen: 16}}])
+    assert.strictEqual(result.packet[14] & 0x0f, 4)
+    assert.ok(result.errors.some((error: any): boolean => error.id === 'ipv4' && error.path === 'hdrLen' && error.severity === 'warning'))
+})
+
+test('a fixed header cut short is left to raw instead of a header encode cannot reproduce', async (): Promise<void> => {
+    const frame: Buffer = LoadPacket('ipv4/with-options').buffer
+    for (const length of [5, 13]) AssertLayers(await AssertRoundTrip(frame.subarray(0, length)), ['raw'])
+    AssertLayers(await AssertRoundTrip(frame.subarray(0, 14 + 19)), ['eth', 'raw'])
 })

@@ -43,13 +43,16 @@ function mutate(rng: () => number, base: Buffer): Buffer {
 // Malformed-input contract, exercised by fuzzing every fixture with truncation / byte-flips /
 // trailing garbage from a fixed seed:
 //   1. decode must NEVER throw (best-effort + accumulated errors).
-//   2. encode may only fast-fail with the documented Ajv shape-validation error
-//      (E_CODEC_SCHEMA_VALIDATE) - never a raw crash (buffer bounds, undefined access, ...).
-//   3. re-decoding a successfully encoded packet must never throw.
-test('fuzz: decode never throws; encode only schema-fast-fails; re-decode never throws', async (): Promise<void> => {
+//   2. encode must accept whatever decode produced: no raw crash (buffer bounds, undefined access, ...)
+//      and no Ajv rejection either. A header these fields cannot reproduce (a truncated fixed header,
+//      IPv4 IHL 0) is left to raw by its match(), and value fields carry no hard enum/minimum above the
+//      field floor, so the decoder never emits a tree the encoder refuses (N8).
+//   3. re-decoding the encoded packet must never throw.
+test('fuzz: decode never throws; encode accepts every decoded tree; re-decode never throws', async (): Promise<void> => {
     const names: string[] = AllPacketFixtureNames()
     const rng: () => number = mulberry32(0x9E3779B9)
     const iterations: number = 200
+    const rejected: string[] = []
     for (const name of names) {
         const base: Buffer = LoadPacket(name).buffer
         for (let i: number = 0; i < iterations; i++) {
@@ -63,6 +66,7 @@ test('fuzz: decode never throws; encode only schema-fast-fails; re-decode never 
             } catch (e) {
                 assert.strictEqual((e as any).code, 'E_CODEC_SCHEMA_VALIDATE',
                     `encode threw a non-validation error on '${name}' (iter ${i}): ${(e as Error).message}`)
+                rejected.push(`${name} iter ${i}: ${(e as any).layerId}.${(e as any).path} ${(e as Error).message}`)
                 continue
             }
             await codec.decode(encoded.packet).catch((e: Error): never => {
@@ -70,4 +74,5 @@ test('fuzz: decode never throws; encode only schema-fast-fails; re-decode never 
             })
         }
     }
+    assert.deepStrictEqual(rejected, [], `encode rejected the decoder's own output:\n  ${rejected.join('\n  ')}`)
 })

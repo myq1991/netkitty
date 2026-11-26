@@ -152,9 +152,9 @@ export class TLS_Alert extends BaseHeader {
             },
             length: {
                 type: 'integer',
-                label: 'Legacy Version',
+                label: 'Length',
                 minimum: 0,
-                maximum: 255,
+                maximum: 65535,
                 decode: (): void => {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },

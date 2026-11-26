@@ -619,7 +619,7 @@ export class TLS_Handshake extends BaseHeader {
                 type: 'integer',
                 label: 'Length',
                 minimum: 0,
-                maximum: 1118481,
+                maximum: 16777215,
                 decode: (): void => {
                     this.instance.handshakeLength.setValue(BufferToUInt32(this.readBytes(6, 3)))
                 },

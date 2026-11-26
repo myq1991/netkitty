@@ -172,7 +172,7 @@ export class IEC61850SampledValues extends BaseHeader {
                 properties: {
                     noASDU: {
                         type: 'integer',
-                        minimum: 1,
+                        minimum: 0,
                         maximum: 65535,
                         label: 'Number of ASDU',
                         decode: (): void => {

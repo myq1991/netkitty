@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
-import {AssertRoundTrip, AssertDecodeSurvives, Decode, Layer} from '../../lib/RoundTrip'
+import {AssertRoundTrip, AssertDecodeSurvives, Decode, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 
 test('IEC104 I-format frame with ASDU: decode + round-trip', async (): Promise<void> => {
@@ -185,4 +185,15 @@ test('IEC104 single command (type 45): QU decodes as a 5-bit qualifier and round
 test('IEC104 bitstring (type 7): BSI decodes little-endian and round-trips', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('iec104/i-frame-bsi').buffer)
     assert.strictEqual((Layer(decoded, 'IEC104_I_Frame').data as any).IOA[0].BSI, 0x04030201, 'BSI octets 01020304 LE = 0x04030201')
+})
+
+// Double / regulating-step commands (46/47, and their CP56Time2a forms 59/60) dropped the 5-bit QU
+// qualifier on decode, so the decoded item matched no schema variant (and Double Command required
+// SCS instead of DCS) — re-encode was rejected and QU was lost.
+test('IEC 104 double / regulating-step commands keep their QU qualifier through decode and encode', async (): Promise<void> => {
+    for (const [typeId, item] of [[46, {address: 5, DCS: 2, QU: 7, S_OR_E: 1}], [47, {address: 6, RCS: 1, QU: 3, S_OR_E: 0}]] as [number, any][]) {
+        const encoded = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 2404}}, {id: 'IEC104_I_Frame', data: {startByte: 104, messageTypeId: typeId, numberOfObject: 1, causeOfTransmission: 6, asduAddressField: 1, IOA: [item]}}])
+        const decoded: CodecDecodeResult[] = await AssertRoundTrip(encoded.packet)
+        assert.deepStrictEqual(Layer(decoded, 'IEC104_I_Frame').data.IOA, [item])
+    }
 })

@@ -1,0 +1,3 @@
+# VLAN-tagged frame with EtherType 0x0800 but a bogus IPv4 header (version 0, IHL 0)
+# source: user-reported packet template (decoded, then re-encode threw "must be >= 20")
+00000100000100109400000181000002080000b8007400000000612d80047479686781016f820467686a6a830468676767840800000000000016238502022e860212f788010b8a0108

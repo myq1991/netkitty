@@ -46,7 +46,6 @@ export class EAPOL extends BaseHeader {
                     label: 'Packet Type',
                     minimum: 0,
                     maximum: 255,
-                    enum: [0, 1, 2, 3, 4],
                     decode: function (this: EAPOL): void {
                         this.instance.packetType.setValue(this.readBytes(1, 1)[0])
                     },

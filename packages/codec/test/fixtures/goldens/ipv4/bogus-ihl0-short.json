@@ -1,0 +1,28 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "00:00:01:00:00:01",
+      "smac": "00:10:94:00:00:01",
+      "etherType": "8100"
+    },
+    "errors": []
+  },
+  {
+    "id": "vlan",
+    "data": {
+      "priority": 0,
+      "dei": false,
+      "id": 2,
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "raw",
+    "data": {
+      "data": "00b80074000000006100"
+    },
+    "errors": []
+  }
+]

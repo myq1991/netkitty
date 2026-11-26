@@ -69,13 +69,16 @@ export class IPv4 extends BaseHeader {
             hdrLen: {
                 type: 'integer',
                 label: 'Header Length',
-                minimum: 20,
+                //The field floor (IHL 0), not the protocol minimum of 20: a decoded malformed header (IHL
+                //1–4) must re-encode. 0 means "compute"; a value below 20 is written as given, flagged.
+                minimum: 0,
                 maximum: 60,
                 decode: function (this: IPv4): void {
                     this.instance.hdrLen.setValue(this.readBits(0, 1, 4, 4) * 4)
                 },
                 encode: function (this: IPv4): void {
                     let headerLength: number = this.instance.hdrLen.getValue(0)
+                    if (headerLength && headerLength < 20) this.recordError(this.instance.hdrLen.getPath(), 'Header length should be at least 20')
                     if (headerLength) headerLength = headerLength ? Math.floor(headerLength / 4) : 0
                     this.writeBits(0, 1, 4, 4, headerLength)
                     if (!headerLength) this.addPostSelfEncodeHandler((): void => {
@@ -351,6 +354,13 @@ export class IPv4 extends BaseHeader {
 
     public match(): boolean {
         if (!this.prevCodecModule) return false
+        //A header these fields cannot reproduce is left to raw (byte-exact) instead: IHL 0 — the encode
+        //"compute" sentinel, so it would come back as 5 — or fewer bytes than the header (20, or IHL×4),
+        //since encode always writes a whole header. IHL 1–4 is kept (it re-encodes as given).
+        const available: number = this.packet.length - this.startPos
+        if (available < 20) return false
+        const ihl: number = this.readBytes(0, 1, true)[0] & 0x0f
+        if (ihl === 0 || available < ihl * 4) return false
         //Normal path (unchanged): a parent that demuxed to IPv4 via its etherType field.
         if (this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x0800)) return true
         //Bare-IP tunnel path: GTP-U (and future discriminator-less IP tunnels) carry no inner-protocol

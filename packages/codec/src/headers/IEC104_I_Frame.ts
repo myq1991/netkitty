@@ -2054,7 +2054,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     maximum: 1
                                 }
                             },
-                            required: ['address', 'SCS', 'QU', 'S_OR_E']
+                            required: ['address', 'DCS', 'QU', 'S_OR_E']
                         },
                         //步调节命令 C_RC_NA_1 = RCO
                         {
@@ -4815,18 +4815,22 @@ export class IEC104_I_Frame extends BaseHeader {
                             //双命令 C_DC_NA_1 = DCO
                             case 46: {
                                 const DCS: number = this.readBits(objectOffset + 3, 1, 6, 2)
+                                const QU: number = this.readBits(objectOffset + 3, 1, 1, 5)
                                 const S_OR_E: number = this.readBits(objectOffset + 3, 1, 0, 1)
                                 const C_DC_NA_1: {
                                     address: number,
                                     DCS: number,
+                                    QU: number,
                                     S_OR_E: number,
                                 } = {
                                     address: 0,
                                     DCS: 0,
+                                    QU: 0,
                                     S_OR_E: 0
                                 }
                                 C_DC_NA_1.address = buffer.readUintBE(0, 3)
                                 C_DC_NA_1.DCS = DCS
+                                C_DC_NA_1.QU = QU
                                 C_DC_NA_1.S_OR_E = S_OR_E
                                 IOA_arr.push(C_DC_NA_1)
                             }
@@ -4834,18 +4838,22 @@ export class IEC104_I_Frame extends BaseHeader {
                             //步调节命令 C_RC_NA_1 = RCO
                             case 47: {
                                 const RCS: number = this.readBits(objectOffset + 3, 1, 6, 2)
+                                const QU: number = this.readBits(objectOffset + 3, 1, 1, 5)
                                 const S_OR_E: number = this.readBits(objectOffset + 3, 1, 0, 1)
                                 const C_RC_NA_1: {
                                     address: number,
                                     RCS: number,
+                                    QU: number,
                                     S_OR_E: number,
                                 } = {
                                     address: 0,
                                     RCS: 0,
+                                    QU: 0,
                                     S_OR_E: 0
                                 }
                                 C_RC_NA_1.address = buffer.readUintBE(0, 3)
                                 C_RC_NA_1.RCS = RCS
+                                C_RC_NA_1.QU = QU
                                 C_RC_NA_1.S_OR_E = S_OR_E
                                 IOA_arr.push(C_RC_NA_1)
                             }
@@ -5000,6 +5008,7 @@ export class IEC104_I_Frame extends BaseHeader {
                             //带时标CP56time2a的双命令 C_DC_TA_1 = DCO + CP56Time2a
                             case 59: {
                                 const DCS: number = this.readBits(objectOffset + 3, 1, 6, 2)
+                                const QU: number = this.readBits(objectOffset + 3, 1, 1, 5)
                                 const S_OR_E: number = this.readBits(objectOffset + 3, 1, 0, 1)
                                 const Milliseconds: number = this.readBytes(objectOffset + 4, 2).readUInt16LE()
                                 const Minutes: number = this.readBits(objectOffset + 6, 1, 2, 6)
@@ -5014,6 +5023,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const C_DC_TA_1: {
                                     address: number,
                                     DCS: number,
+                                    QU: number,
                                     S_OR_E: number,
                                     Milliseconds: number,
                                     Minutes: number,
@@ -5028,6 +5038,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 } = {
                                     address: 0,
                                     DCS: 0,
+                                    QU: 0,
                                     S_OR_E: 0,
                                     Milliseconds: 0,
                                     Minutes: 0,
@@ -5042,6 +5053,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 }
                                 C_DC_TA_1.address = buffer.readUintBE(0, 3)
                                 C_DC_TA_1.DCS = DCS
+                                C_DC_TA_1.QU = QU
                                 C_DC_TA_1.S_OR_E = S_OR_E
                                 C_DC_TA_1.Milliseconds = Milliseconds
                                 C_DC_TA_1.Minutes = Minutes
@@ -5059,6 +5071,7 @@ export class IEC104_I_Frame extends BaseHeader {
                             //带时标CP56time2a的步调节命令 C_RC_TA_1 = RCO + CP56Time2a
                             case 60: {
                                 const RCS: number = this.readBits(objectOffset + 3, 1, 6, 2)
+                                const QU: number = this.readBits(objectOffset + 3, 1, 1, 5)
                                 const S_OR_E: number = this.readBits(objectOffset + 3, 1, 0, 1)
                                 const Milliseconds: number = this.readBytes(objectOffset + 4, 2).readUInt16LE()
                                 const Minutes: number = this.readBits(objectOffset + 6, 1, 2, 6)
@@ -5073,6 +5086,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const C_RC_TA_1: {
                                     address: number,
                                     RCS: number,
+                                    QU: number,
                                     S_OR_E: number,
                                     Milliseconds: number,
                                     Minutes: number,
@@ -5087,6 +5101,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 } = {
                                     address: 0,
                                     RCS: 0,
+                                    QU: 0,
                                     S_OR_E: 0,
                                     Milliseconds: 0,
                                     Minutes: 0,
@@ -5101,6 +5116,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 }
                                 C_RC_TA_1.address = buffer.readUintBE(0, 3)
                                 C_RC_TA_1.RCS = RCS
+                                C_RC_TA_1.QU = QU
                                 C_RC_TA_1.S_OR_E = S_OR_E
                                 C_RC_TA_1.Milliseconds = Milliseconds
                                 C_RC_TA_1.Minutes = Minutes
@@ -6674,6 +6690,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const IOA_message: {
                                     address: number,
                                     DCS: number,
+                                    QU?: number,
                                     S_OR_E: number,
                                 }[] = this.instance.IOA.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                                 const address_LE: number = IOA_message[i - 1].address
@@ -6681,6 +6698,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBits(objectOffset + 3, 1, 6, 2, IOA_message[i - 1].DCS)
+                                this.writeBits(objectOffset + 3, 1, 1, 5, IOA_message[i - 1].QU ?? 0)
                                 this.writeBits(objectOffset + 3, 1, 0, 1, IOA_message[i - 1].S_OR_E)
                             }
                                 break
@@ -6689,6 +6707,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const IOA_message: {
                                     address: number,
                                     RCS: number,
+                                    QU?: number,
                                     S_OR_E: number,
                                 }[] = this.instance.IOA.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                                 const address_LE: number = IOA_message[i - 1].address
@@ -6696,6 +6715,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBits(objectOffset + 3, 1, 6, 2, IOA_message[i - 1].RCS)
+                                this.writeBits(objectOffset + 3, 1, 1, 5, IOA_message[i - 1].QU ?? 0)
                                 this.writeBits(objectOffset + 3, 1, 0, 1, IOA_message[i - 1].S_OR_E)
                             }
                                 break
@@ -6808,6 +6828,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const IOA_message: {
                                     address: number,
                                     DCS: number,
+                                    QU?: number,
                                     S_OR_E: number,
                                     Milliseconds: number,
                                     Minutes: number,
@@ -6825,6 +6846,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBits(objectOffset + 3, 1, 6, 2, IOA_message[i - 1].DCS)
+                                this.writeBits(objectOffset + 3, 1, 1, 5, IOA_message[i - 1].QU ?? 0)
                                 this.writeBits(objectOffset + 3, 1, 0, 1, IOA_message[i - 1].S_OR_E)
                                 const Milliseconds_buffer: Buffer = UInt16ToBuffer(IOA_message[i - 1].Milliseconds)
                                 this.writeBytes(objectOffset + 4, UInt16ToBuffer(Milliseconds_buffer.readUInt16LE()))
@@ -6844,6 +6866,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const IOA_message: {
                                     address: number,
                                     RCS: number,
+                                    QU?: number,
                                     S_OR_E: number,
                                     Milliseconds: number,
                                     Minutes: number,
@@ -6861,6 +6884,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBits(objectOffset + 3, 1, 6, 2, IOA_message[i - 1].RCS)
+                                this.writeBits(objectOffset + 3, 1, 1, 5, IOA_message[i - 1].QU ?? 0)
                                 this.writeBits(objectOffset + 3, 1, 0, 1, IOA_message[i - 1].S_OR_E)
                                 const Milliseconds_buffer: Buffer = UInt16ToBuffer(IOA_message[i - 1].Milliseconds)
                                 this.writeBytes(objectOffset + 4, UInt16ToBuffer(Milliseconds_buffer.readUInt16LE()))

@@ -133,7 +133,6 @@ export class SOCKS4 extends BaseHeader {
                 command: {
                     type: 'integer',
                     label: 'Command',
-                    enum: [1, 2],
                     minimum: 0,
                     maximum: 255,
                     default: 1,
@@ -165,7 +164,6 @@ export class SOCKS4 extends BaseHeader {
                 status: {
                     type: 'integer',
                     label: 'Status',
-                    enum: [0x5a, 0x5b, 0x5c, 0x5d],
                     minimum: 0,
                     maximum: 255,
                     default: 0x5a,

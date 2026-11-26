@@ -137,9 +137,8 @@ export class LDAP extends BaseHeader {
                     //A real LDAP messageID is 0..maxInt, but the on-wire field is a signed BER INTEGER, so a
                     //malformed frame can carry a negative value. The bounds match the signed 32-bit range the
                     //#berInt/#intToBer helpers support, so decode of a malformed negative messageID re-encodes
-                    //faithfully instead of tripping the encode-entry Ajv gate (keeping decode→encode total).
-                    minimum: -2147483648,
-                    maximum: 2147483647,
+                    //faithfully instead of tripping the encode-entry Ajv gate (keeping decode→encode total). A
+                    //longer INTEGER can decode too (to a large number), so no bounds at all.
                     decode: function (this: LDAP): void {
                         const available: number = this.packet.length - this.startPos
                         if (available <= 0) return

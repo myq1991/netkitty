@@ -105,6 +105,9 @@ export class EthernetII extends BaseHeader {
     public readonly heuristicFallback: boolean = true
 
     public match(): boolean {
+        //Fewer bytes than the 14-octet header cannot be reproduced by these fields (encode always writes
+        //a whole header): leave them to raw so they round-trip byte-exact.
+        if (this.packet.length - this.startPos < 14) return false
         if (!this.prevCodecModule) return true
         //Tunnels that carry a bare Ethernet frame with no inner protocol-type field: claim their payload
         //as Ethernet unconditionally.

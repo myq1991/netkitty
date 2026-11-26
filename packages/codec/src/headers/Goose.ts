@@ -288,7 +288,7 @@ export class Goose extends BaseHeader {
                 properties: {
                     gocbRef: {
                         type: 'string',
-                        maxLength: 129,
+                        //Not a hard maxLength: a decoded over-long value must re-encode; encode flags it instead.
                         label: 'GoCBReference',
                         contentEncoding: StringContentEncodingEnum.ASCII,
                         decode: (): void => {
@@ -330,7 +330,7 @@ export class Goose extends BaseHeader {
                     },
                     datSet: {
                         type: 'string',
-                        maxLength: 129,
+                        //Not a hard maxLength: a decoded over-long value must re-encode; encode flags it instead.
                         label: 'DatSet',
                         contentEncoding: StringContentEncodingEnum.ASCII,
                         decode: (): void => {
@@ -351,7 +351,7 @@ export class Goose extends BaseHeader {
                     },
                     goID: {
                         type: 'string',
-                        maxLength: 65,
+                        //Not a hard maxLength: a decoded over-long value must re-encode; encode flags it instead.
                         label: 'GoID',
                         contentEncoding: StringContentEncodingEnum.ASCII,
                         decode: (): void => {

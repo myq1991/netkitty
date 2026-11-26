@@ -158,8 +158,8 @@ export class SNMP extends BaseHeader {
                 version: {
                     type: 'integer',
                     label: 'Version',
-                    minimum: 0,
-                    maximum: 3,
+                    //A BER INTEGER (0 v1, 1 v2c, 3 v3): any decoded value must re-encode, so the bounds
+                    //are left open (a long INTEGER decodes to a large number), not the defined versions.
                     decode: function (this: SNMP): void {
                         const available: number = this.packet.length - this.startPos
                         if (available <= 0) return
@@ -269,8 +269,8 @@ export class SNMP extends BaseHeader {
                 //empty for the common request/response PDUs, which use the structured fields below.
                 pduRaw: {type: 'string', label: 'PDU Body', contentEncoding: StringContentEncodingEnum.HEX, hidden: true},
                 requestId: {type: 'integer', label: 'Request ID'},
-                errorStatus: {type: 'integer', label: 'Error Status', minimum: 0},
-                errorIndex: {type: 'integer', label: 'Error Index', minimum: 0},
+                errorStatus: {type: 'integer', label: 'Error Status'},
+                errorIndex: {type: 'integer', label: 'Error Index'},
                 variableBindings: {
                     type: 'array',
                     label: 'Variable Bindings',

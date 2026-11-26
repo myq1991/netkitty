@@ -323,7 +323,8 @@ test('decode(packet, linktype): a non-Ethernet root is selected by link type; de
         public match(): boolean { return !this.prevCodecModule }
     }
     const codec: Codec = new Codec([WifiRoot as any])
-    const bytes: Buffer = Buffer.from('0102030405', 'hex')
+    //At least a whole 14-octet Ethernet header: a shorter frame is left to raw (it could not re-encode).
+    const bytes: Buffer = Buffer.from('0102030405060708090a0b0c0d0e0f', 'hex')
     // linktype 230 selects the custom root.
     assert.strictEqual((await codec.decode(bytes, 230))[0].id, 'wifi-root')
     // No linktype → default Ethernet-first root (WifiRoot is keyed-only, not in the heuristic list).

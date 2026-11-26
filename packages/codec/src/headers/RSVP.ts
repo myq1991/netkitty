@@ -127,7 +127,7 @@ export class RSVP extends BaseHeader {
                 length: {
                     type: 'integer',
                     label: 'Length',
-                    minimum: 8,
+                    minimum: 0,
                     maximum: 65535,
                     decode: function (this: RSVP): void {
                         this.instance.length.setValue(BufferToUInt16(this.readBytes(6, 2)))
