@@ -46,7 +46,7 @@ function mutate(rng: () => number, base: Buffer): Buffer {
 //   2. encode must accept whatever decode produced: no raw crash (buffer bounds, undefined access, ...)
 //      and no Ajv rejection either. A header these fields cannot reproduce (a truncated fixed header,
 //      IPv4 IHL 0) is left to raw by its match(), and value fields carry no hard enum/minimum above the
-//      field floor, so the decoder never emits a tree the encoder refuses (N8).
+//      field floor, so the decoder never emits a tree the encoder refuses.
 //   3. re-decoding the encoded packet must never throw.
 test('fuzz: decode never throws; encode accepts every decoded tree; re-decode never throws', async (): Promise<void> => {
     const names: string[] = AllPacketFixtureNames()

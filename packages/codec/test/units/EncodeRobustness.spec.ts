@@ -185,7 +185,7 @@ test('a defaulted field is reported as exactly "Not Found" by every header (TLS 
     assert.ok(!messages.has('Not found'))
 })
 
-// N9: a field whose value selects how a layer is encoded must not accept a value that selects nothing.
+// A field whose value selects how a layer is encoded must not accept a value that selects nothing.
 // gelf.form is a closed set (decode only yields these three): an unknown form used to encode a 0-byte
 // GELF layer with no error, so the layer silently vanished on re-decode.
 test('GELF form is a closed enum; an unknown form is rejected instead of encoding an empty layer', async (): Promise<void> => {

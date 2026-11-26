@@ -60,7 +60,7 @@ test('IPv4 options must be padded to a full 32-bit word', async (): Promise<void
     assert.strictEqual(headerBytes % 4, 0, 'IPv4 header length must be a multiple of 4 (RFC 791)')
 })
 
-// N8: decode accepted these (as ipv4 with a version error) but re-encode threw "must be >= 20".
+// Decode accepted these (as ipv4 with a version error) but re-encode threw "must be >= 20".
 // IHL 1–4 re-encodes through the fields; IHL 0 (the encode "compute" sentinel) and a header shorter
 // than 20 bytes cannot, so they are left to raw and round-trip byte-exact.
 test('IPv4 with a bogus header length round-trips: IHL 4 through the fields, IHL 0 / short as raw', async (): Promise<void> => {

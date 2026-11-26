@@ -17,7 +17,7 @@ async function EncodeError(codec: Codec, inputs: {id: string, data: any}[]): Pro
     assert.fail('expected encode to throw CodecSchemaValidateError')
 }
 
-// N1: building a codec must not compile every protocol's Ajv validator (that was ~0.5 s of blocking
+// Building a codec must not compile every protocol's Ajv validator (that was ~0.5 s of blocking
 // work at construction). Validators are compiled on a protocol's first encode and cached per class.
 test('new Codec() compiles no validator; the first encode of a protocol compiles only its own', async (): Promise<void> => {
     const codec: Codec = new Codec()
@@ -48,7 +48,7 @@ test('a subclass of a built-in header compiles its own validator', async (): Pro
     await new Codec().encode(inputs)
 })
 
-// N7: the thrown validation error names the layer (id + position) and the field, and carries Ajv's
+// The thrown validation error names the layer (id + position) and the field, and carries Ajv's
 // own errors, so a UI can bind it to the exact input. The message is unchanged (Ajv's message).
 test('CodecSchemaValidateError carries layerId, layerIndex, path and the Ajv errors', async (): Promise<void> => {
     const error: CodecSchemaValidateError = await EncodeError(new Codec(), [{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: 'abc'}}])
@@ -124,7 +124,7 @@ function StringNodes(codec: Codec): {path: string, node: any}[] {
     return nodes
 }
 
-// N4: an address/number-string field is validated by what it is, not just by its length, and the
+// An address/number-string field is validated by what it is, not just by its length, and the
 // published schema shows the same constraint the encoder enforces (derived from contentEncoding).
 test('address and bigint fields publish and enforce format/pattern from their contentEncoding', async (): Promise<void> => {
     const codec: Codec = new Codec()

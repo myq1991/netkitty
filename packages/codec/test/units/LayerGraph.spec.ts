@@ -153,7 +153,7 @@ test('checkConsistency: a wrong ip.protocol is flagged and suggests the correct 
     assert.deepStrictEqual(issues[0].suggestion, {field: 'protocol', value: 6})
 })
 
-// N5: content-heuristic children were missing from the editor graph, so a layer the decoder
+// Content-heuristic children were missing from the editor graph, so a layer the decoder
 // recognizes (LLC/STP after an 802.3 frame, COTP after TPKT, …) could not be added from scratch.
 test('every protocol is reachable from eth through allowedNextLayers', (): void => {
     const reachable: Set<string> = new Set(['eth'])
@@ -224,7 +224,7 @@ test('known gap: many pre-existing edges do not re-decode when built from defaul
     assert.deepStrictEqual(failing, [])
 })
 
-// N3/C3: a discriminator the input leaves out is filled from the next layer (explicit values win).
+// A discriminator the input leaves out is filled from the next layer (explicit values win).
 test('encode fills an omitted etherType / protocol / nxt from the next layer', async (): Promise<void> => {
     const omitted: {packet: Buffer, errors: any[]} = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'udp', data: {}}])
     assert.strictEqual(omitted.packet.subarray(12, 14).toString('hex'), '0800')
