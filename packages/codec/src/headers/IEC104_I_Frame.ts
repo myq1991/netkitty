@@ -42,11 +42,13 @@ export class IEC104_I_Frame extends BaseHeader {
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
+            //Default 0x68: the start byte of every IEC 104 APDU, and what match() requires.
             startByte: {
                 type: 'integer',
                 label: 'Start Byte',
                 minimum: 0,
                 maximum: 255,
+                default: 104,
                 decode: (): void => {
                     this.instance.startByte.setValue(BufferToUInt8(this.readBytes(0, 1)))
                 },
@@ -54,8 +56,12 @@ export class IEC104_I_Frame extends BaseHeader {
                     this.writeBytes(0, UInt8ToBuffer(this.instance.startByte.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
                 }
             },
+            //The octet count after this field (control field + ASDU). Written as given; left out, it is
+            //what this layer writes after it, known once the whole APDU is encoded. Nothing is stored in
+            //the field until then: IOA tells a left-out length from a given one.
             apduLength: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'APDU Length',
                 minimum: 0,
                 maximum: 255,
@@ -63,7 +69,20 @@ export class IEC104_I_Frame extends BaseHeader {
                     this.instance.apduLength.setValue(BufferToUInt8(this.readBytes(1, 1)))
                 },
                 encode: (): void => {
-                    this.writeBytes(1, UInt8ToBuffer(this.instance.apduLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
+                    if (!this.isLeftOut(this.instance.apduLength)) {
+                        this.writeBytes(1, UInt8ToBuffer(this.instance.apduLength.getValue(0)))
+                        return
+                    }
+                    this.writeBytes(1, UInt8ToBuffer(0))
+                    this.addPostSelfEncodeHandler((): void => {
+                        let apduLength: number = this.length - 2
+                        if (apduLength > 255) {
+                            this.recordError(this.instance.apduLength.getPath(), 'Maximum value is 255')
+                            apduLength = 255
+                        }
+                        this.instance.apduLength.setValue(apduLength)
+                        this.writeBytes(1, UInt8ToBuffer(apduLength))
+                    })
                 }
             },
             controlField: {
@@ -5936,11 +5955,16 @@ export class IEC104_I_Frame extends BaseHeader {
                     }
                     const numberOfObject: number = this.instance.numberOfObject.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     const typeId: number = this.instance.messageTypeId.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                    const apduLength: number = this.instance.apduLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //A given APDU length spaces the objects (a crafted one misplaces them, as it would on the
+                    //wire). A left-out one is only known once the APDU is written, so the objects are then
+                    //spaced by the room the first one takes: its address and element, or for SQ=1 its
+                    //element alone (the single base address precedes the first element).
+                    const strideFromLength: boolean = !this.isLeftOut(this.instance.apduLength)
+                    const apduLength: number = this.instance.apduLength.getValue(0)
                     const ioaTotalLength: number = apduLength - 10
                     const ioaLength: number = ioaTotalLength / numberOfObject
                     const sq: number = this.instance.sqBit.getValue(0)
-                    const objectStride: number = sq === 1 ? (ioaTotalLength - 3) / numberOfObject : ioaLength
+                    let objectStride: number = sq === 1 ? (ioaTotalLength - 3) / numberOfObject : ioaLength
                     Loop: for (let i: number = 1; i <= numberOfObject; i++) {
                         const objectOffset: number = 12 + (i - 1) * objectStride
                         switch (typeId) {
@@ -7438,6 +7462,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 break Loop
                             }
                         }
+                        if (i === 1 && !strideFromLength) objectStride = this.length - 12 - (sq === 1 ? 3 : 0)
                     }
 
                 }

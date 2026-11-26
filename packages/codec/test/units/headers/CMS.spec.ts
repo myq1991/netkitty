@@ -4,6 +4,11 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+
+async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
+    return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+}
 
 // CMS (DL/T 2811-2024) over plain TCP:8102 — real captured frames. The APCH (Control Code / Service
 // Code / Frame Length) and the ASDU (ReqID + service data) decode per the standard's §6.1/§6.2.
@@ -124,4 +129,32 @@ test('CMS is not claimed for continuation segments or non-8102 traffic; truncati
     assert.ok(!contDecoded.some((l: CodecDecodeResult): boolean => l.id === 'cms'), 'a continuation segment (no APCH) is not CMS')
 
     await AssertDecodeSurvives(LoadPacket('cms/response-data').buffer.subarray(0, 40))
+})
+
+// Frame Length is the ASDU (ReqID + service data) this layer writes: left out, the captures re-encode to
+// their own bytes; given, it is written as is, 0 included.
+test('CMS computes Frame Length when it is left out and writes an explicit 0 as given', async (): Promise<void> => {
+    for (const name of ['cms/associate-request', 'cms/response-data']) {
+        const layers: CodecEncodeInput[] = await fixtureLayers(name)
+        delete layers[3].data.frameLength
+        assert.strictEqual((await codec.encode(layers)).packet.toString('hex'), LoadPacket(name).buffer.toString('hex'), name)
+    }
+    const layers: CodecEncodeInput[] = await fixtureLayers('cms/associate-request')
+    layers[3].data.frameLength = 0
+    const packet: Buffer = (await codec.encode(layers)).packet
+    assert.strictEqual(packet.readUInt16LE(packet.length - 15 + 2), 0, 'Frame Length 0 on the wire')
+    assert.strictEqual(packet.length, LoadPacket('cms/associate-request').buffer.length, 'the ASDU is still written in full')
+})
+
+// A CMS layer added with nothing filled in (PI defaults to 0x01) re-opens as CMS: no ReqID, so the empty
+// APCH-only frame of §6.3 with Frame Length 0; with a ReqID, Frame Length 2.
+test('CMS built from defaults re-decodes as CMS', async (): Promise<void> => {
+    for (const [data, frameLength] of [[{}, 0], [{reqId: 7}, 2]] as [object, number][]) {
+        const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 8102}}, {id: 'cms', data: data}])
+        const decoded: CodecDecodeResult[] = await codec.decode(packet)
+        AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'cms'])
+        const cms: any = Layer(decoded, 'cms').data
+        assert.strictEqual(cms.protocolType, 1)
+        assert.strictEqual(cms.frameLength, frameLength)
+    }
 })

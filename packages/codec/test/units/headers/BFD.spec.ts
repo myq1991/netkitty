@@ -4,6 +4,11 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
+
+async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
+    return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
+}
 
 // BFD Control (RFC 5880) on UDP 3784, session state Up, no auth — the 24-byte mandatory section.
 test('BFD Control (state Up): mandatory section decode + byte-perfect round-trip', async (): Promise<void> => {
@@ -70,4 +75,29 @@ test('BFD too-short UDP/3784 payload falls through to RawData', async (): Promis
 test('BFD truncated mid-section: decode survives without throwing', async (): Promise<void> => {
     const full: Buffer = LoadPacket('bfd/control-up').buffer
     await AssertDecodeSurvives(full.subarray(0, 50))
+})
+
+// Length is the whole Control packet: left out, the 24 mandatory bytes plus the authentication section
+// (both captures re-encode to their own bytes); given, it is written as is, 0 included.
+test('BFD computes Length when it is left out and writes an explicit 0 as given', async (): Promise<void> => {
+    for (const name of ['bfd/control-up', 'bfd/control-auth']) {
+        const layers: CodecEncodeInput[] = await fixtureLayers(name)
+        delete layers[3].data.length
+        assert.strictEqual((await codec.encode(layers)).packet.toString('hex'), LoadPacket(name).buffer.toString('hex'), name)
+    }
+    const layers: CodecEncodeInput[] = await fixtureLayers('bfd/control-auth')
+    layers[3].data.length = 0
+    const packet: Buffer = (await codec.encode(layers)).packet
+    assert.strictEqual(packet[packet.length - 30 + 3], 0, 'Length 0 on the wire')
+    assert.strictEqual(packet.subarray(packet.length - 6).toString('hex'), '010601616263', 'the auth section is still written')
+})
+
+// A BFD layer added with nothing filled in (version defaults to 1) re-opens as BFD with Length 24.
+test('BFD built from defaults re-decodes as BFD', async (): Promise<void> => {
+    const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'udp', data: {dstport: 3784}}, {id: 'bfd', data: {}}])
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
+    AssertLayers(decoded, ['eth', 'ipv4', 'udp', 'bfd'])
+    const bfd: any = Layer(decoded, 'bfd').data
+    assert.strictEqual(bfd.version, 1)
+    assert.strictEqual(bfd.length, 24)
 })

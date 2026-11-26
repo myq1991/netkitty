@@ -328,7 +328,14 @@ const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {}
  * Fields that re-encode to their original value when left out without being computed from the packet
  * (so they are deliberately not autoCalculated). Keyed `<layer>.<schema path>`; each entry says why.
  */
-const NOT_AUTO_CALCULATED: {[field: string]: string} = {}
+const NOT_AUTO_CALCULATED: {[field: string]: string} = {
+    //iec104/i-frame-unknown-typeid: an unknown type id leaves the ASDU unparsed in `raw`, which starts at the
+    //type id octet, so re-emitting raw writes these octets back. Encode computes none of them.
+    'IEC104_I_Frame.messageTypeId': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
+    'IEC104_I_Frame.numberOfObject': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
+    'IEC104_I_Frame.causeOfTransmission': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
+    'IEC104_I_Frame.asduAddressField': 'rewritten by the unparsed ASDU (raw) of an unknown type id'
+}
 
 /**
  * How to put an n-byte value into each byteAlignment field, on a well-formed base packet. Every
