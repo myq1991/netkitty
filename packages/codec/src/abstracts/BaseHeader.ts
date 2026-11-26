@@ -7,9 +7,9 @@ import {SortPostHandlers} from '../lib/SortPostHandlers'
 import {CodecData} from '../types/CodecData'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {FlexibleObject} from '../lib/FlexibleObject'
-import {Ajv, ErrorObject, ValidateFunction} from 'ajv'
+import {ValidateFunction} from 'ajv'
 import {HeaderTreeNode} from '../types/HeaderTreeNode'
-import {CodecSchemaValidateError} from '../errors/CodecSchemaValidateError'
+import {SchemaValidatorOf, SchemaValidateErrorOf} from '../lib/SchemaValidator'
 import {BufferToUInt8, BufferToUInt16, BufferToUInt32, BufferToInt8} from '../helper/BufferToNumber'
 import {UInt8ToBuffer, UInt16ToBuffer, UInt32ToBuffer, Int8ToBuffer} from '../helper/NumberToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -17,8 +17,6 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
-
-const CONSTRUCTOR_VALIDATE_KEY: string = '__validate'
 
 //Per-codec-class cached MATCH probe. Content-heuristic selection calls MATCH() on many candidates
 //per layer; each used to build a whole fresh instance (rebuilding the SCHEMA) just to run match().
@@ -97,21 +95,11 @@ export abstract class BaseHeader {
         return this.CODEC_INSTANCE.matchPriority
     }
 
+    //The JSON round-trip strips the decode/encode closures, leaving the declarative shell. The Ajv
+    //validator is no longer compiled here (it was, for every protocol, at `new Codec()`); validate()
+    //compiles it on first encode of that protocol.
     public static get PROTOCOL_SCHEMA(): ProtocolJSONSchema {
-        const schema: ProtocolJSONSchema = JSON.parse(JSON.stringify(this.CODEC_INSTANCE.SCHEMA))
-        if (!Object.hasOwn(this, CONSTRUCTOR_VALIDATE_KEY)) {
-            const validate: ValidateFunction = new Ajv({
-                strict: false,
-                useDefaults: true,
-                coerceTypes: true
-            }).compile(schema)
-            Object.defineProperty(this, CONSTRUCTOR_VALIDATE_KEY, {
-                enumerable: false,
-                configurable: false,
-                value: validate
-            })
-        }
-        return schema
+        return JSON.parse(JSON.stringify(this.CODEC_INSTANCE.SCHEMA))
     }
 
     public static MATCH(codecData: CodecData, codecModules: CodecModule[]): boolean {
@@ -762,22 +750,8 @@ export abstract class BaseHeader {
      * @param headerTreeNode
      */
     public validate(headerTreeNode: HeaderTreeNode): HeaderTreeNode {
-        let validate: ValidateFunction = this.constructor[CONSTRUCTOR_VALIDATE_KEY]
-        if (!validate) {
-            validate = new Ajv({
-                strict: false,
-                useDefaults: true,
-                coerceTypes: true
-            }).compile(this.SCHEMA)
-            this.constructor[CONSTRUCTOR_VALIDATE_KEY] = validate
-        }
-        const isValid: boolean = validate(headerTreeNode)
-        if (!isValid) {
-            let errorObject: ErrorObject | undefined | null
-            if (validate.errors) errorObject = validate.errors[0]
-            const errorMessage: string = errorObject?.message ? errorObject.message : 'Unknown Error'
-            throw new CodecSchemaValidateError(errorMessage)
-        }
+        const validate: ValidateFunction = SchemaValidatorOf(this.constructor, this.SCHEMA)
+        if (!validate(headerTreeNode)) throw SchemaValidateErrorOf(this.id, validate.errors)
         return headerTreeNode
     }
 

@@ -15,6 +15,8 @@ import {DissectionField, DissectionLayer} from './types/Dissection'
 import {FieldByteRange} from './abstracts/BaseHeader'
 import {ProtocolJSONSchema} from './schema/ProtocolJSONSchema'
 import {DemuxProducer, DemuxProducerKind} from './types/DemuxProducer'
+import {HeaderTreeNode} from './types/HeaderTreeNode'
+import {CodecSchemaValidateError} from './errors/CodecSchemaValidateError'
 import * as packetHeaders from './PacketHeaders'
 
 /**
@@ -313,14 +315,23 @@ export class Codec {
             postHandlers: []
         }
         const codecModules: CodecModule[] = []
-        for (const input of inputs) {
+        for (let layerIndex: number = 0; layerIndex < inputs.length; layerIndex++) {
+            const input: CodecEncodeInput = inputs[layerIndex]
             const codecModuleConstructor: CodecModuleConstructor | undefined = this.#codecConstructorById.get(input.id)
             if (!codecModuleConstructor) {
                 reports.push({id: input.id, path: '', message: `Unknown protocol id: ${input.id}`})
                 continue
             }
             const codecModule: CodecModule = codecModuleConstructor.CREATE_INSTANCE(codecData, codecModules)
-            codecModule.instance = new FlexibleObject(codecModule.validate(input.data))
+            let validated: HeaderTreeNode
+            try {
+                validated = codecModule.validate(input.data)
+            } catch (e) {
+                //Name the input layer by position too, so a caller can bind the error to its form.
+                if (e instanceof CodecSchemaValidateError) e.layerIndex = layerIndex
+                throw e
+            }
+            codecModule.instance = new FlexibleObject(validated)
             await codecModule.encode()
             reports.push(codecModule)
             codecData.startPos = codecModule.endPos
