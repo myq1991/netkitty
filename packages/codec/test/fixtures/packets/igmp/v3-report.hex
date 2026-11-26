@@ -1,0 +1,5 @@
+# IGMPv3 Membership Report (RFC 3376 §4.2, Type 0x22) over IPv4 with a Router Alert option (IHL 24): one
+# group record, CHANGE_TO_EXCLUDE_MODE for 224.0.0.252 with no sources; IGMP checksum 0xf901 (tshark:
+# Good). src 172.18.0.1, dst 224.0.0.22.
+# source: real capture, Wireshark sample capture bgpsec.pcap frame 1.
+01005e000016eeb14e946225080046c0002800004000010257e6ac120001e0000016940400002200f9010000000104000000e00000fc

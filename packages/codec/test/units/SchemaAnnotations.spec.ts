@@ -207,16 +207,10 @@ const CONSTRUCTED: {name: string, build: () => Promise<Buffer>}[] = [
     },
     {
         name: 'igmpv3 query',
-        build: async (): Promise<Buffer> => {
-            //The v3 query body is only emitted when the IP layer states how many bytes follow, so the
-            //total length stays explicit (20 IP + 12 query + 2 sources × 4).
-            const layers: Layers = withoutAutoCalculated([...(await fixtureLayers('igmp/v2-query')).slice(0, 2), {
-                id: 'igmp',
-                data: {type: 17, maxRespCode: 100, groupAddress: '0.0.0.0', resvSQRV: 2, qqic: 125, sources: '0a0000010a000002'}
-            }])
-            layers[1].data.length = 40
-            return (await codec.encode(layers)).packet
-        }
+        build: async (): Promise<Buffer> => build([...(await fixtureLayers('igmp/v2-query')).slice(0, 2), {
+            id: 'igmp',
+            data: {type: 17, maxRespCode: 100, groupAddress: '0.0.0.0', resvSQRV: 2, qqic: 125, sources: '0a0000010a000002'}
+        }])
     },
     {
         name: 'teredo with authentication',
