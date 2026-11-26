@@ -452,9 +452,18 @@ const NOT_AUTO_CALCULATED: {[field: string]: string} = {
     //iec104/i-frame-unknown-typeid: an unknown type id leaves the ASDU unparsed in `raw`, which starts at the
     //type id octet, so re-emitting raw writes these octets back. Encode computes none of them.
     'IEC104_I_Frame.messageTypeId': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
-    'IEC104_I_Frame.numberOfObject': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
     'IEC104_I_Frame.causeOfTransmission': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
     'IEC104_I_Frame.asduAddressField': 'rewritten by the unparsed ASDU (raw) of an unknown type id'
+}
+
+/**
+ * Corpus cases where an explicit zero legitimately re-encodes to the captured bytes: another field
+ * rewrites the octets it was written to. Keyed `<packet> · <field>`; each entry says why.
+ */
+const EXPLICIT_ZERO_EXCEPTIONS: {[packetField: string]: string} = {
+    //The unparsed ASDU (raw) of an unknown type id starts at the type id octet, so it writes the
+    //captured object count back over the given one.
+    'iec104/i-frame-unknown-typeid · IEC104_I_Frame.numberOfObject': 'rewritten by the unparsed ASDU (raw) of an unknown type id'
 }
 
 /**
@@ -644,6 +653,7 @@ test('autoCalculated: deleting the field reproduces the bytes of a real capture'
 test('autoCalculated: an explicit value, zero included, is written as given', async (): Promise<void> => {
     const failures: string[] = []
     const exercised: Set<string> = new Set()
+    const excepted: Set<string> = new Set()
     //Fields seen only with a value that has no zero to try (an enum string) or that is zero already
     //(e.g. AVP padding): nothing to probe, so they are not required to be exercised.
     const probeable: Set<string> = new Set()
@@ -670,8 +680,9 @@ test('autoCalculated: an explicit value, zero included, is written as given', as
                     failures.push(`${packet.name} · ${field}: encode threw: ${(e as Error).message}`)
                     continue
                 }
-                if (hex === packet.hex) failures.push(`${packet.name} · ${field}: explicit ${JSON.stringify(zero)} was recomputed`)
-                else exercised.add(field)
+                if (hex !== packet.hex) exercised.add(field)
+                else if (EXPLICIT_ZERO_EXCEPTIONS[`${packet.name} · ${field}`]) excepted.add(`${packet.name} · ${field}`)
+                else failures.push(`${packet.name} · ${field}: explicit ${JSON.stringify(zero)} was recomputed`)
             }
         }
     }
@@ -684,8 +695,10 @@ test('autoCalculated: an explicit value, zero included, is written as given', as
     }
     const unexercised: string[] = annotated('autoCalculated').map((a: {id: string, schemaPath: string}): string => `${a.id}.${a.schemaPath}`)
         .filter((field: string): boolean => !exercised.has(field) && (probeable.has(field) || !seen.has(field))).sort()
+    const stale: string[] = Object.keys(EXPLICIT_ZERO_EXCEPTIONS).filter((packetField: string): boolean => !excepted.has(packetField)).sort()
     assert.deepStrictEqual(failures, [], `explicit zero not written as given:\n  ${failures.join('\n  ')}`)
     assert.deepStrictEqual(unexercised, [], `autoCalculated field(s) whose explicit zero no well-formed packet checks:\n  ${unexercised.join('\n  ')}`)
+    assert.deepStrictEqual(stale, [], `EXPLICIT_ZERO_EXCEPTIONS entries whose zero now changes the bytes — remove them:\n  ${stale.join('\n  ')}`)
 })
 
 test('a field encode computes when it is left out is annotated autoCalculated', async (): Promise<void> => {

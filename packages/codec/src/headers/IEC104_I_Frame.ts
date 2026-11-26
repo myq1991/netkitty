@@ -29,6 +29,14 @@ export class IEC104_I_Frame extends BaseHeader {
     }
 
     /**
+     * The number of IOA items encode writes: one per information object (SQ=0) or element (SQ=1).
+     */
+    protected ioaItemCount(): number {
+        const ioa: unknown = this.instance.IOA.getValue([])
+        return Array.isArray(ioa) ? ioa.length : 0
+    }
+
+    /**
      * Write an information object's 3-octet address. SQ=0 frames carry a per-object address; SQ=1
      * frames carry a single base address (before the first element) with the rest implied by
      * incrementing, so only object 1 writes it.
@@ -184,8 +192,12 @@ export class IEC104_I_Frame extends BaseHeader {
                     this.writeBits(7, 1, 0, 1, bit)
                 }
             },
+            //The number of information objects (SQ=0) or elements (SQ=1). Written as given; left out, it
+            //is the number of IOA items, one per object or element in either structure. Encode writes
+            //every IOA item whatever this says, so a given count that differs is reported, not obeyed.
             numberOfObject: {
                 type: 'integer',
+                autoCalculated: true,
                 label: 'Number Of Object',
                 minimum: 0,
                 maximum: 127,
@@ -197,7 +209,22 @@ export class IEC104_I_Frame extends BaseHeader {
                     this.instance.numberOfObject.setValue(numberOfObject)
                 },
                 encode: (): void => {
-                    const numberOfObject: number = this.instance.numberOfObject.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    const items: number = this.ioaItemCount()
+                    if (!this.isLeftOut(this.instance.numberOfObject)) {
+                        const numberOfObject: number = this.instance.numberOfObject.getValue(0)
+                        //An unparsed ASDU (raw) rewrites this octet and carries no IOA items to count.
+                        if (numberOfObject !== items && !this.asduRawFallbackActive()) {
+                            this.recordError(this.instance.numberOfObject.getPath(), `Number of objects ${numberOfObject} differs from the ${items} IOA item(s), all of which are written`)
+                        }
+                        this.writeBits(7, 1, 1, 7, numberOfObject)
+                        return
+                    }
+                    let numberOfObject: number = items
+                    if (numberOfObject > 127) {
+                        this.recordError(this.instance.numberOfObject.getPath(), 'Maximum value is 127')
+                        numberOfObject = 127
+                    }
+                    this.instance.numberOfObject.setValue(numberOfObject)
                     this.writeBits(7, 1, 1, 7, numberOfObject)
                 }
             },
@@ -5956,7 +5983,8 @@ export class IEC104_I_Frame extends BaseHeader {
                         this.writeBytes(6, HexToBuffer(this.instance.raw.getValue().toString()))
                         return
                     }
-                    const numberOfObject: number = this.instance.numberOfObject.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //Every IOA item is written, whatever numberOfObject says (it is reported when it differs).
+                    const items: number = this.ioaItemCount()
                     const typeId: number = this.instance.messageTypeId.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     //A given APDU length spaces the objects (a crafted one misplaces them, as it would on the
                     //wire). A left-out one is only known once the APDU is written, so the objects are then
@@ -5965,10 +5993,10 @@ export class IEC104_I_Frame extends BaseHeader {
                     const strideFromLength: boolean = !this.isLeftOut(this.instance.apduLength)
                     const apduLength: number = this.instance.apduLength.getValue(0)
                     const ioaTotalLength: number = apduLength - 10
-                    const ioaLength: number = ioaTotalLength / numberOfObject
+                    const ioaLength: number = ioaTotalLength / items
                     const sq: number = this.instance.sqBit.getValue(0)
-                    let objectStride: number = sq === 1 ? (ioaTotalLength - 3) / numberOfObject : ioaLength
-                    Loop: for (let i: number = 1; i <= numberOfObject; i++) {
+                    let objectStride: number = sq === 1 ? (ioaTotalLength - 3) / items : ioaLength
+                    Loop: for (let i: number = 1; i <= items; i++) {
                         const objectOffset: number = 12 + (i - 1) * objectStride
                         switch (typeId) {
                             //单点信息 M_SP_NA_1 : SIQ

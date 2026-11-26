@@ -254,6 +254,76 @@ test('IEC104 I-frame built from defaults re-decodes as an I-frame', async (): Pr
     assert.strictEqual(frame.apduLength, 10)
 })
 
+async function encodeIFrame(data: HeaderTreeNode): Promise<CodecEncodeResult> {
+    return codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 2404}}, {id: 'IEC104_I_Frame', data: {
+        messageTypeId: 1, causeOfTransmission: 3, asduAddressField: 1, ...data
+    }}])
+}
+
+function singlePoint(address: number, SPI: number): HeaderTreeNode {
+    return {address: address, SPI: SPI, BL: 0, SB: 0, NT: 0, IV: 0}
+}
+
+function apduOf(result: CodecEncodeResult): string {
+    return result.packet.subarray(54).toString('hex')
+}
+
+function warnings(result: CodecEncodeResult): string[] {
+    return result.errors.filter((error: any): boolean => error.severity !== 'info').map((error: any): string => `${error.path}: ${error.message}`)
+}
+
+// The object count left out is the number of IOA items: one per object for SQ=0, one per element for
+// SQ=1 (the single base address is not an item of its own). Whether the APDU length is given or not,
+// the objects are spaced the same way.
+test('IEC104 computes the number of objects from the IOA items when it is left out', async (): Promise<void> => {
+    const sq0: CodecEncodeResult = await encodeIFrame({IOA: [singlePoint(1, 1), singlePoint(2, 1)]})
+    assert.strictEqual(apduOf(sq0), '6812000000000102030001000100000102000001', 'VSQ 0x02, two SIQ objects each with an address')
+    assert.deepStrictEqual(warnings(sq0), [])
+    const sq1: HeaderTreeNode = {sqBit: 1, IOA: [singlePoint(5, 1), singlePoint(6, 0), singlePoint(7, 1)]}
+    for (const apduLength of [undefined, 16]) {
+        const result: CodecEncodeResult = await encodeIFrame(apduLength === undefined ? sq1 : {...sq1, apduLength: apduLength})
+        assert.strictEqual(apduOf(result), '681000000000018303000100050000010001', `VSQ 0x83, base address 5 and three elements (apduLength ${apduLength})`)
+        assert.deepStrictEqual(warnings(result), [])
+        assert.deepStrictEqual((Layer(await codec.decode(result.packet), 'IEC104_I_Frame').data as any).IOA, sq1.IOA)
+    }
+})
+
+test('IEC104 recomputes the number of objects of every captured I-frame when it is left out', async (): Promise<void> => {
+    for (const name of ['iec104/i-frame', 'iec104/i-frame-sq1', 'iec104/i-frame-sq1-multi', 'iec104/i-frame-mdp-tb', 'iec104/i-frame-bsi', 'iec104/i-frame-sco-qu', 'iec104/i-frame-unknown-typeid']) {
+        for (const leaveOut of [['numberOfObject'], ['numberOfObject', 'apduLength']]) {
+            const layers: CodecEncodeInput[] = await fixtureLayers(name)
+            for (const field of leaveOut) delete layers[3].data[field]
+            const result: CodecEncodeResult = await codec.encode(layers)
+            assert.strictEqual(result.packet.toString('hex'), LoadPacket(name).buffer.toString('hex'), `${name} without ${leaveOut.join(', ')}`)
+            assert.deepStrictEqual(warnings(result), [], name)
+        }
+    }
+})
+
+// A given count is written as given, but it never drops or invents objects: every IOA item is written
+// and the mismatch is reported. A count above the items used to index past the end of IOA.
+test('IEC104 writes a given number of objects as given and still writes every IOA item', async (): Promise<void> => {
+    const IOA: HeaderTreeNode[] = [singlePoint(1, 1), singlePoint(2, 1)]
+    for (const [numberOfObject, vsq] of [[0, '00'], [3, '03'], [2, '02']] as [number, string][]) {
+        for (const apduLength of [undefined, 18]) {
+            const data: HeaderTreeNode = apduLength === undefined ? {numberOfObject: numberOfObject, IOA: IOA} : {numberOfObject: numberOfObject, apduLength: apduLength, IOA: IOA}
+            const result: CodecEncodeResult = await encodeIFrame(data)
+            assert.strictEqual(apduOf(result), `68120000000001${vsq}030001000100000102000001`, `numberOfObject ${numberOfObject}, apduLength ${apduLength}`)
+            assert.deepStrictEqual(warnings(result), numberOfObject === 2 ? [] : [`numberOfObject: Number of objects ${numberOfObject} differs from the 2 IOA item(s), all of which are written`])
+        }
+    }
+})
+
+// The count is a 7-bit field: more than 127 items are all written, the count is clamped and reported.
+test('IEC104 clamps a computed number of objects above 127 and reports it', async (): Promise<void> => {
+    const IOA: HeaderTreeNode[] = Array.from({length: 130}, (_: unknown, i: number): HeaderTreeNode => singlePoint(i + 1, 1))
+    const result: CodecEncodeResult = await encodeIFrame({IOA: IOA})
+    const apdu: Buffer = result.packet.subarray(54)
+    assert.strictEqual(apdu[7], 127, 'VSQ: SQ=0, count 127')
+    assert.strictEqual(apdu.length, 12 + 130 * 4, 'all 130 objects are written')
+    assert.deepStrictEqual(warnings(result), ['numberOfObject: Maximum value is 127', 'apduLength: Maximum value is 255'])
+})
+
 // A fuzzed I-frame (from iec104/i-frame-mdp-tb): type id 40 (M_EP_TF_1) with the CP56Time2a day and month
 // at 0. Its decoded tree failed encode validation ("IOA[0].SPI must have required property 'SPI'": no IOA
 // variant matched) because the type-40 variant required SPE bits (SIE/SIF) decode never fills, and the
