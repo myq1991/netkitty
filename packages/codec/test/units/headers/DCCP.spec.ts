@@ -117,3 +117,20 @@ test('DCCP with partial checksum coverage, and over IPv6, built with the checksu
         assert.strictEqual(dccp['dccp.checksum.status'], '1', `${name}: tshark checksum Good`)
     }
 })
+
+// Left out, Data Offset describes the header actually written: the header is zero-filled up to the word
+// it rounds to, so a DCCP layer built from nothing at all is a 12-byte header that decodes as DCCP.
+test('DCCP built with everything left out is a full 12-byte header that re-decodes as DCCP', async (): Promise<void> => {
+    const {packet}: CodecEncodeResult = await codec.encode([
+        {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
+        {id: 'ipv4', data: {sip: '192.0.2.1', dip: '192.0.2.2', protocol: 33}},
+        {id: 'dccp', data: {}}
+    ])
+    assert.strictEqual(packet.length, 34 + 12, 'Data Offset 3: a 12-byte header')
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
+    AssertLayers(decoded, ['eth', 'ipv4', 'dccp'])
+    const dccp: any = Layer(decoded, 'dccp').data
+    assert.strictEqual(dccp.dataOffset, 3)
+    assert.strictEqual(dccp.headerOptions, '000000', 'the 24-bit sequence number, zero')
+    assert.notStrictEqual(dccp.checksum, 0, 'checksum computed')
+})

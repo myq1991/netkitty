@@ -121,7 +121,8 @@ export class DCCP extends BaseHeader {
                 dstPort: this.fieldUInt('dstPort', 2, 2, 'Destination Port'),
                 //Data Offset (32-bit words) = the length of the whole DCCP header incl. options. Honored
                 //when supplied (a crafted datagram may lie); else derived from the fixed 9-byte prefix
-                //plus the verbatim headerOptions bytes, rounded up to a word.
+                //plus the verbatim headerOptions bytes, rounded up to a word, and the header is
+                //zero-filled up to that word so it is as long as the Data Offset says.
                 dataOffset: {
                     type: 'integer',
                     autoCalculated: true,
@@ -137,8 +138,9 @@ export class DCCP extends BaseHeader {
                         if (provided !== undefined && provided !== null) {
                             value = provided
                         } else {
-                            const optBytes: number = HexToBuffer(this.instance.headerOptions.getValue('')).length
-                            value = Math.ceil((9 + optBytes) / 4)
+                            const headerBytes: number = 9 + HexToBuffer(this.instance.headerOptions.getValue('')).length
+                            value = Math.ceil(headerBytes / 4)
+                            if (value * 4 > headerBytes) this.writeBytes(headerBytes, Buffer.alloc(value * 4 - headerBytes, 0))
                         }
                         if (value > 255) {
                             this.recordError(this.instance.dataOffset.getPath(), 'Maximum value is 255')
