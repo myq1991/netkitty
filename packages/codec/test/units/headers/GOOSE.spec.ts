@@ -408,3 +408,31 @@ test('GOOSE FLOATING-POINT forms other than FLOAT32 re-encode as captured until 
     const edited: string = (await codec.encode(decoded)).packet.toString('hex')
     assert.ok(edited.includes('87050840200000' + '8703080000'), `an edited value is written as FLOAT32 in ${edited}`)
 })
+
+//A goosePdu with the given child elements (hex) behind the baseline frame's eth + GOOSE header.
+function GooseFrameWithPduElements(elementsHex: string): Buffer {
+    const pdu: string = `61${(elementsHex.length / 2).toString(16).padStart(2, '0')}${elementsHex}`
+    const frame: Buffer = Buffer.concat([LoadPacket('goose/baseline').buffer.subarray(0, 14 + 8), Buffer.from(pdu, 'hex')])
+    frame.writeUInt16BE(8 + pdu.length / 2, 14 + 2)
+    return frame
+}
+
+test('GOOSE with malformed goosePdu BER stays raw and re-encodes as captured', async (): Promise<void> => {
+    //An allData item claiming more octets than allData holds.
+    const truncated: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithAllData('830101' + '8705080000')), 'goose')
+    assert.deepStrictEqual(Object.keys((truncated.data as any).goosePdu), ['raw'])
+    assert.ok(truncated.errors.some((e): boolean => e.path === 'goosePdu' && e.message.includes('runs past the octets available')), JSON.stringify(truncated.errors))
+})
+
+test('GOOSE whose elements are not the goosePdu fields in order, once each, stays raw', async (): Promise<void> => {
+    //Well-formed BER the fields cannot rebuild: an unknown [12] element, a repeated field, two fields swapped.
+    for (const elements of ['80016a' + '8c0100', '80016a' + '81023a98' + '81023a98', '80016a' + '820161' + '81016a']) {
+        const frame: Buffer = GooseFrameWithPduElements(elements)
+        const goose: CodecDecodeResult = Layer(await AssertRoundTrip(frame), 'goose')
+        assert.deepStrictEqual((goose.data as any).goosePdu, {raw: frame.subarray(14 + 8).toString('hex')}, elements)
+        assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu' && e.message.includes('not a goosePdu field')), JSON.stringify(goose.errors))
+    }
+    //Fields in order (goID and allData left out) still decode field by field.
+    const inOrder: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithPduElements('80016a' + '81023a98' + '820161')), 'goose')
+    assert.deepStrictEqual((inOrder.data as any).goosePdu, {gocbRef: 'j', timeAllowedtoLive: 15000, datSet: 'a'})
+})

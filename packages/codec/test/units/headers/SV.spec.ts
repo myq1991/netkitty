@@ -38,3 +38,14 @@ test('BUG5 SV smpMod must be decoded from tag 0x88, not smpRate tag 0x86', async
     assert.strictEqual(asdu.smpRate, 4096, 'smpRate (tag 0x86) sanity')
     assert.strictEqual(asdu.smpMod, 2, 'smpMod must come from tag 0x88 (=2), not mirror smpRate (=4096)')
 })
+
+test('SV: a savPdu cut short by Length stays raw instead of decoding with a shortened field', async (): Promise<void> => {
+    //noASDU 200 takes 2 octets: the savPdu outgrows the Length given and ends past it.
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('sv/smpmod').buffer)
+    const sv: any = Layer(decoded, 'sv').data
+    sv.svPdu.noASDU = 200
+    const encoded: Buffer = (await codec.encode(decoded)).packet
+    const cut: CodecDecodeResult = Layer(await AssertRoundTrip(encoded), 'sv')
+    assert.deepStrictEqual((cut.data as any).svPdu, {raw: encoded.subarray(14 + 8, 14 + sv.length).toString('hex'), seqASDU: []})
+    assert.ok(cut.errors.some((e: any): boolean => e.path === 'svPdu' && e.message.includes('runs past the octets available')), JSON.stringify(cut.errors))
+})

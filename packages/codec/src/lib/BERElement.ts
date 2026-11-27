@@ -69,6 +69,29 @@ export function ReadBERElements(buffer: Buffer): BERElement[] {
 }
 
 /**
+ * Why the BER elements filling `buffer` are not well-formed, or undefined when they are: every
+ * element, and every element inside a constructed one, is readable and ends inside its parent, and
+ * the elements fill each parent exactly.
+ * @param buffer
+ * @param base offset of `buffer` in the region reported on
+ * @constructor
+ */
+export function MalformedBER(buffer: Buffer, base: number = 0): string | undefined {
+    let offset: number = 0
+    while (offset < buffer.length) {
+        const element: BERElement | undefined = ReadBERElement(buffer, offset)
+        if (!element) return `no BER element can be read at offset ${base + offset}`
+        if (element.truncated) return `the BER element at offset ${base + offset} runs past the octets available`
+        if (element.constructed) {
+            const reason: string | undefined = MalformedBER(element.value, base + element.end - element.value.length)
+            if (reason) return reason
+        }
+        offset = element.end
+    }
+    return undefined
+}
+
+/**
  * Octets of the minimal BER length field for `length` content octets
  * @param length
  * @constructor

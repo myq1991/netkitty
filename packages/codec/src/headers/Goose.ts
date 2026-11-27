@@ -19,7 +19,7 @@ import {UInt32ToBERBuffer} from '../helper/NumberToBERBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
-import {BERElement, EncodeBERElement, MinimalBERLengthOctets, ReadBERElement, ReadBERElements} from '../lib/BERElement'
+import {BERElement, EncodeBERElement, MalformedBER, MinimalBERLengthOctets, ReadBERElement, ReadBERElements} from '../lib/BERElement'
 
 enum ItemDataType {
     Boolean = 'Boolean',
@@ -273,13 +273,20 @@ export class Goose extends BaseHeader {
                 label: 'GOOSE PDU',
                 decode: (): void => {
                     const available: number = Math.max(this.packet.length - this.startPos - 8, 0)
-                    const pdu: BERElement | undefined = ReadBERElement(this.readBytes(8, available, true), 0)
-                    //Consume exactly the goosePdu element's own span (tag + length + value). Anything after
-                    //it (Ethernet padding, trailing bytes) is not part of the goosePdu and must be left for
-                    //the next layer so it survives re-encode. Without a readable element the remaining bytes
-                    //are the goosePdu region surfaced as raw below.
-                    const goosePduRawHex: string = BufferToHex(this.readBytes(8, pdu ? pdu.end : available))
-                    this.#elements = pdu && pdu.constructed ? ReadBERElements(pdu.value) : []
+                    const region: Buffer = this.readBytes(8, available, true)
+                    const pdu: BERElement | undefined = ReadBERElement(region, 0)
+                    //The fields can only re-encode the goosePdu when its BER is well-formed (no element
+                    //runs past its parent, none is unreadable) and its elements are goosePdu fields in
+                    //order, each once. Otherwise the whole remaining region stays raw (its own end is as
+                    //unreliable as the rest) and re-emits as captured.
+                    const malformed: string | undefined = pdu && pdu.constructed ? MalformedBER(region.subarray(0, pdu.end)) ?? Goose.#unexpectedField(ReadBERElements(pdu.value)) : undefined
+                    if (malformed) this.recordError(this.instance.goosePdu.getPath(), `Malformed goosePdu, kept as raw: ${malformed}`)
+                    this.#elements = pdu && pdu.constructed && !malformed ? ReadBERElements(pdu.value) : []
+                    //Otherwise consume exactly the goosePdu element's own span (tag + length + value).
+                    //Anything after it (Ethernet padding, trailing bytes) is not part of the goosePdu and
+                    //must be left for the next layer so it survives re-encode. Without a readable element
+                    //the remaining bytes are the goosePdu region surfaced as raw below.
+                    const goosePduRawHex: string = BufferToHex(this.readBytes(8, pdu && !malformed ? pdu.end : available))
                     //Runs after every child field decode: if none produced structured content, the PDU is
                     //effectively unparsed - expose the raw bytes as a visible field so the analyst sees the
                     //malformed region instead of a deceptively-empty PDU. Otherwise record how the
@@ -860,6 +867,24 @@ export class Goose extends BaseHeader {
                 }
             }
         }
+    }
+
+    //Tags of the goosePdu fields in SEQUENCE order (IEC 61850-8-1 IECGoosePdu, [0] gocbRef to [11] allData)
+    static readonly #FIELD_TAGS: number[] = [0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0xAB]
+
+    /**
+     * Why the goosePdu child elements are not its fields in order, each at most once (an unknown tag,
+     * a repeated or out-of-order field), or undefined when they are
+     * @param elements
+     */
+    static #unexpectedField(elements: BERElement[]): string | undefined {
+        let previous: number = -1
+        for (const element of elements) {
+            const index: number = Goose.#FIELD_TAGS.indexOf(element.tag)
+            if (index <= previous) return `element ${element.tag.toString(16).padStart(2, '0')} is not a goosePdu field, or is repeated or out of order`
+            previous = index
+        }
+        return undefined
     }
 
     /**
