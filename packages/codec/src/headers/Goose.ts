@@ -272,13 +272,16 @@ export class Goose extends BaseHeader {
                 type: 'object',
                 label: 'GOOSE PDU',
                 decode: (): void => {
-                    const available: number = Math.max(this.packet.length - this.startPos - 8, 0)
+                    //Length bounds the goosePdu when the frame holds that many octets (see payloadEnd); a
+                    //goosePdu claiming more ends there. Otherwise it may run to the end of the bytes.
+                    const length: number = this.instance.length.getValue(0)
+                    const available: number = length >= 8 && this.startPos + length <= this.packet.length ? length - 8 : Math.max(this.packet.length - this.startPos - 8, 0)
                     const region: Buffer = this.readBytes(8, available, true)
                     const pdu: BERElement | undefined = ReadBERElement(region, 0)
                     //The fields can only re-encode the goosePdu when its BER is well-formed (no element
                     //runs past its parent, none is unreadable) and its elements are goosePdu fields in
-                    //order, each once. Otherwise the whole remaining region stays raw (its own end is as
-                    //unreliable as the rest) and re-emits as captured.
+                    //order, each once. Otherwise the whole region up to Length stays raw (its own end is
+                    //as unreliable as the rest) and re-emits as captured.
                     const malformed: string | undefined = pdu && pdu.constructed ? MalformedBER(region.subarray(0, pdu.end)) ?? Goose.#unexpectedField(ReadBERElements(pdu.value)) : undefined
                     if (malformed) this.recordError(this.instance.goosePdu.getPath(), `Malformed goosePdu, kept as raw: ${malformed}`)
                     this.#elements = pdu && pdu.constructed && !malformed ? ReadBERElements(pdu.value) : []
@@ -1351,5 +1354,13 @@ export class Goose extends BaseHeader {
     public match(): boolean {
         if (!this.prevCodecModule) return false
         return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x88b8)
+    }
+
+    public payloadEnd(): number | undefined {
+        //Length counts the octets from APPID on: the 8-octet header plus the goosePdu (IEC 61850-8-1).
+        //Bytes past it (Ethernet padding, a trailer) are not GOOSE. A Length shorter than the header
+        //sets no bound.
+        const length: number = this.instance.length.getValue(0)
+        return length >= 8 ? this.startPos + length : undefined
     }
 }

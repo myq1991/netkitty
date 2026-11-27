@@ -411,4 +411,12 @@ export class IEC61850SampledValues extends BaseHeader {
         if (!this.prevCodecModule) return false
         return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x88ba)
     }
+
+    public payloadEnd(): number | undefined {
+        //Length counts the octets from APPID on: the 8-octet header plus the savPdu (IEC 61850-9-2).
+        //Bytes past it (Ethernet padding, a trailer) are not SV. A Length shorter than the header sets
+        //no bound.
+        const length: number = this.instance.length.getValue(0)
+        return length >= 8 ? this.startPos + length : undefined
+    }
 }

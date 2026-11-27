@@ -274,11 +274,27 @@ test('BUG6 GOOSE allData wire BIT STRINGs of any length are kept, empty is repor
     await AssertRoundTrip(GooseFrameWithAllData('84020340' + '8403030000' + '840400000001' + '84028000'))
 })
 
-test('GOOSE: bytes trailing the goosePdu are left whole to raw, not partly swallowed', async (): Promise<void> => {
+test('GOOSE: bytes past Length are kept whole as a trailer, not partly swallowed by the goosePdu', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('goose/trailing-bytes').buffer)
-    AssertLayers(decoded, ['eth', 'goose', 'raw'])
+    AssertLayers(decoded, ['eth', 'goose', 'trailer'])
     assert.strictEqual(Layer(decoded, 'goose').data.length, 109)
-    assert.deepStrictEqual(Layer(decoded, 'raw').data, {data: '00000000'})
+    assert.deepStrictEqual(Layer(decoded, 'trailer').data, {data: '00000000'})
+})
+
+test('GOOSE: Length bounds the goosePdu; a Length past the frame or below the header sets no bound', async (): Promise<void> => {
+    //A goosePdu claiming more octets than Length leaves is cut at Length, so it is malformed and stays
+    //raw; the rest is the trailer.
+    const frame: Buffer = Buffer.concat([LoadPacket('goose/baseline').buffer, Buffer.from('a5a5a5a5', 'hex')])
+    frame.writeUInt16BE(145 - 1, 14 + 2)
+    const bounded: CodecDecodeResult[] = await AssertRoundTrip(frame)
+    AssertLayers(bounded, ['eth', 'goose', 'trailer'])
+    assert.strictEqual((Layer(bounded, 'goose').data as any).goosePdu.raw, frame.subarray(14 + 8, 14 + 144).toString('hex'))
+    assert.strictEqual(Layer(bounded, 'trailer').data.data, frame.subarray(14 + 144).toString('hex'))
+    //vlan/goose: Length 116 but the frame holds 46 octets of GOOSE.
+    AssertLayers(await AssertRoundTrip(LoadPacket('vlan/goose').buffer), ['eth', 'vlan', 'goose'])
+    const shortLength: Buffer = Buffer.from(frame)
+    shortLength.writeUInt16BE(7, 14 + 2)
+    AssertLayers(await AssertRoundTrip(shortLength), ['eth', 'goose', 'raw'])
 })
 
 test('GOOSE real captures with long-form lengths and fixed-width INTEGERs round-trip byte-for-byte', async (): Promise<void> => {
@@ -422,6 +438,18 @@ test('GOOSE with malformed goosePdu BER stays raw and re-encodes as captured', a
     const truncated: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithAllData('830101' + '8705080000')), 'goose')
     assert.deepStrictEqual(Object.keys((truncated.data as any).goosePdu), ['raw'])
     assert.ok(truncated.errors.some((e): boolean => e.path === 'goosePdu' && e.message.includes('runs past the octets available')), JSON.stringify(truncated.errors))
+})
+
+test('GOOSE: a malformed goosePdu stays raw up to Length, and the octets past Length are the trailer', async (): Promise<void> => {
+    //Random goosePdu content (a traffic generator's) whose Length ends 692 octets before the frame.
+    const fixture: Buffer = LoadPacket('goose/malformed-trailer').buffer
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(fixture)
+    AssertLayers(decoded, ['eth', 'goose', 'trailer'])
+    const goose: CodecDecodeResult = Layer(decoded, 'goose')
+    //Raw holds the whole region up to Length, not just the span the malformed goosePdu claims.
+    assert.deepStrictEqual((goose.data as any).goosePdu, {raw: fixture.subarray(14 + 8, 14 + 258).toString('hex')})
+    assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu' && e.message.startsWith('Malformed goosePdu, kept as raw')), JSON.stringify(goose.errors))
+    assert.strictEqual(Layer(decoded, 'trailer').data.data, fixture.subarray(14 + 258).toString('hex'))
 })
 
 test('GOOSE whose elements are not the goosePdu fields in order, once each, stays raw', async (): Promise<void> => {
