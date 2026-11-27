@@ -65,7 +65,8 @@ test('demux graph snapshot: full parent→child menu + discriminators', (): void
 test('ARP is a demux leaf: only RawData and Trailer follow, no phantom child from its protocol field', async (): Promise<void> => {
     assert.deepStrictEqual(nextIds('arp'), ['raw', 'trailer'])
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('arp/baseline').buffer)
-    const nonRaw: CodecDecodeResult[] = decoded.filter((l: CodecDecodeResult): boolean => l.id !== 'raw')
+    //Its Ethernet padding is a trailer.
+    const nonRaw: CodecDecodeResult[] = decoded.filter((l: CodecDecodeResult): boolean => l.id !== 'raw' && l.id !== 'trailer')
     assert.deepStrictEqual(nonRaw.map((l: CodecDecodeResult): string => l.id), ['eth', 'arp'])
     assert.deepStrictEqual(codec.checkConsistency(decoded), [])
 })

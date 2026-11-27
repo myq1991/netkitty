@@ -89,6 +89,17 @@ test('an 802.3 length bounds LLC, also behind 802.1Q, and a left-out length excl
     AssertLayers(await AssertRoundTrip(tagged.packet), ['eth', 'vlan', 'llc', 'stp', 'trailer'])
 })
 
+test('an Ethernet/IPv4 ARP packet ends after 28 octets: the padding is a trailer', async (): Promise<void> => {
+    const arp: Buffer = LoadPacket('arp/baseline').buffer
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(arp)
+    AssertLayers(decoded, ['eth', 'arp', 'trailer'])
+    assert.deepStrictEqual(Layer(decoded, 'trailer').data, {data: arp.subarray(42).toString('hex')})
+    //Other declared address sizes: the fixed 28-octet fields do not cover the packet, so no bound.
+    const otherSizes: Buffer = Buffer.from(arp)
+    otherSizes[14 + 4] = 8
+    assert.ok(!LayerIds(await AssertRoundTrip(otherSizes)).includes('trailer'))
+})
+
 test('nested IP layers each bound their own payload and keep their own trailer', async (): Promise<void> => {
     const {packet}: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {}},

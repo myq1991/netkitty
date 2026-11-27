@@ -23,7 +23,8 @@ import {IPv4ToBuffer} from '../helper/IPToBuffer'
  *
  * The 6-octet MAC and 4-octet IPv4 widths are fixed here (Ethernet + IPv4 ARP), independent of the
  * declared hardware/protocol sizes. Values are range-clamped rather than rejected. match() keys purely
- * on the parent's EtherType being 0x0806.
+ * on the parent's EtherType being 0x0806. When the declared sizes are 6 and 4, the bytes after the 28
+ * octets (Ethernet padding) decode as a `trailer` layer (see payloadEnd).
  */
 export class ARP extends BaseHeader {
 
@@ -234,6 +235,13 @@ export class ARP extends BaseHeader {
     public readonly name: string = 'Address Resolution Protocol'
 
     public readonly nickname: string = 'ARP'
+
+    public payloadEnd(): number | undefined {
+        //An Ethernet/IPv4 ARP packet ends after its 28 octets, so what follows is Ethernet padding. Other
+        //declared address sizes set no bound: the fixed-width fields do not cover such a packet.
+        const ethernetIPv4: boolean = this.instance.hardware.size.getValue() === 6 && this.instance.protocol.size.getValue() === 4
+        return ethernetIPv4 ? this.endPos : undefined
+    }
 
     public match(): boolean {
         if (!this.prevCodecModule) return false
