@@ -173,10 +173,10 @@ export class Goose extends BaseHeader {
      */
     static #encodingSchema(width: boolean = false, content: boolean = false): ProtocolFieldJSONSchema {
         const properties: Record<string, ProtocolFieldJSONSchema> = {
-            lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets'}
+            lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets', hidden: true}
         }
-        if (width) properties.width = {type: 'integer', minimum: 1, maximum: 9, label: 'Content Octets'}
-        if (content) properties.content = {type: 'string', contentEncoding: StringContentEncodingEnum.HEX, label: 'Content'}
+        if (width) properties.width = {type: 'integer', minimum: 1, maximum: 9, label: 'Content Octets', hidden: true}
+        if (content) properties.content = {type: 'string', contentEncoding: StringContentEncodingEnum.HEX, label: 'Content', hidden: true}
         return {type: 'object', label: 'Encoding', hidden: true, properties: properties}
     }
 
@@ -852,7 +852,7 @@ export class Goose extends BaseHeader {
                         label: 'Encoding',
                         hidden: true,
                         properties: {
-                            lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets'},
+                            lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets', hidden: true},
                             gocbRef: Goose.#encodingSchema(),
                             timeAllowedtoLive: Goose.#encodingSchema(true),
                             datSet: Goose.#encodingSchema(),

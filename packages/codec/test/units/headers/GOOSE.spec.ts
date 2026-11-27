@@ -359,6 +359,19 @@ test('GOOSE FLOAT32 values agree with tshark goose.float_value', {skip: !tsharkA
     }
 })
 
+test('GOOSE encoding hints are hidden, every node of them, in the published schema', (): void => {
+    const schema: any = codec.CODEC_SCHEMAS.find((entry: {id: string}): boolean => entry.id === 'goose')!.schema
+    const goosePdu: any = schema.properties.goosePdu.properties
+    const hints: any[] = [goosePdu.encoding, ...goosePdu.allData.items.anyOf.map((item: any): any => item.properties.encoding)]
+    const shown: string[] = []
+    const walk: (node: any, path: string) => void = (node: any, path: string): void => {
+        if (node.hidden !== true) shown.push(path)
+        for (const [key, child] of Object.entries(node.properties ?? {})) walk(child, `${path}.${key}`)
+    }
+    hints.forEach((hint: any, i: number): void => walk(hint, i ? `allData item ${i - 1} encoding` : 'goosePdu.encoding'))
+    assert.deepStrictEqual(shown, [])
+})
+
 function StripEncoding(value: any): any {
     if (Array.isArray(value)) return value.map(StripEncoding)
     if (!value || typeof value !== 'object') return value
