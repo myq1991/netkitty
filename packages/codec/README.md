@@ -188,6 +188,9 @@ so re-encode reproduces it. GOOSE records BER length forms and INTEGER widths th
 hidden `encoding` node (on `goosePdu` and on each `allData` item); encode uses them while the value still
 fits and falls back to the minimal form otherwise, and a tree without them encodes minimal. A GOOSE or SV
 PDU whose BER cannot be walked strictly is kept as `raw` (with an error) instead of being decoded partway.
+An `allData` item of a type GOOSE does not decode by field (binary-time, bcd, mMSString, array, …) is kept
+as `{dataType: 'Unknown', tag: '<identifier hex>', value: '<content hex>'}`, also inside a Structure, so it
+re-encodes as captured and can be edited as hex.
 
 ### The declarative shell vs. the imperative core
 

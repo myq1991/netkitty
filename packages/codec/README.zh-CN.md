@@ -175,7 +175,9 @@ IPv4(Total Length)、IPv6(Payload Length)、Ethernet / 802.1Q 的 802.3 长度�
 同一个值在协议里有多种字节写法时,解码会记下抓包实际用的那种,重新编码时照样写出。GOOSE 会把非最简的
 BER 长度形式和 INTEGER 宽度记在隐藏的 `encoding` 节点里(`goosePdu` 和每个 `allData` 项上都有);编码时
 只要值还放得下就沿用,放不下就退回最简形式;不带这些节点的树按最简形式编码。BER 无法严格解析的 GOOSE / SV
-PDU 整体保留为 `raw`(并记一条错误),不再解一半。
+PDU 整体保留为 `raw`(并记一条错误),不再解一半。GOOSE 不按字段解码的 `allData` 项类型(binary-time、bcd、
+mMSString、array 等)保留为 `{dataType: 'Unknown', tag: '<标识字节 hex>', value: '<内容 hex>'}`,Structure
+里嵌套的项也一样,所以能原样写回,也能按 hex 修改。
 
 ### 声明式外壳与命令式内核
 

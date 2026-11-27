@@ -36,7 +36,9 @@ enum ItemDataType {
     VISIBLESTRING = 'VISIBLE-STRING',
     TimeStamp = 'TimeStamp',
     Quality = 'Quality',
-    Structure = 'Structure'
+    Structure = 'Structure',
+    //A type this codec does not decode by field (binary-time, bcd, mMSString, array, …), kept as captured
+    Unknown = 'Unknown'
 }
 
 type BooleanDataItem = {
@@ -100,6 +102,13 @@ type StructureDataItem = {
     dataType: ItemDataType.Structure
     value: DataItem[]
 }
+type UnknownDataItem = {
+    dataType: ItemDataType.Unknown
+    //The BER identifier octets as hex (8c for binary-time [12], a1 for array [1], …)
+    tag: string
+    //The content octets as hex
+    value: string
+}
 
 /**
  * How a goosePdu element was encoded on the wire, where that differs from the form encode writes by
@@ -129,7 +138,8 @@ type DataItem = (BooleanDataItem |
     VISIBLESTRINGDataItem |
     TimeStampDataItem |
     QualityDataItem |
-    StructureDataItem) & {encoding?: ElementEncoding}
+    StructureDataItem |
+    UnknownDataItem) & {encoding?: ElementEncoding}
 
 export class Goose extends BaseHeader {
 
@@ -802,6 +812,33 @@ export class Goose extends BaseHeader {
                                         },
                                         encoding: Goose.#encodingSchema()
                                     }
+                                },
+                                //An item of a type this codec does not decode by field, kept as its tag and
+                                //content octets so it re-encodes as captured and can be edited as hex
+                                {
+                                    type: 'object',
+                                    label: ItemDataType.Unknown,
+                                    properties: {
+                                        dataType: {
+                                            type: 'string',
+                                            label: 'DataType',
+                                            enum: [ItemDataType.Unknown],
+                                            const: ItemDataType.Unknown,
+                                            hidden: true
+                                        },
+                                        tag: {
+                                            type: 'string',
+                                            label: 'Tag',
+                                            contentEncoding: StringContentEncodingEnum.HEX,
+                                            pattern: '^([0-9a-fA-F]{2}){1,4}$'
+                                        },
+                                        value: {
+                                            type: 'string',
+                                            label: 'Value',
+                                            contentEncoding: StringContentEncodingEnum.HEX
+                                        },
+                                        encoding: Goose.#encodingSchema()
+                                    }
                                 }
                             ]
                         },
@@ -1099,8 +1136,15 @@ export class Goose extends BaseHeader {
                     }
                 }
                     break
-                default:
-                    return
+                default: {
+                    //A type not decoded by field (binary-time [12], bcd [13], mMSString [16], array [1], …):
+                    //kept as its tag and content octets, so it re-encodes as captured instead of being dropped
+                    dataItem = {
+                        dataType: ItemDataType.Unknown,
+                        tag: Goose.#tagHex(dataElement.tag),
+                        value: value.toString('hex')
+                    }
+                }
             }
             const itemEncoding: ElementEncoding | undefined = Goose.#elementEncoding(dataElement, encoding)
             if (itemEncoding) dataItem.encoding = itemEncoding
@@ -1334,6 +1378,19 @@ export class Goose extends BaseHeader {
                         if (dataItem.value !== undefined && !Array.isArray(dataItem.value)) this.recordError(errorNodePath, 'Invalid Structure value, encoded as empty')
                         return EncodeBERElement(0xa2, Buffer.concat(this.encodeDataTLVItem(members)), encoding.lengthOctets)
                     }
+                    case ItemDataType.Unknown: {
+                        const tag: string = typeof dataItem.tag === 'string' ? dataItem.tag : ''
+                        if (!/^([0-9a-fA-F]{2}){1,4}$/.test(tag)) {
+                            this.recordError(`${errorNodePath}.tag`, 'Invalid tag, item ignored')
+                            return null
+                        }
+                        const content: string = typeof dataItem.value === 'string' ? dataItem.value : ''
+                        if (!/^([0-9a-fA-F]{2})*$/.test(content)) {
+                            this.recordError(`${errorNodePath}.value`, 'Invalid hex value, item ignored')
+                            return null
+                        }
+                        return EncodeBERElement(parseInt(tag, 16), Buffer.from(content, 'hex'), encoding.lengthOctets)
+                    }
                     default: {
                         this.recordError(errorNodePath, 'Invalid dataType, ignored')
                         return null
@@ -1341,6 +1398,17 @@ export class Goose extends BaseHeader {
                 }
             })
             .filter((value: Buffer | null): value is Buffer => !!value)
+    }
+
+    /**
+     * BER identifier octets as hex, from the tag number ReadBERElement builds (one octet per base-256 digit)
+     * @param tag
+     * @private
+     */
+    static #tagHex(tag: number): string {
+        const octets: number[] = []
+        for (let remaining: number = tag; !octets.length || remaining > 0; remaining = Math.floor(remaining / 256)) octets.unshift(remaining % 256)
+        return Buffer.from(octets).toString('hex')
     }
 
     public readonly id: string = 'goose'

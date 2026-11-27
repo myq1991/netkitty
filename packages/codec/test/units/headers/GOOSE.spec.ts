@@ -477,3 +477,59 @@ test('GOOSE whose elements are not the goosePdu fields in order, once each, stay
     const inOrder: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithPduElements('80016a' + '81023a98' + '820161')), 'goose')
     assert.deepStrictEqual((inOrder.data as any).goosePdu, {gocbRef: 'j', timeAllowedtoLive: 15000, datSet: 'a'})
 })
+
+// allData items of a type this codec does not decode by field (binary-time [12], bcd [13], mMSString
+// [16], array [1], a high-tag-number form, …) used to be dropped without a word, leaving fewer items than
+// numDatSetEntries and a shorter frame on re-encode. They are kept as {dataType: 'Unknown', tag, value}.
+test('GOOSE allData items of an unsupported type are kept as Unknown and re-encode as captured', async (): Promise<void> => {
+    const frame: Buffer = LoadPacket('goose/pms-minimal').buffer
+    const allData: number = frame.indexOf(0xab, 30)
+    const first: number = allData + 1 + ((frame[allData + 1] & 0x80) ? 1 + (frame[allData + 1] & 0x7f) : 1)
+    assert.strictEqual(frame[first], 0x87, 'the first item is a FLOAT32')
+    for (const tag of [0x8c, 0x8d, 0x90]) {
+        const patched: Buffer = Buffer.from(frame)
+        patched[first] = tag
+        const decoded: CodecDecodeResult[] = await AssertRoundTrip(patched)
+        const goose: any = Layer(decoded, 'goose')
+        assert.deepStrictEqual(goose.errors, [])
+        assert.strictEqual(goose.data.goosePdu.allData.length, goose.data.goosePdu.numDatSetEntries)
+        assert.deepStrictEqual(goose.data.goosePdu.allData[0], {dataType: 'Unknown', tag: tag.toString(16), value: frame.subarray(first + 2, first + 7).toString('hex')})
+        //With the GOOSE length left out the frame keeps its size.
+        const {packet}: {packet: Buffer} = await codec.encode(decoded.map((layer: CodecDecodeResult): any => {
+            const data: any = structuredClone(layer.data)
+            if (layer.id === 'goose') delete data.length
+            return {id: layer.id, data: data}
+        }))
+        assert.strictEqual(packet.toString('hex'), patched.toString('hex'))
+    }
+})
+
+test('GOOSE keeps constructed, high-tag-number and nested unsupported items, and a long-form length', async (): Promise<void> => {
+    //array [1] holding two booleans; a [33] primitive (9f21); a Structure whose second member is bcd [13];
+    //a binary-time [12] with a long-form length.
+    const items: string = 'a106' + '830101' + '830100' + '9f2102abcd' + 'a207' + '830101' + '8d020102' + '8c820002' + 'beef'
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(GooseFrameWithAllData(items))
+    const goose: any = Layer(decoded, 'goose')
+    //The frame carries allData only, so the other goosePdu fields are reported missing; allData itself is clean.
+    assert.deepStrictEqual(goose.errors.filter((error: any): boolean => error.path.startsWith('goosePdu.allData')), [])
+    assert.deepStrictEqual(goose.data.goosePdu.allData, [
+        {dataType: 'Unknown', tag: 'a1', value: '830101830100'},
+        {dataType: 'Unknown', tag: '9f21', value: 'abcd'},
+        {dataType: 'Structure', value: [{dataType: 'Boolean', value: true}, {dataType: 'Unknown', tag: '8d', value: '0102'}]},
+        {dataType: 'Unknown', tag: '8c', value: 'beef', encoding: {lengthOctets: 3}}
+    ])
+})
+
+test('GOOSE Unknown items can be edited as hex; an invalid tag or value is reported and not written', async (): Promise<void> => {
+    const edited: CodecDecodeResult = await RoundTripAllData([{dataType: 'Unknown', tag: '8c', value: '0102030405'}, {dataType: 'Boolean', value: true}])
+    assert.deepStrictEqual((edited.data as any).goosePdu.allData, [{dataType: 'Unknown', tag: '8c', value: '0102030405'}, {dataType: 'Boolean', value: true}])
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/baseline').buffer)
+    const goose: any = Layer(decoded, 'goose').data
+    delete goose.length
+    goose.goosePdu.allData = [{dataType: 'Unknown', tag: '8c', value: 'abc'}, {dataType: 'Boolean', value: false}]
+    const result = await codec.encode(decoded)
+    assert.ok(result.errors.some((error: any): boolean => error.id === 'goose' && /Invalid hex value/.test(error.message)), JSON.stringify(result.errors))
+    assert.deepStrictEqual((Layer(await codec.decode(result.packet), 'goose').data as any).goosePdu.allData, [{dataType: 'Boolean', value: false}])
+    goose.goosePdu.allData = [{dataType: 'Unknown', tag: 'zz', value: '00'}]
+    await assert.rejects(codec.encode(decoded), /pattern/, 'a malformed tag fails the schema pattern')
+})
