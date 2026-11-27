@@ -1,0 +1,160 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "00:22:15:56:0b:54",
+      "smac": "00:16:d1:00:09:05",
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 4,
+      "hdrLen": 20,
+      "dsfield": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "length": 96,
+      "id": 14946,
+      "flags": {
+        "rb": 0,
+        "df": 0,
+        "mf": 0
+      },
+      "fragOffset": 0,
+      "ttl": 255,
+      "protocol": 6,
+      "checksum": 41632,
+      "sip": "10.20.100.108",
+      "dip": "10.20.102.1"
+    },
+    "errors": []
+  },
+  {
+    "id": "tcp",
+    "data": {
+      "srcport": 2404,
+      "dstport": 46413,
+      "seq": 10379311,
+      "ack": 3453662511,
+      "hdrLen": 20,
+      "flags": {
+        "res": 0,
+        "ae": false,
+        "cwr": false,
+        "ece": false,
+        "urg": false,
+        "ack": true,
+        "push": true,
+        "rst": false,
+        "syn": false,
+        "fin": false
+      },
+      "window": 1980,
+      "checksum": 9460,
+      "urgPtr": 0
+    },
+    "errors": []
+  },
+  {
+    "id": "IEC104_I_Frame",
+    "data": {
+      "startByte": 104,
+      "apduLength": 14,
+      "controlField": "60001000",
+      "txSequence": 48,
+      "rxSequence": 8,
+      "apciType": "I-Format",
+      "messageTypeId": 47,
+      "sqBit": 0,
+      "numberOfObject": 1,
+      "causeOfTransmission": 7,
+      "positiveNegativeBit": 0,
+      "testBit": 0,
+      "originatorAddress": 0,
+      "asduAddressField": 10,
+      "IOA": [
+        {
+          "address": 12,
+          "RCS": 1,
+          "QU": 0,
+          "S_OR_E": 0
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "id": "IEC104_I_Frame",
+    "data": {
+      "startByte": 104,
+      "apduLength": 14,
+      "controlField": "62001000",
+      "txSequence": 49,
+      "rxSequence": 8,
+      "apciType": "I-Format",
+      "messageTypeId": 47,
+      "sqBit": 0,
+      "numberOfObject": 1,
+      "causeOfTransmission": 10,
+      "positiveNegativeBit": 0,
+      "testBit": 0,
+      "originatorAddress": 0,
+      "asduAddressField": 10,
+      "IOA": [
+        {
+          "address": 12,
+          "RCS": 1,
+          "QU": 0,
+          "S_OR_E": 0
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "id": "IEC104_I_Frame",
+    "data": {
+      "startByte": 104,
+      "apduLength": 22,
+      "controlField": "64001000",
+      "txSequence": 50,
+      "rxSequence": 8,
+      "apciType": "I-Format",
+      "messageTypeId": 32,
+      "sqBit": 0,
+      "numberOfObject": 1,
+      "causeOfTransmission": 3,
+      "positiveNegativeBit": 0,
+      "testBit": 0,
+      "originatorAddress": 0,
+      "asduAddressField": 10,
+      "IOA": [
+        {
+          "address": 12,
+          "VTI": 127,
+          "T": 0,
+          "OV": 0,
+          "BL": 0,
+          "SB": 0,
+          "NT": 0,
+          "IV": 0,
+          "Milliseconds": 36708,
+          "Minutes": 23,
+          "GEN": 0,
+          "MIN_IV": 0,
+          "Hours": 8,
+          "SU": 0,
+          "Day": 4,
+          "DOW": 4,
+          "Month": 7,
+          "Year": 13
+        }
+      ]
+    },
+    "errors": []
+  }
+]

@@ -1,4 +1,5 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
@@ -12,6 +13,41 @@ import {
     UInt32ToBuffer,
     UInt8ToBuffer
 } from '../helper/NumberToBuffer'
+
+/** The fields of a CP56Time2a time tag, as the time-tagged IOA items carry them. */
+type CP56Time2a = {
+    Milliseconds: number,
+    Minutes: number,
+    GEN: number,
+    MIN_IV: number,
+    Hours: number,
+    SU: number,
+    Day: number,
+    DOW: number,
+    Month: number,
+    Year: number
+}
+
+/** The schema of a CP56Time2a held as its own object (the two range times of F_SC_NB_1). */
+function cp56Time2aSchema(label: string): ProtocolFieldJSONSchema {
+    return {
+        type: 'object',
+        label: label,
+        properties: {
+            Milliseconds: {type: 'integer', label: 'Milliseconds', minimum: 0, maximum: 65535},
+            Minutes: {type: 'integer', label: 'Minute', minimum: 0, maximum: 63},
+            GEN: {type: 'integer', label: 'Reserved', minimum: 0, maximum: 1},
+            MIN_IV: {type: 'integer', label: 'Invalid Quality Flag', minimum: 0, maximum: 1},
+            Hours: {type: 'integer', label: 'Hour', minimum: 0, maximum: 31},
+            SU: {type: 'integer', label: 'Summer Time', minimum: 0, maximum: 1},
+            Day: {type: 'integer', label: 'Day Of The Month', minimum: 0, maximum: 31},
+            DOW: {type: 'integer', label: 'Day Of The Week', minimum: 0, maximum: 7},
+            Month: {type: 'integer', label: 'Month', minimum: 0, maximum: 15},
+            Year: {type: 'integer', label: 'Year', minimum: 0, maximum: 127}
+        },
+        required: ['Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
+    }
+}
 
 
 export class IEC104_I_Frame extends BaseHeader {
@@ -45,6 +81,42 @@ export class IEC104_I_Frame extends BaseHeader {
         const sq: number = this.instance.sqBit.getValue(0)
         if (sq === 1 && i > 1) return
         this.writeBytes(offset, buffer)
+    }
+
+    /**
+     * Read a 7-octet CP56Time2a (IEC 60870-5-4, IEC 60870-5-101 7.2.6.18) at `offset`: milliseconds (2
+     * octets, little-endian), minutes with GEN and IV in bits 7 and 8, hours with SU in bit 8, day of month
+     * with day of week in bits 6-8, month, year.
+     */
+    protected readCP56Time2a(offset: number): CP56Time2a {
+        return {
+            Milliseconds: this.readBytes(offset, 2).readUInt16LE(),
+            Minutes: this.readBits(offset + 2, 1, 2, 6),
+            GEN: this.readBits(offset + 2, 1, 1, 1),
+            MIN_IV: this.readBits(offset + 2, 1, 0, 1),
+            Hours: this.readBits(offset + 3, 1, 3, 5),
+            SU: this.readBits(offset + 3, 1, 0, 1),
+            Day: this.readBits(offset + 4, 1, 3, 5),
+            DOW: this.readBits(offset + 4, 1, 0, 3),
+            Month: this.readBits(offset + 5, 1, 4, 4),
+            Year: this.readBits(offset + 6, 1, 1, 7)
+        }
+    }
+
+    /**
+     * Write a 7-octet CP56Time2a at `offset`, the inverse of readCP56Time2a.
+     */
+    protected writeCP56Time2a(offset: number, time: CP56Time2a): void {
+        this.writeBytes(offset, UInt16ToBuffer(UInt16ToBuffer(time.Milliseconds).readUInt16LE()))
+        this.writeBits(offset + 2, 1, 2, 6, time.Minutes)
+        this.writeBits(offset + 2, 1, 1, 1, time.GEN)
+        this.writeBits(offset + 2, 1, 0, 1, time.MIN_IV)
+        this.writeBits(offset + 3, 1, 3, 5, time.Hours)
+        this.writeBits(offset + 3, 1, 0, 1, time.SU)
+        this.writeBits(offset + 4, 1, 3, 5, time.Day)
+        this.writeBits(offset + 4, 1, 0, 3, time.DOW)
+        this.writeBits(offset + 5, 1, 4, 4, time.Month)
+        this.writeBits(offset + 6, 1, 1, 7, time.Year)
     }
 
     public SCHEMA: ProtocolJSONSchema = {
@@ -1907,7 +1979,7 @@ export class IEC104_I_Frame extends BaseHeader {
                             },
                             required: ['address', 'GS', 'SL1', 'SL2', 'SL3', 'SIE', 'SIF', 'EI', 'BL', 'SB', 'NT', 'IV', 'Milliseconds_16', 'Milliseconds_56', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
                         },
-                        //带时标CP56time2a的继电器保护装置成组输出电路信息 M_EP_TF_1 = OCI + CP16Time2a +CP56Time2a
+                        //带时标CP56time2a的继电器保护装置成组输出电路信息 M_EP_TF_1 = OCI + QDP + CP16Time2a + CP56Time2a
                         {
                             type: 'object',
                             label: 'Packed Output Circuit Information Of Protection Equipment With CP56Time2a Time Tag',
@@ -3102,7 +3174,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Test Counter',
                                     minimum: 0,
-                                    maximum: 255
+                                    maximum: 65535
                                 },
                                 Milliseconds: {
                                     type: 'integer',
@@ -3320,7 +3392,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Length Of File',
                                     minimum: 0,
-                                    maximum: 255
+                                    maximum: 16777215
                                 },
                                 FRQ: {
                                     type: 'integer',
@@ -3350,15 +3422,15 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 NOS: {
                                     type: 'integer',
-                                    label: 'Name Of Segment',
+                                    label: 'Name Of Section',
                                     minimum: 0,
-                                    maximum: 65535
+                                    maximum: 255
                                 },
                                 LOF: {
                                     type: 'integer',
                                     label: 'Length Of File',
                                     minimum: 0,
-                                    maximum: 255
+                                    maximum: 16777215
                                 },
                                 SRQ: {
                                     type: 'integer',
@@ -3388,9 +3460,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 NOS: {
                                     type: 'integer',
-                                    label: 'Name Of Segment',
+                                    label: 'Name Of Section',
                                     minimum: 0,
-                                    maximum: 65535
+                                    maximum: 255
                                 },
                                 SCQ: {
                                     type: 'integer',
@@ -3420,9 +3492,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 NOS: {
                                     type: 'integer',
-                                    label: 'Name Of Segment',
+                                    label: 'Name Of Section',
                                     minimum: 0,
-                                    maximum: 65535
+                                    maximum: 255
                                 },
                                 LSQ: {
                                     type: 'integer',
@@ -3458,9 +3530,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 NOS: {
                                     type: 'integer',
-                                    label: 'Name Of Segment',
+                                    label: 'Name Of Section',
                                     minimum: 0,
-                                    maximum: 65535
+                                    maximum: 255
                                 },
                                 AFQ: {
                                     type: 'integer',
@@ -3490,9 +3562,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 NOS: {
                                     type: 'integer',
-                                    label: 'Name Of Segment',
+                                    label: 'Name Of Section',
                                     minimum: 0,
-                                    maximum: 65535
+                                    maximum: 255
                                 },
                                 LOS: {
                                     type: 'integer',
@@ -3528,11 +3600,11 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Length Of File',
                                     minimum: 0,
-                                    maximum: 65535
+                                    maximum: 16777215
                                 },
-                                LOS: {
+                                SOF: {
                                     type: 'integer',
-                                    label: 'Length Of Segment',
+                                    label: 'Status Of File',
                                     minimum: 0,
                                     maximum: 255
                                 },
@@ -3597,12 +3669,12 @@ export class IEC104_I_Frame extends BaseHeader {
                                     maximum: 127
                                 }
                             },
-                            required: ['address', 'NOF', 'LOF', 'LOS', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
+                            required: ['address', 'NOF', 'LOF', 'SOF', 'Milliseconds', 'Minutes', 'GEN', 'MIN_IV', 'Hours', 'SU', 'Day', 'DOW', 'Month', 'Year']
                         },
-                        //日志查询，请求存档文件 F_SC_NB_1 = NOF + SCQ
+                        //日志查询，请求存档文件 F_SC_NB_1 = NOF + CP56Time2a (range start) + CP56Time2a (range stop)
                         {
                             type: 'object',
-                            label: 'File Call Confirmation',
+                            label: 'Query Log, Request Archive File',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -3616,14 +3688,10 @@ export class IEC104_I_Frame extends BaseHeader {
                                     minimum: 0,
                                     maximum: 65535
                                 },
-                                SCQ: {
-                                    type: 'integer',
-                                    label: 'Select And Call Qualifier',
-                                    minimum: 0,
-                                    maximum: 255
-                                }
+                                RangeStartTime: cp56Time2aSchema('Range Start Time'),
+                                RangeStopTime: cp56Time2aSchema('Range Stop Time')
                             },
-                            required: ['address', 'NOF', 'SCQ']
+                            required: ['address', 'NOF', 'RangeStartTime', 'RangeStopTime']
                         }
 
                     ]
@@ -4747,28 +4815,29 @@ export class IEC104_I_Frame extends BaseHeader {
                                 IOA_arr.push(M_EP_TE_1)
                             }
                                 break
-                            //带时标CP56time2a的继电器保护装置成组输出电路信息 M_EP_TF_1 = OCI + CP16Time2a +CP56Time2a
+                            //带时标CP56time2a的继电器保护装置成组输出电路信息 M_EP_TF_1 = OCI + QDP + CP16Time2a + CP56Time2a
+                            //(IEC 60870-5-101): OCI and QDP are separate octets, 11 octets in all.
                             case 40: {
                                 const GC: number = this.readBits(objectOffset + 3, 1, 7, 1)
                                 const CL1: number = this.readBits(objectOffset + 3, 1, 6, 1)
                                 const CL2: number = this.readBits(objectOffset + 3, 1, 5, 1)
                                 const CL3: number = this.readBits(objectOffset + 3, 1, 4, 1)
-                                const EI: number = this.readBits(objectOffset + 3, 1, 4, 1)
-                                const BL: number = this.readBits(objectOffset + 3, 1, 3, 1)
-                                const SB: number = this.readBits(objectOffset + 3, 1, 2, 1)
-                                const NT: number = this.readBits(objectOffset + 3, 1, 1, 1)
-                                const IV: number = this.readBits(objectOffset + 3, 1, 0, 1)
-                                const Milliseconds_16: number = this.readBytes(objectOffset + 4, 2).readUInt16LE()
-                                const Milliseconds_56: number = this.readBytes(objectOffset + 6, 2).readUInt16LE()
-                                const Minutes: number = this.readBits(objectOffset + 8, 1, 2, 6)
-                                const GEN: number = this.readBits(objectOffset + 8, 1, 1, 1)
-                                const MIN_IV: number = this.readBits(objectOffset + 8, 1, 0, 1)
-                                const Hours: number = this.readBits(objectOffset + 9, 1, 3, 5)
-                                const SU: number = this.readBits(objectOffset + 9, 1, 0, 1)
-                                const Day: number = this.readBits(objectOffset + 10, 1, 3, 5)
-                                const DOW: number = this.readBits(objectOffset + 10, 1, 0, 3)
-                                const Month: number = this.readBits(objectOffset + 11, 1, 4, 4)
-                                const Year: number = this.readBits(objectOffset + 12, 1, 1, 7)
+                                const EI: number = this.readBits(objectOffset + 4, 1, 4, 1)
+                                const BL: number = this.readBits(objectOffset + 4, 1, 3, 1)
+                                const SB: number = this.readBits(objectOffset + 4, 1, 2, 1)
+                                const NT: number = this.readBits(objectOffset + 4, 1, 1, 1)
+                                const IV: number = this.readBits(objectOffset + 4, 1, 0, 1)
+                                const Milliseconds_16: number = this.readBytes(objectOffset + 5, 2).readUInt16LE()
+                                const Milliseconds_56: number = this.readBytes(objectOffset + 7, 2).readUInt16LE()
+                                const Minutes: number = this.readBits(objectOffset + 9, 1, 2, 6)
+                                const GEN: number = this.readBits(objectOffset + 9, 1, 1, 1)
+                                const MIN_IV: number = this.readBits(objectOffset + 9, 1, 0, 1)
+                                const Hours: number = this.readBits(objectOffset + 10, 1, 3, 5)
+                                const SU: number = this.readBits(objectOffset + 10, 1, 0, 1)
+                                const Day: number = this.readBits(objectOffset + 11, 1, 3, 5)
+                                const DOW: number = this.readBits(objectOffset + 11, 1, 0, 3)
+                                const Month: number = this.readBits(objectOffset + 12, 1, 4, 4)
+                                const Year: number = this.readBits(objectOffset + 13, 1, 1, 7)
                                 const M_EP_TF_1: {
                                     address: number,
                                     GC: number,
@@ -5577,18 +5646,19 @@ export class IEC104_I_Frame extends BaseHeader {
                             }
                                 break
                             //带时标CP56time2a的测试命令 C_TS_TA_1 = TSC + CP56time2a
+                            //TSC is a 16-bit test sequence counter (IEC 60870-5-104), so the element is 9 octets.
                             case 107: {
-                                const TSC: number = BufferToUInt8(this.readBytes(objectOffset + 3, 1))
-                                const Milliseconds: number = this.readBytes(objectOffset + 4, 2).readUInt16LE()
-                                const Minutes: number = this.readBits(objectOffset + 6, 1, 2, 6)
-                                const GEN: number = this.readBits(objectOffset + 6, 1, 1, 1)
-                                const MIN_IV: number = this.readBits(objectOffset + 6, 1, 0, 1)
-                                const Hours: number = this.readBits(objectOffset + 7, 1, 3, 5)
-                                const SU: number = this.readBits(objectOffset + 7, 1, 0, 1)
-                                const Day: number = this.readBits(objectOffset + 8, 1, 3, 5)
-                                const DOW: number = this.readBits(objectOffset + 8, 1, 0, 3)
-                                const Month: number = this.readBits(objectOffset + 9, 1, 4, 4)
-                                const Year: number = this.readBits(objectOffset + 10, 1, 1, 7)
+                                const TSC: number = this.readBytes(objectOffset + 3, 2).readUInt16LE()
+                                const Milliseconds: number = this.readBytes(objectOffset + 5, 2).readUInt16LE()
+                                const Minutes: number = this.readBits(objectOffset + 7, 1, 2, 6)
+                                const GEN: number = this.readBits(objectOffset + 7, 1, 1, 1)
+                                const MIN_IV: number = this.readBits(objectOffset + 7, 1, 0, 1)
+                                const Hours: number = this.readBits(objectOffset + 8, 1, 3, 5)
+                                const SU: number = this.readBits(objectOffset + 8, 1, 0, 1)
+                                const Day: number = this.readBits(objectOffset + 9, 1, 3, 5)
+                                const DOW: number = this.readBits(objectOffset + 9, 1, 0, 3)
+                                const Month: number = this.readBits(objectOffset + 10, 1, 4, 4)
+                                const Year: number = this.readBits(objectOffset + 11, 1, 1, 7)
                                 const C_TS_TA_1: {
                                     address: number,
                                     TSC: number,
@@ -5728,10 +5798,11 @@ export class IEC104_I_Frame extends BaseHeader {
                             }
                                 break
                             //文件已准备好 F_FR_NA_1 = NOF + LOF + FRQ
+                            //File transfer elements (IEC 60870-5-101): NOF is 2 octets, NOS 1 and LOF 3.
                             case 120: {
                                 const NOF: number = this.readBytes(objectOffset + 3, 2).readUInt16LE()
-                                const LOF: number = BufferToUInt8(this.readBytes(objectOffset + 5, 1))
-                                const FRQ: number = BufferToUInt8(this.readBytes(objectOffset + 6, 1))
+                                const LOF: number = this.readBytes(objectOffset + 5, 3).readUIntLE(0, 3)
+                                const FRQ: number = BufferToUInt8(this.readBytes(objectOffset + 8, 1))
                                 const F_FR_NA_1: {
                                     address: number,
                                     NOF: number,
@@ -5753,9 +5824,9 @@ export class IEC104_I_Frame extends BaseHeader {
                             //节点已准备好 F_SR_NA_1 = NOF + NOS + LOF + SRQ
                             case 121: {
                                 const NOF: number = this.readBytes(objectOffset + 3, 2).readUint16LE()
-                                const NOS: number = this.readBytes(objectOffset + 5, 2).readUint16LE()
-                                const LOF: number = BufferToUInt8(this.readBytes(objectOffset + 7, 1))
-                                const SRQ: number = BufferToUInt8(this.readBytes(objectOffset + 8, 1))
+                                const NOS: number = BufferToUInt8(this.readBytes(objectOffset + 5, 1))
+                                const LOF: number = this.readBytes(objectOffset + 6, 3).readUIntLE(0, 3)
+                                const SRQ: number = BufferToUInt8(this.readBytes(objectOffset + 9, 1))
                                 const F_SR_NA_1: {
                                     address: number,
                                     NOF: number,
@@ -5780,8 +5851,8 @@ export class IEC104_I_Frame extends BaseHeader {
                             //召唤目录，选择文件，召唤文件，选择节 F_SC_NA_1 = NOF + NOS + SCQ
                             case 122: {
                                 const NOF: number = this.readBytes(objectOffset + 3, 2).readUint16LE()
-                                const NOS: number = this.readBytes(objectOffset + 5, 2).readUint16LE()
-                                const SCQ: number = BufferToUInt8(this.readBytes(objectOffset + 7, 1))
+                                const NOS: number = BufferToUInt8(this.readBytes(objectOffset + 5, 1))
+                                const SCQ: number = BufferToUInt8(this.readBytes(objectOffset + 6, 1))
                                 const F_SC_NA_1: {
                                     address: number,
                                     NOF: number,
@@ -5803,9 +5874,9 @@ export class IEC104_I_Frame extends BaseHeader {
                             //最后的节，最后的段 F_LS_NA_1 = NOF + NOS + LSQ + CHS
                             case 123: {
                                 const NOF: number = this.readBytes(objectOffset + 3, 2).readUint16LE()
-                                const NOS: number = this.readBytes(objectOffset + 5, 2).readUint16LE()
-                                const LSQ: number = BufferToUInt8(this.readBytes(objectOffset + 7, 1))
-                                const CHS: number = BufferToUInt8(this.readBytes(objectOffset + 8, 1))
+                                const NOS: number = BufferToUInt8(this.readBytes(objectOffset + 5, 1))
+                                const LSQ: number = BufferToUInt8(this.readBytes(objectOffset + 6, 1))
+                                const CHS: number = BufferToUInt8(this.readBytes(objectOffset + 7, 1))
                                 const F_LS_NA_1: {
                                     address: number,
                                     NOF: number,
@@ -5830,8 +5901,8 @@ export class IEC104_I_Frame extends BaseHeader {
                             //确认文件，确认节 F_FA_NA_1 = NOF + NOS + AFQ
                             case 124: {
                                 const NOF: number = this.readBytes(objectOffset + 3, 2).readUint16LE()
-                                const NOS: number = this.readBytes(objectOffset + 5, 2).readUint16LE()
-                                const AFQ: number = BufferToUInt8(this.readBytes(objectOffset + 7, 1))
+                                const NOS: number = BufferToUInt8(this.readBytes(objectOffset + 5, 1))
+                                const AFQ: number = BufferToUInt8(this.readBytes(objectOffset + 6, 1))
                                 const F_FA_NA_1: {
                                     address: number,
                                     NOF: number,
@@ -5853,9 +5924,9 @@ export class IEC104_I_Frame extends BaseHeader {
                             //段 F_SG_NA_1 = NOF + NOS + LOS + Segment
                             case 125: {
                                 const NOF: number = this.readBytes(objectOffset + 3, 2).readUint16LE()
-                                const NOS: number = this.readBytes(objectOffset + 5, 2).readUint16LE()
-                                const LOS: number = BufferToUInt8(this.readBytes(objectOffset + 7, 1))
-                                const Segment: string = BufferToHex(this.readBytes(objectOffset + 8, LOS))
+                                const NOS: number = BufferToUInt8(this.readBytes(objectOffset + 5, 1))
+                                const LOS: number = BufferToUInt8(this.readBytes(objectOffset + 6, 1))
+                                const Segment: string = BufferToHex(this.readBytes(objectOffset + 7, LOS))
                                 const F_SG_NA_1: {
                                     address: number,
                                     NOF: number,
@@ -5880,18 +5951,18 @@ export class IEC104_I_Frame extends BaseHeader {
                             //目录 F_DR_TA_1 = NOF + LOF + SOF + CP56Time2a
                             case 126: {
                                 const NOF: number = this.readBytes(objectOffset + 3, 2).readUint16LE()
-                                const LOF: number = BufferToUInt16(this.readBytes(objectOffset + 5, 1))
-                                const SOF: number = BufferToUInt8(this.readBytes(objectOffset + 6, 1))
-                                const Milliseconds: number = this.readBytes(objectOffset + 7, 2).readUInt16LE()
-                                const Minutes: number = this.readBits(objectOffset + 9, 1, 2, 6)
-                                const GEN: number = this.readBits(objectOffset + 9, 1, 1, 1)
-                                const MIN_IV: number = this.readBits(objectOffset + 9, 1, 0, 1)
-                                const Hours: number = this.readBits(objectOffset + 10, 1, 3, 5)
-                                const SU: number = this.readBits(objectOffset + 10, 1, 0, 1)
-                                const Day: number = this.readBits(objectOffset + 11, 1, 3, 5)
-                                const DOW: number = this.readBits(objectOffset + 11, 1, 0, 3)
-                                const Month: number = this.readBits(objectOffset + 12, 1, 4, 4)
-                                const Year: number = this.readBits(objectOffset + 13, 1, 1, 7)
+                                const LOF: number = this.readBytes(objectOffset + 5, 3).readUIntLE(0, 3)
+                                const SOF: number = BufferToUInt8(this.readBytes(objectOffset + 8, 1))
+                                const Milliseconds: number = this.readBytes(objectOffset + 9, 2).readUInt16LE()
+                                const Minutes: number = this.readBits(objectOffset + 11, 1, 2, 6)
+                                const GEN: number = this.readBits(objectOffset + 11, 1, 1, 1)
+                                const MIN_IV: number = this.readBits(objectOffset + 11, 1, 0, 1)
+                                const Hours: number = this.readBits(objectOffset + 12, 1, 3, 5)
+                                const SU: number = this.readBits(objectOffset + 12, 1, 0, 1)
+                                const Day: number = this.readBits(objectOffset + 13, 1, 3, 5)
+                                const DOW: number = this.readBits(objectOffset + 13, 1, 0, 3)
+                                const Month: number = this.readBits(objectOffset + 14, 1, 4, 4)
+                                const Year: number = this.readBits(objectOffset + 15, 1, 1, 7)
                                 const F_DR_TA_1: {
                                     address: number,
                                     NOF: number,
@@ -5940,22 +6011,19 @@ export class IEC104_I_Frame extends BaseHeader {
                                 IOA_arr.push(F_DR_TA_1)
                             }
                                 break
-                            //日志查询，请求存档文件 F_SC_NB_1 = NOF + SCQ
+                            //日志查询，请求存档文件 F_SC_NB_1 = NOF + CP56Time2a (range start) + CP56Time2a (range stop)
                             case 127: {
-                                const NOF: number = this.readBytes(objectOffset + 3, 2).readUint16LE()
-                                const SCQ: number = BufferToUInt8(this.readBytes(objectOffset + 5, 1))
                                 const F_SC_NB_1: {
                                     address: number,
                                     NOF: number,
-                                    SCQ: number,
+                                    RangeStartTime: CP56Time2a,
+                                    RangeStopTime: CP56Time2a,
                                 } = {
-                                    address: 0,
-                                    NOF: 0,
-                                    SCQ: 0
+                                    address: buffer.readUintBE(0, 3),
+                                    NOF: this.readBytes(objectOffset + 3, 2).readUint16LE(),
+                                    RangeStartTime: this.readCP56Time2a(objectOffset + 5),
+                                    RangeStopTime: this.readCP56Time2a(objectOffset + 12)
                                 }
-                                F_SC_NB_1.address = buffer.readUintBE(0, 3)
-                                F_SC_NB_1.NOF = NOF
-                                F_SC_NB_1.SCQ = SCQ
                                 IOA_arr.push(F_SC_NB_1)
                             }
                                 break
@@ -6337,7 +6405,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 this.writeBytes(objectOffset + 5, UInt16ToBuffer(Milliseconds_buffer.readUInt16LE()))
                                 this.writeBits(objectOffset + 7, 1, 2, 6, IOA_message[i - 1].Minutes)
                                 this.writeBits(objectOffset + 7, 1, 1, 1, IOA_message[i - 1].GEN)
-                                this.writeBits(objectOffset + 6, 1, 0, 1, IOA_message[i - 1].MIN_IV)
+                                this.writeBits(objectOffset + 7, 1, 0, 1, IOA_message[i - 1].MIN_IV)
                                 this.writeBits(objectOffset + 8, 1, 3, 5, IOA_message[i - 1].Hours)
                                 this.writeBits(objectOffset + 8, 1, 0, 1, IOA_message[i - 1].SU)
                                 this.writeBits(objectOffset + 9, 1, 3, 5, IOA_message[i - 1].Day)
@@ -6670,7 +6738,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 this.writeBits(objectOffset + 13, 1, 1, 7, IOA_message[i - 1].Year)
                             }
                                 break
-                            //带时标CP56time2a的继电器保护装置成组输出电路信息 M_EP_TF_1 = OCI + CP16Time2a +CP56Time2a
+                            //带时标CP56time2a的继电器保护装置成组输出电路信息 M_EP_TF_1 = OCI + QDP + CP16Time2a + CP56Time2a
                             case 40: {
                                 const IOA_message: {
                                     address: number,
@@ -6703,24 +6771,24 @@ export class IEC104_I_Frame extends BaseHeader {
                                 this.writeBits(objectOffset + 3, 1, 6, 1, IOA_message[i - 1].CL1)
                                 this.writeBits(objectOffset + 3, 1, 5, 1, IOA_message[i - 1].CL2)
                                 this.writeBits(objectOffset + 3, 1, 4, 1, IOA_message[i - 1].CL3)
-                                this.writeBits(objectOffset + 3, 1, 4, 1, IOA_message[i - 1].EI)
-                                this.writeBits(objectOffset + 3, 1, 3, 1, IOA_message[i - 1].BL)
-                                this.writeBits(objectOffset + 3, 1, 2, 1, IOA_message[i - 1].SB)
-                                this.writeBits(objectOffset + 3, 1, 1, 1, IOA_message[i - 1].NT)
-                                this.writeBits(objectOffset + 3, 1, 0, 1, IOA_message[i - 1].IV)
+                                this.writeBits(objectOffset + 4, 1, 4, 1, IOA_message[i - 1].EI)
+                                this.writeBits(objectOffset + 4, 1, 3, 1, IOA_message[i - 1].BL)
+                                this.writeBits(objectOffset + 4, 1, 2, 1, IOA_message[i - 1].SB)
+                                this.writeBits(objectOffset + 4, 1, 1, 1, IOA_message[i - 1].NT)
+                                this.writeBits(objectOffset + 4, 1, 0, 1, IOA_message[i - 1].IV)
                                 const Milliseconds_16_buffer: Buffer = UInt16ToBuffer(IOA_message[i - 1].Milliseconds_16)
-                                this.writeBytes(objectOffset + 4, UInt16ToBuffer(Milliseconds_16_buffer.readUInt16LE()))
+                                this.writeBytes(objectOffset + 5, UInt16ToBuffer(Milliseconds_16_buffer.readUInt16LE()))
                                 const Milliseconds_56_buffer: Buffer = UInt16ToBuffer(IOA_message[i - 1].Milliseconds_56)
-                                this.writeBytes(objectOffset + 6, UInt16ToBuffer(Milliseconds_56_buffer.readUInt16LE()))
-                                this.writeBits(objectOffset + 8, 1, 2, 6, IOA_message[i - 1].Minutes)
-                                this.writeBits(objectOffset + 8, 1, 1, 1, IOA_message[i - 1].GEN)
-                                this.writeBits(objectOffset + 8, 1, 0, 1, IOA_message[i - 1].MIN_IV)
-                                this.writeBits(objectOffset + 9, 1, 3, 5, IOA_message[i - 1].Hours)
-                                this.writeBits(objectOffset + 9, 1, 0, 1, IOA_message[i - 1].SU)
-                                this.writeBits(objectOffset + 10, 1, 3, 5, IOA_message[i - 1].Day)
-                                this.writeBits(objectOffset + 10, 1, 0, 3, IOA_message[i - 1].DOW)
-                                this.writeBits(objectOffset + 11, 1, 4, 4, IOA_message[i - 1].Month)
-                                this.writeBits(objectOffset + 12, 1, 1, 7, IOA_message[i - 1].Year)
+                                this.writeBytes(objectOffset + 7, UInt16ToBuffer(Milliseconds_56_buffer.readUInt16LE()))
+                                this.writeBits(objectOffset + 9, 1, 2, 6, IOA_message[i - 1].Minutes)
+                                this.writeBits(objectOffset + 9, 1, 1, 1, IOA_message[i - 1].GEN)
+                                this.writeBits(objectOffset + 9, 1, 0, 1, IOA_message[i - 1].MIN_IV)
+                                this.writeBits(objectOffset + 10, 1, 3, 5, IOA_message[i - 1].Hours)
+                                this.writeBits(objectOffset + 10, 1, 0, 1, IOA_message[i - 1].SU)
+                                this.writeBits(objectOffset + 11, 1, 3, 5, IOA_message[i - 1].Day)
+                                this.writeBits(objectOffset + 11, 1, 0, 3, IOA_message[i - 1].DOW)
+                                this.writeBits(objectOffset + 12, 1, 4, 4, IOA_message[i - 1].Month)
+                                this.writeBits(objectOffset + 13, 1, 1, 7, IOA_message[i - 1].Year)
                             }
                                 break
                             //单命令 C_SC_NA_1 = SCO
@@ -7238,18 +7306,19 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const buf: Buffer = Buffer.alloc(3)
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
-                                this.writeBytes(objectOffset + 3, UInt8ToBuffer(IOA_message[i - 1].TSC))
+                                const TSC_buffer: Buffer = UInt16ToBuffer(IOA_message[i - 1].TSC)
+                                this.writeBytes(objectOffset + 3, UInt16ToBuffer(TSC_buffer.readUInt16LE()))
                                 const Milliseconds_buffer: Buffer = UInt16ToBuffer(IOA_message[i - 1].Milliseconds)
-                                this.writeBytes(objectOffset + 4, UInt16ToBuffer(Milliseconds_buffer.readUInt16LE()))
-                                this.writeBits(objectOffset + 6, 1, 2, 6, IOA_message[i - 1].Minutes)
-                                this.writeBits(objectOffset + 6, 1, 1, 1, IOA_message[i - 1].GEN)
-                                this.writeBits(objectOffset + 6, 1, 0, 1, IOA_message[i - 1].MIN_IV)
-                                this.writeBits(objectOffset + 7, 1, 3, 5, IOA_message[i - 1].Hours)
-                                this.writeBits(objectOffset + 7, 1, 0, 1, IOA_message[i - 1].SU)
-                                this.writeBits(objectOffset + 8, 1, 3, 5, IOA_message[i - 1].Day)
-                                this.writeBits(objectOffset + 8, 1, 0, 3, IOA_message[i - 1].DOW)
-                                this.writeBits(objectOffset + 9, 1, 4, 4, IOA_message[i - 1].Month)
-                                this.writeBits(objectOffset + 10, 1, 1, 7, IOA_message[i - 1].Year)
+                                this.writeBytes(objectOffset + 5, UInt16ToBuffer(Milliseconds_buffer.readUInt16LE()))
+                                this.writeBits(objectOffset + 7, 1, 2, 6, IOA_message[i - 1].Minutes)
+                                this.writeBits(objectOffset + 7, 1, 1, 1, IOA_message[i - 1].GEN)
+                                this.writeBits(objectOffset + 7, 1, 0, 1, IOA_message[i - 1].MIN_IV)
+                                this.writeBits(objectOffset + 8, 1, 3, 5, IOA_message[i - 1].Hours)
+                                this.writeBits(objectOffset + 8, 1, 0, 1, IOA_message[i - 1].SU)
+                                this.writeBits(objectOffset + 9, 1, 3, 5, IOA_message[i - 1].Day)
+                                this.writeBits(objectOffset + 9, 1, 0, 3, IOA_message[i - 1].DOW)
+                                this.writeBits(objectOffset + 10, 1, 4, 4, IOA_message[i - 1].Month)
+                                this.writeBits(objectOffset + 11, 1, 1, 7, IOA_message[i - 1].Year)
                             }
                                 break
                             //归一化测量值 P_ME_NA_1 = NVA + QPM
@@ -7337,8 +7406,10 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
-                                this.writeBytes(objectOffset + 5, UInt8ToBuffer(IOA_message[i - 1].LOF))
-                                this.writeBytes(objectOffset + 6, UInt8ToBuffer(IOA_message[i - 1].FRQ))
+                                const LOF: Buffer = Buffer.alloc(3)
+                                LOF.writeUIntLE(IOA_message[i - 1].LOF, 0, 3)
+                                this.writeBytes(objectOffset + 5, LOF)
+                                this.writeBytes(objectOffset + 8, UInt8ToBuffer(IOA_message[i - 1].FRQ))
                             }
                                 break
                             //节点已准备好 F_SR_NA_1 = NOF + NOS + LOF + SRQ
@@ -7355,9 +7426,11 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
-                                this.writeBytes(objectOffset + 5, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOS).readUInt16LE()))
-                                this.writeBytes(objectOffset + 7, UInt8ToBuffer(IOA_message[i - 1].LOF))
-                                this.writeBytes(objectOffset + 8, UInt8ToBuffer(IOA_message[i - 1].SRQ))
+                                this.writeBytes(objectOffset + 5, UInt8ToBuffer(IOA_message[i - 1].NOS))
+                                const LOF: Buffer = Buffer.alloc(3)
+                                LOF.writeUIntLE(IOA_message[i - 1].LOF, 0, 3)
+                                this.writeBytes(objectOffset + 6, LOF)
+                                this.writeBytes(objectOffset + 9, UInt8ToBuffer(IOA_message[i - 1].SRQ))
                             }
                                 break
                             //召唤目录，选择文件，召唤文件，选择节 F_SC_NA_1 = NOF + NOS + SCQ
@@ -7372,9 +7445,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const buf: Buffer = Buffer.alloc(3)
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
-                                this.writeBytes(objectOffset + 3, UInt16ToBuffer(IOA_message[i - 1].NOF))
-                                this.writeBytes(objectOffset + 5, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOS).readUInt16LE()))
-                                this.writeBytes(objectOffset + 7, UInt8ToBuffer(IOA_message[i - 1].SCQ))
+                                this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
+                                this.writeBytes(objectOffset + 5, UInt8ToBuffer(IOA_message[i - 1].NOS))
+                                this.writeBytes(objectOffset + 6, UInt8ToBuffer(IOA_message[i - 1].SCQ))
                             }
                                 break
                             //最后的节，最后的段 F_LS_NA_1 = NOF + NOS + LSQ + CHS
@@ -7391,9 +7464,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
-                                this.writeBytes(objectOffset + 5, UInt16ToBuffer(IOA_message[i - 1].NOS))
-                                this.writeBytes(objectOffset + 7, UInt8ToBuffer(IOA_message[i - 1].LSQ))
-                                this.writeBytes(objectOffset + 8, UInt8ToBuffer(IOA_message[i - 1].CHS))
+                                this.writeBytes(objectOffset + 5, UInt8ToBuffer(IOA_message[i - 1].NOS))
+                                this.writeBytes(objectOffset + 6, UInt8ToBuffer(IOA_message[i - 1].LSQ))
+                                this.writeBytes(objectOffset + 7, UInt8ToBuffer(IOA_message[i - 1].CHS))
                             }
                                 break
                             //确认文件，确认节 F_FA_NA_1 = NOF + NOS + AFQ
@@ -7409,8 +7482,8 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
-                                this.writeBytes(objectOffset + 5, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOS).readUInt16LE()))
-                                this.writeBytes(objectOffset + 7, UInt8ToBuffer(IOA_message[i - 1].AFQ))
+                                this.writeBytes(objectOffset + 5, UInt8ToBuffer(IOA_message[i - 1].NOS))
+                                this.writeBytes(objectOffset + 6, UInt8ToBuffer(IOA_message[i - 1].AFQ))
                             }
                                 break
                             //段 F_SG_NA_1 = NOF + NOS + LOS + Segment
@@ -7427,9 +7500,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
-                                this.writeBytes(objectOffset + 5, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOS).readUInt16LE()))
-                                this.writeBytes(objectOffset + 7, UInt8ToBuffer(IOA_message[i - 1].LOS))
-                                this.writeBytes(objectOffset + 8, HexToBuffer(IOA_message[i - 1].Segment))
+                                this.writeBytes(objectOffset + 5, UInt8ToBuffer(IOA_message[i - 1].NOS))
+                                this.writeBytes(objectOffset + 6, UInt8ToBuffer(IOA_message[i - 1].LOS))
+                                this.writeBytes(objectOffset + 7, HexToBuffer(IOA_message[i - 1].Segment))
                             }
                                 break
                             //目录 F_DR_TA_1 = NOF + LOF + SOF + CP56Time2a
@@ -7455,39 +7528,46 @@ export class IEC104_I_Frame extends BaseHeader {
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
                                 this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
-                                this.writeBytes(objectOffset + 5, UInt8ToBuffer(IOA_message[i - 1].LOF))
-                                this.writeBytes(objectOffset + 6, UInt8ToBuffer(IOA_message[i - 1].SOF))
+                                const LOF: Buffer = Buffer.alloc(3)
+                                LOF.writeUIntLE(IOA_message[i - 1].LOF, 0, 3)
+                                this.writeBytes(objectOffset + 5, LOF)
+                                this.writeBytes(objectOffset + 8, UInt8ToBuffer(IOA_message[i - 1].SOF))
                                 const Milliseconds_buffer: Buffer = UInt16ToBuffer(IOA_message[i - 1].Milliseconds)
-                                this.writeBytes(objectOffset + 7, UInt16ToBuffer(Milliseconds_buffer.readUInt16LE()))
-                                this.writeBits(objectOffset + 9, 1, 2, 6, IOA_message[i - 1].Minutes)
-                                this.writeBits(objectOffset + 9, 1, 1, 1, IOA_message[i - 1].GEN)
-                                this.writeBits(objectOffset + 9, 1, 0, 1, IOA_message[i - 1].MIN_IV)
-                                this.writeBits(objectOffset + 10, 1, 3, 5, IOA_message[i - 1].Hours)
-                                this.writeBits(objectOffset + 10, 1, 0, 1, IOA_message[i - 1].SU)
-                                this.writeBits(objectOffset + 11, 1, 3, 5, IOA_message[i - 1].Day)
-                                this.writeBits(objectOffset + 11, 1, 0, 3, IOA_message[i - 1].DOW)
-                                this.writeBits(objectOffset + 12, 1, 4, 4, IOA_message[i - 1].Month)
-                                this.writeBits(objectOffset + 13, 1, 1, 7, IOA_message[i - 1].Year)
+                                this.writeBytes(objectOffset + 9, UInt16ToBuffer(Milliseconds_buffer.readUInt16LE()))
+                                this.writeBits(objectOffset + 11, 1, 2, 6, IOA_message[i - 1].Minutes)
+                                this.writeBits(objectOffset + 11, 1, 1, 1, IOA_message[i - 1].GEN)
+                                this.writeBits(objectOffset + 11, 1, 0, 1, IOA_message[i - 1].MIN_IV)
+                                this.writeBits(objectOffset + 12, 1, 3, 5, IOA_message[i - 1].Hours)
+                                this.writeBits(objectOffset + 12, 1, 0, 1, IOA_message[i - 1].SU)
+                                this.writeBits(objectOffset + 13, 1, 3, 5, IOA_message[i - 1].Day)
+                                this.writeBits(objectOffset + 13, 1, 0, 3, IOA_message[i - 1].DOW)
+                                this.writeBits(objectOffset + 14, 1, 4, 4, IOA_message[i - 1].Month)
+                                this.writeBits(objectOffset + 15, 1, 1, 7, IOA_message[i - 1].Year)
                             }
                                 break
-                            //日志查询，请求存档文件 F_SC_NB_1 = NOF + SCQ
+                            //日志查询，请求存档文件 F_SC_NB_1 = NOF + CP56Time2a (range start) + CP56Time2a (range stop)
                             case 127: {
                                 const IOA_message: {
                                     address: number,
                                     NOF: number,
-                                    SCQ: number,
+                                    RangeStartTime: CP56Time2a,
+                                    RangeStopTime: CP56Time2a,
                                 }[] = this.instance.IOA.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                                 const address_LE: number = IOA_message[i - 1].address
                                 const buf: Buffer = Buffer.alloc(3)
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
-                                this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readInt16LE()))
-                                this.writeBytes(objectOffset + 3, UInt8ToBuffer(IOA_message[i - 1].SCQ))
+                                this.writeBytes(objectOffset + 3, UInt16ToBuffer(UInt16ToBuffer(IOA_message[i - 1].NOF).readUInt16LE()))
+                                this.writeCP56Time2a(objectOffset + 5, IOA_message[i - 1].RangeStartTime)
+                                this.writeCP56Time2a(objectOffset + 12, IOA_message[i - 1].RangeStopTime)
                             }
                                 break
                             default: {
-                                const Data: string = this.instance.IOA.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                                this.writeBytes(6, HexToBuffer(Data))
+                                //No element layout for this type id, so the IOA items cannot be written. The
+                                //unparsed ASDU (raw), when given, is written instead, as with no items.
+                                const raw: string = `${this.instance.raw.getValue('')}`
+                                if (raw) this.writeBytes(6, HexToBuffer(raw))
+                                this.recordError(this.instance.IOA.getPath(), `Type id ${typeId} has no element layout: the IOA items are not written${raw ? ', the unparsed ASDU (raw) is' : ''}`, 'error')
                                 break Loop
                             }
                         }
