@@ -173,13 +173,21 @@ become a `raw` layer and decode can never dead-end.
 
 ### Padding and trailers
 
-IPv4 (Total Length), IPv6 (Payload Length) and an Ethernet / 802.1Q 802.3 length bound the payload they
-carry. Bytes past that end — Ethernet padding up to the 60-octet minimum frame, or a trailer a device
+IPv4 (Total Length), IPv6 (Payload Length), an Ethernet / 802.1Q 802.3 length and the GOOSE / Sampled
+Values Length bound the payload they carry, and an Ethernet/IPv4 ARP packet ends after its 28 octets. Bytes past that end — Ethernet padding up to the 60-octet minimum frame, or a trailer a device
 appended — are not given to the layers above; they become a `trailer` layer at the end of the list
 (`{data: '<hex>'}`, `protocol: false`). A length of 0, one longer than the bytes captured, or one shorter
 than its own header sets no bound. On encode, `trailer` bytes are written after every other layer and
 after every computed length and checksum, so a left-out length or checksum never counts them; append
 `{id: 'trailer', data: {data: '0000…'}}` to pad a frame you build.
+
+### Captured encodings
+
+Where a protocol allows more than one byte form for the same value, decode keeps what the capture used
+so re-encode reproduces it. GOOSE records BER length forms and INTEGER widths that are not minimal in a
+hidden `encoding` node (on `goosePdu` and on each `allData` item); encode uses them while the value still
+fits and falls back to the minimal form otherwise, and a tree without them encodes minimal. A GOOSE or SV
+PDU whose BER cannot be walked strictly is kept as `raw` (with an error) instead of being decoded partway.
 
 ### The declarative shell vs. the imperative core
 
