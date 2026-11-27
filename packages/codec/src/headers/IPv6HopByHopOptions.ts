@@ -80,6 +80,9 @@ type Custom = {
     data: string
 }
 
+//Value octets of the options whose item has a fixed-size value, by option type
+const FIXED_OPTION_LENGTHS: Record<number, number> = {0x04: 1, 0x05: 2, 0x07: 8, 0x0C: 6, 0x0D: 4, 0x8A: 16}
+
 export class IPv6HopByHopOptions extends BaseHeader {
 
     //Byte length of the encoded options area after 8-octet alignment padding.
@@ -91,6 +94,11 @@ export class IPv6HopByHopOptions extends BaseHeader {
      * Unknown types become a Custom item so they still round-trip.
      */
     protected decodeHbhOption(type: number, length: number, valueHex: string): IPv6HopByHopOptions['items'][number] {
+        //An option whose item has a fixed size (Tunnel Encapsulation Limit 1 octet, Router Alert 2,
+        //CALIPSO tag 8, ILNP Nonce 6, Line-Identification 4, Endpoint Identification 16) but arrived
+        //with another size is kept as a Custom item: the typed item's schema would reject its value.
+        const fixedLength: number | undefined = FIXED_OPTION_LENGTHS[type]
+        if (fixedLength !== undefined && valueHex.length !== fixedLength * 2) return {type: type, data: valueHex}
         switch (type) {
             case 0x01: return {type: Type.PadN, n: length}
             case 0x04: return {type: Type.Tunnel_Encapsulation_Limit, limit: HexToUInt8(valueHex)}
