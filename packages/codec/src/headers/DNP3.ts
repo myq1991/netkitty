@@ -9,6 +9,9 @@ import {BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {Crc16Dnp} from '../helper/Crc'
 
+/** The data-block region of one frame, de-blocked: the data octets and every fault found doing so. */
+type DataBlocks = {region: Buffer, userData: Buffer, faults: string[]}
+
 /**
  * DNP3 — Distributed Network Protocol 3 (IEEE 1815), a SCADA protocol common in electric/water
  * utilities, on TCP/UDP port 20000. Each frame begins with a 10-byte Data Link Layer header: the start
@@ -17,13 +20,18 @@ import {Crc16Dnp} from '../helper/Crc'
  * Source address, and a header CRC. The user data that follows is carried in blocks of up to 16 octets
  * each with its own trailing 2-byte CRC.
  *
- * This codec decodes the link header structurally and keeps the data-block region (transport header +
- * application data + the per-block CRCs) verbatim as `payload` hex — de-blocking those CRCs to recover
- * the transport/application layer is a cross-frame reassembly concern, not a single-packet one. The block
- * CRCs stay inside `payload` exactly as given. Length and the header CRC are written as given; left out,
- * Length counts the payload's data octets (its block CRCs excluded) and the header CRC is computed
- * (CRC-16/DNP over the first 8 octets). A well-formed frame round-trips byte-for-byte; the frame's extent is
- * derived from the Length field so a pipelined/trailing frame is left to RawData.
+ * This codec decodes the link header structurally and carries the data-block region in one of two hex
+ * fields. `userData` is the user data with the block CRCs removed (transport header + application data,
+ * not decoded further: reassembling the transport/application layer is a cross-frame concern); `payload`
+ * is the region verbatim, block CRCs included. Decode emits exactly one of them: `userData` when the
+ * region is complete and every block CRC verifies, otherwise `payload` plus a warning naming each bad or
+ * truncated block. On encode a given `payload` wins and is written as given (how a frame with a wrong
+ * block CRC is crafted; a `userData` given alongside it is ignored with a warning); otherwise `userData`
+ * is split into 16-octet blocks, each followed by its CRC-16/DNP, low octet first. Length and the header
+ * CRC are written as given; left out, Length counts the user data octets (the block CRCs excluded) and
+ * the header CRC is computed (CRC-16/DNP over the first 8 octets). A frame round-trips byte-for-byte
+ * either way; the frame's extent is derived from the Length field so a pipelined/trailing frame is left
+ * to RawData.
  */
 export class DNP3 extends BaseHeader {
 
@@ -66,6 +74,52 @@ export class DNP3 extends BaseHeader {
         return Math.floor(payloadOctets / 18) * 16 + (rest > 2 ? rest - 2 : 0)
     }
 
+    /** A block CRC-16/DNP as it goes on the wire, low octet first. */
+    static #blockCrc(data: Buffer): Buffer {
+        const crc: number = Crc16Dnp(data)
+        return Buffer.from([crc & 0xff, (crc >> 8) & 0xff])
+    }
+
+    /** `userData` split into 16-octet blocks, each followed by its CRC. */
+    static #toDataBlocks(userData: Buffer): Buffer {
+        const blocks: Buffer[] = []
+        for (let offset: number = 0; offset < userData.length; offset += 16) {
+            const data: Buffer = userData.subarray(offset, offset + 16)
+            blocks.push(data, DNP3.#blockCrc(data))
+        }
+        return Buffer.concat(blocks)
+    }
+
+    /**
+     * Read the data-block region (bounded by the Length-derived frame extent and the captured bytes) and
+     * de-block it along the block sizes the Length field implies. `faults` names every block whose CRC
+     * does not verify and a block the capture cuts short; `userData` (the data octets, CRCs removed) is
+     * only meaningful when there are none.
+     */
+    #dataBlocks(): DataBlocks {
+        const frameLength: number = this.#frameLength()
+        const remaining: number = this.packet.length - this.startPos
+        const end: number = frameLength > remaining ? remaining : frameLength
+        const region: Buffer = end > 10 ? this.readBytes(10, end - 10) : Buffer.alloc(0)
+        const data: Buffer[] = []
+        const faults: string[] = []
+        let offset: number = 0
+        for (let block: number = 1; offset < frameLength - 10; block++) {
+            const size: number = Math.min(18, frameLength - 10 - offset)
+            if (offset + size > region.length) {
+                faults.push(`Data block ${block} is truncated: ${region.length - offset} of ${size} octets`)
+                break
+            }
+            const blockData: Buffer = region.subarray(offset, offset + size - 2)
+            const crc: string = BufferToHex(region.subarray(offset + size - 2, offset + size))
+            const expected: string = BufferToHex(DNP3.#blockCrc(blockData))
+            if (crc !== expected) faults.push(`Data block ${block} CRC ${crc} does not match the computed ${expected}`)
+            data.push(blockData)
+            offset += size
+        }
+        return {region: region, userData: Buffer.concat(data), faults: faults}
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -73,7 +127,8 @@ export class DNP3 extends BaseHeader {
             properties: {
                 //Default 0x0564: the start octets every DNP3 frame begins with, and what match() requires.
                 start: {...this.fieldHex('start', 0, 2, 'Start'), default: '0564'},
-                //Octets from Control through the user data, the block CRCs excluded: 5 + user data octets.
+                //Octets from Control through the user data, the block CRCs excluded: 5 + user data octets,
+                //counted from whichever of payload / userData is written.
                 length: {
                     type: 'integer',
                     autoCalculated: true,
@@ -88,7 +143,10 @@ export class DNP3 extends BaseHeader {
                             this.writeBytes(2, UInt8ToBuffer(this.instance.length.getValue(0)))
                             return
                         }
-                        let length: number = 5 + DNP3.#userDataOctets(HexToBuffer(this.instance.payload.getValue('')).length)
+                        const userDataOctets: number = this.isLeftOut(this.instance.payload)
+                            ? HexToBuffer(this.instance.userData.getValue('')).length
+                            : DNP3.#userDataOctets(HexToBuffer(this.instance.payload.getValue('')).length)
+                        let length: number = 5 + userDataOctets
                         if (length > 255) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 255')
                             length = 255
@@ -166,17 +224,39 @@ export class DNP3 extends BaseHeader {
                         this.writeBytes(8, crcBuffer)
                     }
                 },
-                //The data-block region: transport header + application data + per-block CRCs, kept verbatim.
-                //Bounded by the Length-derived frame extent so a pipelined/trailing frame is left to raw.
+                //The user data (transport header + application data) with the block CRCs removed. Decoded
+                //when the data-block region is complete and every block CRC verifies; encoded into 16-octet
+                //blocks, each followed by its CRC, unless a payload is given.
+                userData: {
+                    type: 'string',
+                    label: 'User Data',
+                    contentEncoding: StringContentEncodingEnum.HEX,
+                    decode: function (this: DNP3): void {
+                        const blocks: DataBlocks = this.#dataBlocks()
+                        if (!blocks.faults.length) this.instance.userData.setValue(BufferToHex(blocks.userData))
+                    },
+                    encode: function (this: DNP3): void {
+                        if (this.isLeftOut(this.instance.userData)) return
+                        if (!this.isLeftOut(this.instance.payload)) {
+                            this.recordError(this.instance.userData.getPath(), 'Ignored: payload is given and is written verbatim instead')
+                            return
+                        }
+                        this.writeBytes(10, DNP3.#toDataBlocks(HexToBuffer(this.instance.userData.getValue(''))))
+                    }
+                },
+                //The data-block region verbatim: transport header + application data + per-block CRCs.
+                //Decoded instead of userData when a block CRC is wrong or the capture cuts a block short;
+                //given on encode, it is written as given. Bounded by the Length-derived frame extent so a
+                //pipelined/trailing frame is left to raw.
                 payload: {
                     type: 'string',
                     label: 'Payload',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: DNP3): void {
-                        const remaining: number = this.packet.length - this.startPos
-                        let end: number = this.#frameLength()
-                        if (end > remaining) end = remaining
-                        this.instance.payload.setValue(end > 10 ? BufferToHex(this.readBytes(10, end - 10)) : '')
+                        if (!this.instance.userData.isUndefined()) return
+                        const blocks: DataBlocks = this.#dataBlocks()
+                        this.instance.payload.setValue(BufferToHex(blocks.region))
+                        for (const fault of blocks.faults) this.recordError(this.instance.payload.getPath(), `${fault}; the data blocks are kept verbatim as payload`, 'warning')
                     },
                     encode: function (this: DNP3): void {
                         const payload: string = this.instance.payload.getValue('')
@@ -204,7 +284,7 @@ export class DNP3 extends BaseHeader {
         return start[0] === 0x05 && start[1] === 0x64
     }
 
-    //A leaf header — the transport/application layers require de-blocking (a reassembly concern).
+    //A leaf header — the transport/application layers require reassembly across frames.
     public readonly demuxProducers: DemuxProducer[] = []
 
 }

@@ -1,40 +1,15 @@
 import {test} from 'node:test'
 import assert from 'node:assert'
-import {execFileSync} from 'node:child_process'
-import {writeFileSync, mkdtempSync, rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import path from 'node:path'
 import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
 import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
-import {tsharkAvailable} from '../../lib/Tshark'
+import {CodecErrorInfo} from '../../../src/types/CodecErrorInfo'
+import {tsharkAvailable, tsharkVerbose} from '../../lib/Tshark'
 
 async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
     return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
-}
-
-// tshark's verbose dissection of one Ethernet frame. OSPF has no checksum status field: the verdict is
-// only in the text of the checksum line ("[correct]" / "[incorrect, should be …]").
-function tsharkVerbose(packet: Buffer): string {
-    const globalHeader: Buffer = Buffer.alloc(24)
-    globalHeader.writeUInt32LE(0xA1B2C3D4, 0)
-    globalHeader.writeUInt16LE(2, 4)
-    globalHeader.writeUInt16LE(4, 6)
-    globalHeader.writeUInt32LE(65535, 16)
-    globalHeader.writeUInt32LE(1, 20)
-    const recordHeader: Buffer = Buffer.alloc(16)
-    recordHeader.writeUInt32LE(packet.length, 8)
-    recordHeader.writeUInt32LE(packet.length, 12)
-    const dir: string = mkdtempSync(path.join(tmpdir(), 'nk-tshark-'))
-    const file: string = path.join(dir, 'p.pcap')
-    try {
-        writeFileSync(file, Buffer.concat([globalHeader, recordHeader, packet]))
-        return execFileSync('tshark', ['-r', file, '-V'], {maxBuffer: 32 * 1024 * 1024}).toString()
-    } finally {
-        rmSync(dir, {recursive: true, force: true})
-    }
 }
 
 // OSPFv2 Hello (RFC 2328) over IP protocol 89 — the 24-byte common header + the structured Hello body.
@@ -164,4 +139,32 @@ test('OSPF Hello with a simple password built with the checksum left out is corr
     assert.strictEqual(ospf.packetLength, 48, 'Packet Length = 24-byte header + 24-byte Hello')
     const checksum: string = ospf.checksum.toString(16).padStart(4, '0')
     assert.match(tsharkVerbose(packet), new RegExp(`Checksum: 0x${checksum} \\[correct\\]`), 'tshark: checksum correct')
+})
+
+// Version defaults to 2, the version match() requires, so an OSPF layer added with nothing filled in
+// re-opens as OSPF.
+test('OSPF built from defaults is version 2 and re-decodes as OSPF', async (): Promise<void> => {
+    for (const ip of ['ipv4', 'ipv6']) {
+        const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: ip, data: {}}, {id: 'ospf', data: {}}])
+        const decoded: CodecDecodeResult[] = await codec.decode(packet)
+        AssertLayers(decoded, ['eth', ip, 'ospf'])
+        assert.strictEqual((Layer(decoded, 'ospf').data as any).version, 2)
+    }
+})
+
+// OSPFv3 is its own header ('ospfv3'). Asked for version 3, this layer still writes what it is given in
+// the OSPFv2 layout, and warns where to look instead.
+test('OSPF given version 3 writes the OSPFv2 layout and warns that OSPFv3 is ospfv3', async (): Promise<void> => {
+    const {packet, errors}: CodecEncodeResult = await codec.encode([
+        {id: 'eth', data: {}},
+        {id: 'ipv6', data: {sip: 'fe80::1', dip: 'ff02::5'}},
+        {id: 'ospf', data: {version: 3, type: 1, routerId: '1.1.1.1', areaId: '0.0.0.0'}}
+    ])
+    assert.strictEqual(packet.length - 54, 44, '24-octet OSPFv2 header + 20-octet OSPFv2 Hello, as given')
+    assert.deepStrictEqual(errors.filter((error: CodecErrorInfo): boolean => error.id === 'ospf' && error.severity !== 'info'), [{
+        id: 'ospf',
+        path: 'version',
+        message: 'Version 3 is OSPFv3, whose header and checksum differ from OSPFv2: encode it as \'ospfv3\'. This layer writes the OSPFv2 layout',
+        severity: 'warning'
+    }])
 })

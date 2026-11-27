@@ -4,8 +4,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
-import {BufferToUInt16} from '../helper/BufferToNumber'
-import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {BufferToUInt8, BufferToUInt16} from '../helper/BufferToNumber'
+import {UInt8ToBuffer, UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {InternetChecksum} from '../helper/Checksum'
 import {DemuxProducer} from '../types/DemuxProducer'
 
@@ -24,8 +24,8 @@ import {DemuxProducer} from '../types/DemuxProducer'
  * Neighbors list (4-octet Router IDs from offset 44 onward). For all other types the payload is kept
  * verbatim as `rawBody` hex from offset 24. Both are bounded by min(Packet Length, the bytes the IP layer
  * below actually made available) and never below the 24-octet header, so a lying length field can't read
- * past the real IP payload. match() fires on IPv4 protocol 89 or IPv6 Next Header 89 with a full common
- * header present.
+ * past the real IP payload. match() fires on IPv4 protocol 89 or IPv6 Next Header 89 with Version 2 and a
+ * full common header present; Version 3 on the same protocol number is OSPFv3, a separate header.
  */
 export class OSPF extends BaseHeader {
 
@@ -87,7 +87,24 @@ export class OSPF extends BaseHeader {
             summary: 'OSPF type=${type} rid=${routerId}',
             properties: {
                 //==== Common header (24 bytes, RFC 2328 §A.3.1) ====
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //Default 2, what match() requires. Version 3 is still written in the OSPFv2 layout given
+                //here, with a warning: OSPFv3 (RFC 5340) has its own header and checksum, see OSPFv3.
+                version: {
+                    type: 'integer',
+                    label: 'Version',
+                    minimum: 0,
+                    maximum: 255,
+                    default: 2,
+                    decode: function (this: OSPF): void {
+                        this.instance.version.setValue(BufferToUInt8(this.readBytes(0, 1)))
+                    },
+                    encode: function (this: OSPF): void {
+                        const version: number = this.instance.version.getValue(2)
+                        this.instance.version.setValue(version)
+                        this.writeBytes(0, UInt8ToBuffer(version))
+                        if (version === 3) this.recordError(this.instance.version.getPath(), 'Version 3 is OSPFv3, whose header and checksum differ from OSPFv2: encode it as \'ospfv3\'. This layer writes the OSPFv2 layout')
+                    }
+                },
                 type: this.fieldUInt('type', 1, 1, 'Message Type'),
                 //The whole OSPF packet including this header; left out, the bytes actually written, filled
                 //once every field is encoded (before the checksum); a given value is written as given.
@@ -400,11 +417,13 @@ export class OSPF extends BaseHeader {
         if (!this.prevCodecModule) return false
         //OSPF sits directly on IP (protocol 89). Accept the demux value from either the IPv4
         //protocol field or the IPv6 next-header field, and require at least a full 24-byte common
-        //header of IP payload to be present.
+        //header of IP payload to be present. Version 2 only: version 3 on protocol 89 is the separate
+        //OSPFv3 header.
         const protocol: number = this.prevCodecModule.instance.protocol.getValue(0)
         const nextHeader: number = this.prevCodecModule.instance.nxt.getValue(0)
         if (protocol !== 89 && nextHeader !== 89) return false
-        return this.#available() >= 24
+        if (this.#available() < 24) return false
+        return this.readBytes(0, 1, true)[0] === 2
     }
 
 }
