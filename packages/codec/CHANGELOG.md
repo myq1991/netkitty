@@ -3,6 +3,60 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.4.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.3.0...@netkitty/codec@2.4.0) (2026-11-27)
+
+
+### Bug Fixes
+
+* **codec:** keep GOOSE allData items of unsupported types as Unknown ([8ade42f](https://github.com/myq1991/netkitty/commit/8ade42f4f3038f9fddf9325fd0131bf99dca2f6a))
+* **codec:** write an IEC 104 read command object as its address alone ([3d3ae63](https://github.com/myq1991/netkitty/commit/3d3ae631fb2a540d86973f1ef093c92d8ef71f39))
+
+
+### Upgrade note
+
+Decoded trees change in two places: an IEC 104 read command (C_RD_NA_1, type 102) decodes each object
+as `{address}` without the READ octet the standard does not have, and a GOOSE `allData` item of a type
+the codec does not decode by field comes back as `{dataType: 'Unknown', tag, value}` instead of being
+dropped. A read command now encodes 3 octets per object (it was 4). Decoding the local captures gives the
+same trees as 2.3.0.
+
+### Behaviour changes (check before upgrading)
+
+#### IEC 104 read command (C_RD_NA_1)
+- Decode: each IOA item is `{address}`; `READ` is no longer emitted. Before, decode read a READ octet
+  after each address: past the end of a one-object frame (it came back 0, with no error), the next
+  address's first octet in a longer one (a wrong value).
+- Encode: each object is its 3-octet address, so a read command built from the old input is one octet
+  shorter per object (`680d00000000660105000100010000` for one object at address 1). A `READ` given is
+  not written; it records the warning `A read command (C_RD_NA_1) carries no information element after
+  the address: READ is not written`.
+- Schema: the type-102 item requires `address` only; `READ` stays optional and hidden for old input, and
+  the branch has `additionalProperties: false`. `{address: 1}` now validates (it failed with "must have
+  required property 'SPI'", from the first anyOf branch).
+
+#### GOOSE allData items of unsupported types
+- An item whose tag GOOSE has no field layout for (binary-time [12], bcd [13], mMSString [16], array
+  [1], a high-tag-number form, …) decodes as `{dataType: 'Unknown', tag: '<identifier octets hex>',
+  value: '<content octets hex>'}`, with `encoding.lengthOctets` when its length is not minimal, also
+  inside a Structure. Before, it was dropped without an error: `allData` then held fewer items than
+  `numDatSetEntries`, and re-encode wrote a shorter frame.
+- Encode writes an Unknown item back from its octets, so it can be edited as hex. `tag` must be 1–4
+  octets of hex (a schema pattern); a `value` that is not hex records `Invalid hex value, item ignored`
+  and the item is left out.
+- Code that switches over `allData[].dataType` must handle `'Unknown'`.
+
+### Known limitations
+- IEC 104: VTI decodes unsigned (tshark reads it as signed 7-bit). Types 40, 107 and 120–127 are checked
+  against the standard's element sizes only (no capture has them).
+- GOOSE: Unknown items carry their octets only (binary-time, bcd, … are not decoded into fields); a
+  goosePdu carrying an element the decoder does not know still decodes as `raw`; a boolean TRUE other
+  than `01` re-encodes as `01`; a constructed goosePdu tag other than `61` re-encodes as `61`; strings
+  decode as ASCII. SV gets no encoding hints.
+
+
+
+
+
 # [2.3.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.2.0...@netkitty/codec@2.3.0) (2026-11-27)
 
 

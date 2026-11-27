@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.4.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.3.0...@netkitty/analysis@2.4.0) (2026-11-27)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.4.0. The analysis API is unchanged; decoded `Frame.layers` differ from
+  2.3.0 for IEC 104 read commands (`{address}` items without READ) and for GOOSE `allData` items of an
+  unsupported type (now `dataType: 'Unknown'` instead of dropped). See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.3.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.2.0...@netkitty/analysis@2.3.0) (2026-11-27)
 
 ### Dependencies
