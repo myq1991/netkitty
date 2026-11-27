@@ -209,6 +209,13 @@ ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuri
 `null`(无需设置),或给出它需要的上一层取值(RDP 需要 COTP `pduType` 为 0xE0)。这些协议的签名字段默认就是
 协议常量,所以从零添加的一层重新打开时仍是这一层。
 
+只承载在一种 IP 版本上的协议——IPv4 上的 ICMP,IPv6 上的 ICMPv6、OSPFv3 和 IPv6 Hop-by-Hop 头——只在对应版本下
+列出(Hop-by-Hop 只在 `ipv6` 的正下方列出)。像 AH 这种本身看不出下面是哪个 IP 版本的层,可以把它下面的各层传进来:
+`allowedNextLayers('ah', {ancestors: ['eth', 'ipv4']})`(`childDiscriminator` 也接受同样的参数);不传时两个
+版本的协议都会列出。`checkConsistency(layers)` 接受解码结果或编码输入,每个问题带 `kind`:`'discriminator'`
+表示上一层的分发字段指向的不是后面这一层,`'carrier'` 表示这一层放在了它不支持的 IP 版本上(例如 IPv4 上的
+OSPFv3),或 Hop-by-Hop 没有紧跟在 IPv6 头后面。
+
 ## 内置协议头
 
 默认注册了 191 个头:189 个协议,加上 `raw`(强制兜底)和 `trailer`(超出该层自身长度的字节)。向 `new Codec(customCodecs)` 传入自定义类可覆盖同 id 的内置头或新增协议头。

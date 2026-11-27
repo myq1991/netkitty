@@ -287,6 +287,9 @@ export class OSPFv3 extends BaseHeader {
 
     public readonly matchKeys: string[] = ['ipproto:89']
 
+    //RFC 5340 runs over IPv6; OSPFv3 over IPv4 (RFC 7949) is not supported.
+    public readonly ipVersions: number[] = [6]
+
     public readonly name: string = 'Open Shortest Path First version 3'
 
     public readonly nickname: string = 'OSPFv3'

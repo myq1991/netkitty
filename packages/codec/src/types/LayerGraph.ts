@@ -18,11 +18,15 @@ export type NextLayer = {
 }
 
 /**
- * A parent layer whose discriminator field does not point at the child that actually follows it
- * (e.g. eth.etherType=0x86dd "IPv6" but the next layer is IPv4). Surfaced by the editor as a warning;
- * `suggestion` is the {field,value} that would align the parent with the actual child, or null when
- * the child is not reachable from that parent at all. Never blocks encoding — a lying packet is a
- * valid crafted packet.
+ * A parent / child pair that will not decode back as given. Surfaced by the editor as a warning; never
+ * blocks encoding — a lying packet is a valid crafted packet. `kind` says why:
+ * - 'discriminator': the parent's discriminator field does not point at the child that follows it (e.g.
+ *   eth.etherType=0x86dd "IPv6" but the next layer is IPv4). `suggestion` is the {field,value} that would
+ *   align the parent with the child, or null when the child is not reachable from that parent at all.
+ * - 'carrier': the child runs over one IP version only and the nearest IP layer beneath is the other one
+ *   or missing (OSPFv3 over IPv4), or it must directly follow its IP header and does not (IPv6 Hop-by-Hop
+ *   after AH). `field` / `actual` are the parent's discriminator as given ('' when it has none) and
+ *   `suggestion` is null: no parent value fixes it.
  */
 export type ConsistencyIssue = {
     index: number
@@ -32,4 +36,5 @@ export type ConsistencyIssue = {
     actual: string | number
     suggestion: {field: string, value: string | number} | null
     message: string
+    kind?: 'discriminator' | 'carrier'
 }

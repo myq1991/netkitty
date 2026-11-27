@@ -115,6 +115,8 @@ export class ICMPv6 extends BaseHeader {
 
     public readonly matchKeys: string[] = ['ipproto:58']
 
+    public readonly ipVersions: number[] = [6]
+
     public name: string = 'Internet Control Message Protocol v6'
 
     public nickname: string = 'ICMPv6'

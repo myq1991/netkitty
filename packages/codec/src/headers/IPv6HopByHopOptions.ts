@@ -540,6 +540,10 @@ export class IPv6HopByHopOptions extends BaseHeader {
 
     public readonly matchKeys: string[] = ['ipproto:0']
 
+    //RFC 8200 4.3: the Hop-by-Hop Options header, when present, immediately follows the IPv6 header.
+    public readonly ipVersions: number[] = [6]
+    public readonly directlyAfterIP: boolean = true
+
     //Extension header: it both consumes ipproto:0 and produces the next-header key for the layer after it.
     public readonly demuxProducers: DemuxProducer[] = [{field: 'nxt', namespace: 'ipproto', kind: 'uint'}]
 

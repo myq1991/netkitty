@@ -81,10 +81,7 @@ const NOT_REBUILT_FROM_DEFAULTS: {[id: string]: string} = {
  * Parent stacks for headers no fixture carries, where the shortest demux route is not one they run on.
  * Keyed by layer id; each entry gives the stack and why.
  */
-const PARENT_STACKS: {[id: string]: {stack: Stack, reason: string}} = {
-    //ipproto 89 is shared by IPv4 and IPv6, so the demux graph lists ospfv3 under ipv4 too.
-    'ospfv3': {stack: ['eth', 'ipv6', 'ospfv3'], reason: 'OSPFv3 runs over IPv6 only, and no capture carries it'}
-}
+const PARENT_STACKS: {[id: string]: {stack: Stack, reason: string}} = {}
 
 // The shortest parent stack each header appears under in the fixture corpus.
 async function fixtureStacks(): Promise<Map<string, Stack>> {

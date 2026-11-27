@@ -45,14 +45,11 @@
     ],
     "ipv4": [
       "icmp",
-      "ipv6-hopopt",
-      "icmpv6",
       "tcp",
       "udp",
       "gre",
       "vrrp",
       "ospf",
-      "ospfv3",
       "ah",
       "esp",
       "dccp",
@@ -66,7 +63,6 @@
       "trailer"
     ],
     "ipv6": [
-      "icmp",
       "ipv6-hopopt",
       "icmpv6",
       "tcp",
@@ -88,8 +84,6 @@
       "trailer"
     ],
     "ipv6-hopopt": [
-      "icmp",
-      "ipv6-hopopt",
       "icmpv6",
       "tcp",
       "udp",
@@ -612,7 +606,6 @@
     ],
     "ah": [
       "icmp",
-      "ipv6-hopopt",
       "icmpv6",
       "tcp",
       "udp",
@@ -1250,14 +1243,6 @@
         "field": "protocol",
         "value": 1
       },
-      "ipv6-hopopt": {
-        "field": "protocol",
-        "value": 0
-      },
-      "icmpv6": {
-        "field": "protocol",
-        "value": 58
-      },
       "tcp": {
         "field": "protocol",
         "value": 6
@@ -1275,10 +1260,6 @@
         "value": 112
       },
       "ospf": {
-        "field": "protocol",
-        "value": 89
-      },
-      "ospfv3": {
         "field": "protocol",
         "value": 89
       },
@@ -1322,10 +1303,6 @@
       "trailer": null
     },
     "ipv6": {
-      "icmp": {
-        "field": "nxt",
-        "value": 1
-      },
       "ipv6-hopopt": {
         "field": "nxt",
         "value": 0
@@ -1398,14 +1375,6 @@
       "trailer": null
     },
     "ipv6-hopopt": {
-      "icmp": {
-        "field": "nxt",
-        "value": 1
-      },
-      "ipv6-hopopt": {
-        "field": "nxt",
-        "value": 0
-      },
       "icmpv6": {
         "field": "nxt",
         "value": 58
@@ -2644,10 +2613,6 @@
       "icmp": {
         "field": "nxt",
         "value": 1
-      },
-      "ipv6-hopopt": {
-        "field": "nxt",
-        "value": 0
       },
       "icmpv6": {
         "field": "nxt",

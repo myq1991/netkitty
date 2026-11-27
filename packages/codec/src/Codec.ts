@@ -404,14 +404,24 @@ export class Codec {
     }
 
     /**
-     * childDiscriminator() memoised per parent/child pair for the encode path: it reverses the whole
-     * dispatch table, which is too much work to repeat for every encoded layer. Cleared with the table.
+     * The parent field value that routes decode to the child, memoised per parent/child pair for the
+     * encode path: it reverses the whole dispatch table, which is too much work to repeat for every
+     * encoded layer. Cleared with the table. Read from the unfiltered graph, not from childDiscriminator():
+     * a child the editor menu leaves out on this carrier (OSPFv3 over IPv4) still gets its parent field
+     * filled, so a deliberately unusual stack can be crafted.
      * @private
      */
     #childDiscriminatorCached(parentLayerId: string, childLayerId: string): {field: string, value: string | number} | null {
         const key: string = `${parentLayerId}\u0000${childLayerId}`
-        if (!this.#discriminatorCache.has(key)) this.#discriminatorCache.set(key, this.childDiscriminator(parentLayerId, childLayerId))
+        if (!this.#discriminatorCache.has(key)) this.#discriminatorCache.set(key, Codec.#discriminatorIn(this.#nextLayers(parentLayerId), childLayerId))
         return this.#discriminatorCache.get(key)!
+    }
+
+    static #discriminatorIn(nextLayers: NextLayer[], childLayerId: string): {field: string, value: string | number} | null {
+        for (const next of nextLayers) {
+            if (next.id === childLayerId && next.discriminator) return next.discriminator
+        }
+        return null
     }
 
     /**
@@ -531,9 +541,50 @@ export class Codec {
      * plus the content-heuristic children that declare this parent in `heuristicParents` (listed with a
      * null discriminator). RawData (the custom/fallback layer) and Trailer (padding written after every
      * other layer) are always appended: either may follow anything.
+     *
+     * Headers that run over one IP version only (`ipVersions`: ICMP over IPv4; ICMPv6, OSPFv3 and the
+     * IPv6 Hop-by-Hop header over IPv6) are left out when the IP version beneath is known to be the
+     * other one, and a header that must directly follow its IP header (`directlyAfterIP`) is listed only
+     * under ipv4 / ipv6. The version is known when the parent is ipv4 / ipv6 or runs over one version
+     * itself (ipv6-hopopt), or from `options.ancestors`; under AH with no ancestors given, both
+     * versions' children are listed (checkConsistency() flags a wrong pick).
      * @param parentLayerId
+     * @param options `ancestors`: the ids of the layers beneath the parent, outermost first (e.g.
+     *   ['eth', 'ipv4'] for parent 'ah'), so a parent such as AH can be placed over its IP version
      */
-    public allowedNextLayers(parentLayerId: string): NextLayer[] {
+    public allowedNextLayers(parentLayerId: string, options: {ancestors?: string[]} = {}): NextLayer[] {
+        const ipVersion: number | undefined = this.#ipVersionAt([...(options.ancestors || []), parentLayerId])
+        const parentIsIP: boolean = parentLayerId === 'ipv4' || parentLayerId === 'ipv6'
+        return this.#nextLayers(parentLayerId).filter((next: NextLayer): boolean => {
+            const codecModuleConstructor: CodecModuleConstructor | undefined = this.#codecConstructorById.get(next.id)
+            if (!codecModuleConstructor) return true
+            if (codecModuleConstructor.DIRECTLY_AFTER_IP && !parentIsIP) return false
+            const ipVersions: number[] = codecModuleConstructor.IP_VERSIONS
+            return !ipVersions.length || ipVersion === undefined || ipVersions.includes(ipVersion)
+        })
+    }
+
+    /**
+     * The IP version of the nearest IP layer in a stack of layer ids (outermost first): 4 or 6 for
+     * ipv4 / ipv6, or the single version a layer runs over (ipv6-hopopt); undefined when none says.
+     * @private
+     */
+    #ipVersionAt(stack: string[]): number | undefined {
+        for (let i: number = stack.length - 1; i >= 0; i--) {
+            if (stack[i] === 'ipv4') return 4
+            if (stack[i] === 'ipv6') return 6
+            const ipVersions: number[] = this.#codecConstructorById.get(stack[i])?.IP_VERSIONS || []
+            if (ipVersions.length === 1) return ipVersions[0]
+        }
+        return undefined
+    }
+
+    /**
+     * The unfiltered parent→child graph allowedNextLayers() projects (see there).
+     * @param parentLayerId
+     * @private
+     */
+    #nextLayers(parentLayerId: string): NextLayer[] {
         const result: NextLayer[] = []
         const seen: Set<string> = new Set()
         for (const producer of this.#producersOf(parentLayerId)) {
@@ -578,15 +629,14 @@ export class Codec {
      * The {field,value} to set on `parentLayerId` so `childLayerId` follows it — used to auto-fill
      * the parent discriminator when a child is added, and to suggest a fix for a consistency issue.
      * Null when the child is not reachable from that parent via the demux graph (RawData, or a
-     * content-heuristic child such as TLS/IEC104 whose match is port/content based).
+     * content-heuristic child such as TLS/IEC104 whose match is port/content based), or when
+     * allowedNextLayers() leaves it out on that carrier (OSPFv3 under ipv4).
      * @param parentLayerId
      * @param childLayerId
+     * @param options as for allowedNextLayers()
      */
-    public childDiscriminator(parentLayerId: string, childLayerId: string): {field: string, value: string | number} | null {
-        for (const next of this.allowedNextLayers(parentLayerId)) {
-            if (next.id === childLayerId && next.discriminator) return next.discriminator
-        }
-        return null
+    public childDiscriminator(parentLayerId: string, childLayerId: string, options: {ancestors?: string[]} = {}): {field: string, value: string | number} | null {
+        return Codec.#discriminatorIn(this.allowedNextLayers(parentLayerId, options), childLayerId)
     }
 
     /**
@@ -594,14 +644,16 @@ export class Codec {
      * actually follows (e.g. eth.etherType says IPv6 but the next layer is IPv4). This is advisory
      * only — encode never blocks on it, since a deliberately-inconsistent packet is a valid crafted
      * packet. Only demux-based relationships are checked; content-heuristic children (TLS/IEC104) are
-     * not flagged. RawData and Trailer may follow anything and are never flagged.
+     * not flagged. RawData and Trailer may follow anything and are never flagged. Also reports a header
+     * placed on a carrier it does not run over (`kind: 'carrier'`, see ConsistencyIssue). Accepts decode
+     * results or encode input (only `id` and `data` are read).
      * @param decoded
      */
-    public checkConsistency(decoded: CodecDecodeResult[]): ConsistencyIssue[] {
+    public checkConsistency(decoded: CodecEncodeInput[]): ConsistencyIssue[] {
         const issues: ConsistencyIssue[] = []
         for (let i: number = 0; i < decoded.length - 1; i++) {
-            const parent: CodecDecodeResult = decoded[i]
-            const child: CodecDecodeResult = decoded[i + 1]
+            const parent: CodecEncodeInput = decoded[i]
+            const child: CodecEncodeInput = decoded[i + 1]
             if (child.id === this.#rawDataCodec.PROTOCOL_ID || child.id === this.#trailerCodec.PROTOCOL_ID) continue
             //A content-heuristic child (no matchKeys, or heuristicFallback dual) is legitimately
             //reachable off its well-known demux value (e.g. TLS on a non-443 port). Never flag it as
@@ -630,10 +682,46 @@ export class Codec {
                 field: representative.producer.field,
                 actual: representative.actual,
                 suggestion: this.childDiscriminator(parent.id, child.id),
-                message: `${parent.id}.${representative.producer.field}=${representative.actual} 与下一层 '${child.id}' 不符`
+                message: `${parent.id}.${representative.producer.field}=${representative.actual} 与下一层 '${child.id}' 不符`,
+                kind: 'discriminator'
             })
         }
-        return issues
+        //Carrier: a header that runs over one IP version only, or that must directly follow its IP
+        //header, placed elsewhere. Decode never yields such a stack (match() rejects it and the bytes
+        //become raw), so this is for encode input an editor is about to save.
+        for (let i: number = 1; i < decoded.length; i++) {
+            const parent: CodecEncodeInput = decoded[i - 1]
+            const child: CodecEncodeInput = decoded[i]
+            const codecModuleConstructor: CodecModuleConstructor | undefined = this.#codecConstructorById.get(child.id)
+            if (!codecModuleConstructor) continue
+            let message: string | undefined = undefined
+            const ipVersions: number[] = codecModuleConstructor.IP_VERSIONS
+            if (ipVersions.length) {
+                const ipVersion: number | undefined = this.#ipVersionAt(decoded.slice(0, i).map((layer: CodecEncodeInput): string => layer.id))
+                const carriers: string = ipVersions.map((version: number): string => `IPv${version}`).join(' / ')
+                if (ipVersion === undefined) message = `'${child.id}' 只能承载在 ${carriers} 上，但下面没有 IP 层`
+                else if (!ipVersions.includes(ipVersion)) message = `'${child.id}' 只能承载在 ${carriers} 上，但下面最近的 IP 层是 IPv${ipVersion}`
+            }
+            if (!message && codecModuleConstructor.DIRECTLY_AFTER_IP && parent.id !== 'ipv4' && parent.id !== 'ipv6') {
+                message = `'${child.id}' 必须紧跟在 IP 头后面，但前一层是 '${parent.id}'`
+            }
+            if (!message) continue
+            const producer: DemuxProducer | undefined = this.#producersOf(parent.id).find((demuxProducer: DemuxProducer): boolean => {
+                const value: any = parent.data ? (parent.data as any)[demuxProducer.field] : undefined
+                return value !== undefined && value !== null
+            })
+            issues.push({
+                index: i - 1,
+                parentId: parent.id,
+                childId: child.id,
+                field: producer ? producer.field : '',
+                actual: producer ? (parent.data as any)[producer.field] : '',
+                suggestion: null,
+                message: message,
+                kind: 'carrier'
+            })
+        }
+        return issues.sort((a: ConsistencyIssue, b: ConsistencyIssue): number => a.index - b.index)
     }
 
     /**

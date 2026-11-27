@@ -97,6 +97,16 @@ export abstract class BaseHeader {
         return this.CODEC_INSTANCE.heuristicParents
     }
 
+    /** The IP versions this header runs over (see the instance field ipVersions). */
+    public static get IP_VERSIONS(): number[] {
+        return this.CODEC_INSTANCE.ipVersions
+    }
+
+    /** Whether this header must directly follow an IP header (see the instance field directlyAfterIP). */
+    public static get DIRECTLY_AFTER_IP(): boolean {
+        return this.CODEC_INSTANCE.directlyAfterIP
+    }
+
     /** Higher is tried first within a demux bucket and within the heuristic chain; ties keep registration order. */
     public static get MATCH_PRIORITY(): number {
         return this.CODEC_INSTANCE.matchPriority
@@ -188,6 +198,21 @@ export abstract class BaseHeader {
      * for an entry {parent, discriminator}, with that parent field value the child needs.
      */
     public readonly heuristicParents: HeuristicParent[] = []
+
+    /**
+     * Editor graph and checkConsistency() only (decode still routes by match()): the IP versions this
+     * header runs over, i.e. what the nearest IPv4 / IPv6 layer beneath it must be — 4 for ICMP, 6 for
+     * ICMPv6, OSPFv3 and the IPv6 Hop-by-Hop header. Several headers share one IP protocol number
+     * namespace (ipproto), so without this the menu would offer them under either IP version.
+     * Empty (the default): either version, or a header IP does not carry.
+     */
+    public readonly ipVersions: number[] = []
+
+    /**
+     * Editor graph and checkConsistency() only: true for a header that must directly follow its IP
+     * header, not AH or an extension header (IPv6 Hop-by-Hop Options, RFC 8200 4.3).
+     */
+    public readonly directlyAfterIP: boolean = false
 
     /**
      * Encode/Decode error info objects

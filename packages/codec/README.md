@@ -227,6 +227,15 @@ declares them with `heuristicParents` — usually with a `null` discriminator (n
 parent value they need (RDP: COTP `pduType` 0xE0). Their signature fields default to the protocol
 constants, so a layer added from scratch re-opens as that layer.
 
+Headers that run over one IP version only — ICMP over IPv4; ICMPv6, OSPFv3 and the IPv6 Hop-by-Hop header
+over IPv6 — are listed only under that version (Hop-by-Hop only directly under `ipv6`). Under a layer that
+does not say which version it rides on, such as AH, pass the layers beneath it:
+`allowedNextLayers('ah', {ancestors: ['eth', 'ipv4']})` (`childDiscriminator` takes the same option);
+without them both versions' children are listed. `checkConsistency(layers)` accepts decoded layers or
+encode input and reports each problem with a `kind`: `'discriminator'` when a parent's demux field does
+not route to the child that follows, `'carrier'` when a child sits on an IP version it does not run over
+(OSPFv3 over IPv4) or Hop-by-Hop does not directly follow the IPv6 header.
+
 ## Built-in headers
 
 191 headers are registered by default: 189 protocols, `raw` (the forced catch-all) and `trailer` (bytes past a layer's own length). Pass custom classes to `new Codec(customCodecs)` to override a built-in with the same id or add new ones.
