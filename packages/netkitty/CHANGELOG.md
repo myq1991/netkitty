@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.5.0](https://github.com/myq1991/netkitty/compare/netkitty@2.4.0...netkitty@2.5.0) (2026-11-27)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.5.0 and @netkitty/analysis 2.5.0: IEC 104 I-frames whose APDU length does
+  not match their objects are read at the standard element size and keep the extra octets — see the
+  @netkitty/codec changelog.
+
+
+
+
+
 # [2.4.0](https://github.com/myq1991/netkitty/compare/netkitty@2.3.0...netkitty@2.4.0) (2026-11-27)
 
 ### Dependencies

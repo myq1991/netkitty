@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.5.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.4.0...@netkitty/analysis@2.5.0) (2026-11-27)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.5.0. The analysis API is unchanged; decoded `Frame.layers` differ from
+  2.4.0 only for malformed IEC 104 I-frames whose APDU length does not match their objects (objects read
+  at the standard element size, a `trailing` field and an error). See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.4.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.3.0...@netkitty/analysis@2.4.0) (2026-11-27)
 
 ### Dependencies

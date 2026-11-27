@@ -3,6 +3,51 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.5.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.4.0...@netkitty/codec@2.5.0) (2026-11-27)
+
+
+### Bug Fixes
+
+* **codec:** read IEC 104 information objects at their element size ([a51e05c](https://github.com/myq1991/netkitty/commit/a51e05c597bff96120943688d201ffa667d6f9d3))
+
+
+### Upgrade note
+
+Only malformed IEC 104 I-frames decode differently: where the APDU length does not match NumIx
+information objects of the type, objects are now read at the type's element size from the start of the
+object area (as tshark reads them), the octets after the last whole object come back in a new `trailing`
+field, and an error names both lengths. Frames whose length matches decode as before; decoding the local
+captures gives the same trees as 2.4.0.
+
+### Behaviour changes (check before upgrading)
+
+#### IEC 104 information objects at their element size
+- Objects are read one after another at the element size IEC 60870-5-101 gives for the type (the sizes of
+  Wireshark's asdu_length table; F_SG_NA_1 is NOF + NOS + LOS + its LOS segment octets), and only while a
+  whole object lies inside the APDU. Before, the object area was split evenly by NumIx (object i at
+  i × (APDU length − 10) / NumIx), so a malformed frame decoded wrong addresses and values (an IOA of
+  1310720 or 11141120 instead of 2, a SIQ from the wrong octet).
+- The octets after the last whole object up to the APDU end are kept as `trailing` (hex) and reported as
+  an error at path `trailing`: `Invalid APDU length: APDU length 20, but 2 information object(s) of type
+  100 take APDU length 18; the 2 octet(s) after them are kept as trailing`, or `Short ASDU: APDU length
+  16, but 2 information object(s) of type 100 need APDU length 18: 1 decoded; …` when the APDU is too
+  short for NumIx objects (the incomplete object is part of `trailing`). A capture cut inside the APDU
+  says how many octets were captured.
+- Encode writes the objects the same way and `trailing` after them, so a malformed frame re-encodes byte
+  for byte with the APDU length left out. Before, octets between objects were lost (22 → 21 octets) or,
+  for a short area, added (18 → 20). An explicit APDU length is written as given and no longer spaces the
+  objects.
+- A read command written by 2.3.0 or earlier (4 octets per object) now reads its second address from the
+  octets the standard puts there (`010000aa020000bb` gives addresses 1 and 682, with `00bb` trailing).
+
+### Known limitations
+- Reserved bits of IEC 104 quality descriptors (e.g. SIQ bits 2–4) decode into no field and re-encode as 0.
+- IEC 104 VTI decodes unsigned (tshark reads it as signed 7-bit).
+
+
+
+
+
 # [2.4.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.3.0...@netkitty/codec@2.4.0) (2026-11-27)
 
 
