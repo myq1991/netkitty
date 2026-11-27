@@ -15,7 +15,7 @@ monorepo 里,你也可以单独安装其中任意一个。
 
 | 子包 | 从这里导入 | 做什么 | 运行环境 |
 | --- | --- | --- | --- |
-| [`@netkitty/codec`](./packages/codec) | `netkitty/codec` | schema 驱动地编解码 188 种报文头——Ethernet/VLAN/ARP、IPv4/6、TCP/UDP/SCTP、TLS、DNS/DHCP/HTTP,以及工控/OT 协议(GOOSE/SV、IEC 104、Modbus、DNP3、S7comm、MMS、CMS…) | Node + 浏览器 |
+| [`@netkitty/codec`](./packages/codec) | `netkitty/codec` | schema 驱动地编解码 189 种报文头——Ethernet/VLAN/ARP、IPv4/6、TCP/UDP/SCTP、TLS、DNS/DHCP/HTTP,以及工控/OT 协议(GOOSE/SV、IEC 104、Modbus、DNP3、S7comm、MMS、CMS…) | Node + 浏览器 |
 | [`@netkitty/pcap-core`](./packages/pcap-core) | (`netkitty/pcap` 的内核) | 纯字节的 pcap/pcapng 解析与生成,不依赖 Node | Node + 浏览器 |
 | [`@netkitty/pcap`](./packages/pcap) | `netkitty/pcap` | Node 端流式读 / 写 / 解析 pcap/pcapng | Node |
 | [`@netkitty/analysis`](./packages/analysis) | `netkitty/analysis` | 在工作线程里做流式的、类似 Wireshark 的跨包分析 | Node + 浏览器 |

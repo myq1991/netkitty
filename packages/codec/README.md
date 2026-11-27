@@ -171,6 +171,16 @@ heuristic matches at the current offset, then advances and recurses until the pa
 `RawData` is the forced final fallback and always matches, so unknown or malformed trailing bytes simply
 become a `raw` layer and decode can never dead-end.
 
+### Padding and trailers
+
+IPv4 (Total Length), IPv6 (Payload Length) and an Ethernet / 802.1Q 802.3 length bound the payload they
+carry. Bytes past that end — Ethernet padding up to the 60-octet minimum frame, or a trailer a device
+appended — are not given to the layers above; they become a `trailer` layer at the end of the list
+(`{data: '<hex>'}`, `protocol: false`). A length of 0, one longer than the bytes captured, or one shorter
+than its own header sets no bound. On encode, `trailer` bytes are written after every other layer and
+after every computed length and checksum, so a left-out length or checksum never counts them; append
+`{id: 'trailer', data: {data: '0000…'}}` to pad a frame you build.
+
 ### The declarative shell vs. the imperative core
 
 `PROTOCOL_SCHEMA` is the schema with its closures stripped (via a `JSON.parse(JSON.stringify())`
@@ -211,7 +221,7 @@ constants, so a layer added from scratch re-opens as that layer.
 
 ## Built-in headers
 
-189 protocol headers are registered by default; `raw` is the forced catch-all. Pass custom classes to `new Codec(customCodecs)` to override a built-in with the same id or add new ones.
+191 headers are registered by default: 189 protocols, `raw` (the forced catch-all) and `trailer` (bytes past a layer's own length). Pass custom classes to `new Codec(customCodecs)` to override a built-in with the same id or add new ones.
 
 | id               | name                                                |
 | ---------------- | --------------------------------------------------- |
@@ -394,6 +404,7 @@ constants, so a layer added from scratch re-opens as that layer.
 | `tls-handshake`  | Transport Layer Security(Handshake Protocol)        |
 | `tls-heartbeat`  | Transport Layer Security(Heartbeat Protocol)        |
 | `tpkt`           | TPKT                                                |
+| `trailer`        | Trailer                                             |
 | `udp`            | User Datagram Protocol                              |
 | `vlan`           | 802.1Q Virtual LAN                                  |
 | `vrrp`           | Virtual Router Redundancy Protocol                  |

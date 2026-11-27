@@ -161,6 +161,15 @@ try {
 递归,直到把报文消费完。`RawData` 是被强制放在最后的兜底项,且永远匹配成功,所以无法识别或畸形的尾部
 字节会直接变成一层 `raw`,解码绝不会走进死胡同。
 
+### 填充与尾部数据
+
+IPv4(Total Length)、IPv6(Payload Length)以及 Ethernet / 802.1Q 的 802.3 长度会限定各自所承载载荷的
+范围。超出这个范围的字节(补齐到 60 字节最小帧的以太网填充,或设备附加的尾部数据)不会交给上层,而是在层
+列表末尾单独成为一层 `trailer`(`{data: '<hex>'}`,`protocol: false`)。长度为 0、比实际抓到的字节还长、
+或者比自身头部还短时,不做限定。编码时 `trailer` 的字节在其他所有层、以及所有自动计算的长度和校验和之后
+才写入,所以不填的长度和校验和不会把它算进去;自己构造报文时追加 `{id: 'trailer', data: {data: '0000…'}}`
+即可补齐填充。
+
 ### 声明式外壳与命令式内核
 
 `PROTOCOL_SCHEMA` 是剥离了闭包之后的 schema(通过 `JSON.parse(JSON.stringify())` 往返——JSON 序列化
@@ -195,7 +204,7 @@ ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuri
 
 ## 内置协议头
 
-默认注册了 189 个协议头(`raw` 是强制兜底)。向 `new Codec(customCodecs)` 传入自定义类可覆盖同 id 的内置头或新增协议头。
+默认注册了 191 个头:189 个协议,加上 `raw`(强制兜底)和 `trailer`(超出该层自身长度的字节)。向 `new Codec(customCodecs)` 传入自定义类可覆盖同 id 的内置头或新增协议头。
 
 | id               | name                                                |
 | ---------------- | --------------------------------------------------- |
@@ -378,6 +387,7 @@ ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuri
 | `tls-handshake`  | Transport Layer Security(Handshake Protocol)        |
 | `tls-heartbeat`  | Transport Layer Security(Heartbeat Protocol)        |
 | `tpkt`           | TPKT                                                |
+| `trailer`        | Trailer                                             |
 | `udp`            | User Datagram Protocol                              |
 | `vlan`           | 802.1Q Virtual LAN                                  |
 | `vrrp`           | Virtual Router Redundancy Protocol                  |
