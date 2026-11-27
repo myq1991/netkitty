@@ -163,6 +163,21 @@ test('TLS ClientHello and ServerHello built from their type alone re-decode as s
     }
 })
 
+// A ClientHello record split across TCP segments (real capture): this frame ends right after the key_share
+// extension, so the extensions block is cut short at an extension boundary and parsed. Structured, it
+// re-encoded with the extensions length computed from what was captured (0x0512 instead of the 0x06ab on
+// the wire). A Hello whose body runs past the captured bytes is now kept raw, as when the cut falls inside
+// an extension.
+test('TLS ClientHello cut short by TCP segmentation (real capture) keeps its body raw and round-trips', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('tls/clienthello-segment').buffer)
+    const hs: CodecDecodeResult = Layer(decoded, 'tls-handshake')
+    const data: any = hs.data
+    assert.deepStrictEqual([data.handshakeType, data.length, data.handshakeLength], ['ClientHello', 1816, 1812])
+    assert.strictEqual(data.messagedata.version, undefined, 'not structured')
+    assert.strictEqual(data.messagedata.raw.length / 2, 1412 - 9, 'the captured body: TCP payload minus the record and handshake headers')
+    assert.deepStrictEqual(hs.errors.map((error: any): string => error.message), ['Failed to parse handshake body: the body continues past the captured bytes'])
+})
+
 // Every record Length (and the handshake / heartbeat inner lengths) left out is computed from what the
 // layer writes, so each capture re-encodes to its own bytes. Two records in one segment
 // (handshake-fragment) each count only their own body, not the record that follows.

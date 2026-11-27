@@ -422,7 +422,11 @@ const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
     'sercos3/mdt0 · sercos3.crc32': 'placeholder CRC 12345678, not the CRC-32 of the frame',
     //tshark: "[Client Hello Fragment]". The handshake length announces the whole 16-octet message, of
     //which this record carries the first 4; the rest would follow in later records.
-    'tls/handshake-fragment · tls-handshake.handshakeLength': 'a fragment: the message is longer than this record'
+    'tls/handshake-fragment · tls-handshake.handshakeLength': 'a fragment: the message is longer than this record',
+    //tshark: "[TCP PDU reassembled in 1558]". The record continues in the next TCP segment, so both lengths
+    //announce more than this frame carries.
+    'tls/clienthello-segment · tls-handshake.length': 'the record continues in the next TCP segment',
+    'tls/clienthello-segment · tls-handshake.handshakeLength': 'the record continues in the next TCP segment'
 }
 
 /**

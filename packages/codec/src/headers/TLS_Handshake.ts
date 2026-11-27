@@ -76,12 +76,22 @@ export class TLS_Handshake extends BaseHeader {
     }
 
     /**
+     * Throw when a Hello body runs past the captured bytes: a record split across TCP segments carries
+     * only part of it here. Structured, its cut-short lists would re-encode with lengths computed from
+     * what was captured instead of the ones on the wire, so the caller keeps the body as raw.
+     */
+    protected assertHelloBodyCaptured(end: number): void {
+        if (end > this.packet.length - this.startPos) throw new Error('the body continues past the captured bytes')
+    }
+
+    /**
      * Structurally decode a ClientHello (handshake type 1) body starting at record offset 9.
      * Throws on any bound overrun / trailing bytes so the caller can fall back to raw.
      */
     protected decodeClientHello(bodyLength: number): void {
         let p: number = 9
         const end: number = 9 + bodyLength
+        this.assertHelloBodyCaptured(end)
         const need: (n: number) => void = (n: number): void => {
             if (n < 0 || p + n > end) throw new Error('handshake body overrun')
         }
@@ -120,6 +130,7 @@ export class TLS_Handshake extends BaseHeader {
     protected decodeServerHello(bodyLength: number): void {
         let p: number = 9
         const end: number = 9 + bodyLength
+        this.assertHelloBodyCaptured(end)
         const need: (n: number) => void = (n: number): void => {
             if (n < 0 || p + n > end) throw new Error('handshake body overrun')
         }
