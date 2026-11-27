@@ -3,6 +3,194 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.2.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.1.0...@netkitty/codec@2.2.0) (2026-11-27)
+
+
+### Bug Fixes
+
+* **codec:** compute DNP3 data-block CRCs from a new userData field ([fcbf954](https://github.com/myq1991/netkitty/commit/fcbf9546c7f854eb1139b4f7bb227ac400d0721a))
+* **codec:** count the IEC 104 information objects from IOA when left out ([d89d78c](https://github.com/myq1991/netkitty/commit/d89d78c5129fc84bc40444354e6b295bae205416))
+* **codec:** default the IEC 104 U-frame and S-frame control field to its format ([c768977](https://github.com/myq1991/netkitty/commit/c768977c0fb972916f728ae64aa0dcd2b32145d1))
+* **codec:** default the signature fields match() checks ([cd44c7b](https://github.com/myq1991/netkitty/commit/cd44c7b6a75f0db58d4c7bbd4f9b46ee378d8a0b))
+* **codec:** keep a GOOSE or SV PDU with malformed BER as raw ([9ae2cda](https://github.com/myq1991/netkitty/commit/9ae2cda5a44c59327f571addbe3b02275710e511))
+* **codec:** keep a tls-handshake Hello cut short by the capture as raw ([2bc0671](https://github.com/myq1991/netkitty/commit/2bc0671f54fb20bb9f6d5b4272f2480ac3f9d363))
+* **codec:** keep a wrong-size IPv6 Hop-by-Hop option as a Custom item ([1c57d2a](https://github.com/myq1991/netkitty/commit/1c57d2a65b7697532bb80cacc9a872fa8a48e603))
+* **codec:** keep bytes past a GOOSE or SV Length as a trailer layer ([3aa7d81](https://github.com/myq1991/netkitty/commit/3aa7d814d9153e1399abf4a05a8463e0a68639bc))
+* **codec:** keep bytes past an IP or 802.3 length as a trailer layer ([b6bc47d](https://github.com/myq1991/netkitty/commit/b6bc47d2e013df5eaab2867c9a8f4ac4292620bb))
+* **codec:** keep the Ethernet padding after an ARP packet as a trailer ([fe4eca6](https://github.com/myq1991/netkitty/commit/fe4eca62305d7b54b211f25acb7e84ddf1f06468))
+* **codec:** lay out IEC 104 elements as IEC 60870-5-101 defines them ([8eb7a5d](https://github.com/myq1991/netkitty/commit/8eb7a5dec85eeed824dd969eaec2cf4425c74534))
+* **codec:** mark every node of the GOOSE encoding hints hidden ([935644e](https://github.com/myq1991/netkitty/commit/935644e7f07892c28dac9d4763822c84728886a3))
+* **codec:** re-encode GOOSE with the BER lengths and INTEGER widths it was captured with ([2f6ac64](https://github.com/myq1991/netkitty/commit/2f6ac643556f8a781eaaf02ea3ff4d777b32e740))
+* **codec:** report IOA items of an unknown IEC 104 type id instead of failing ([ff8d7c9](https://github.com/myq1991/netkitty/commit/ff8d7c920346b6943b7ca0d554a5d95a3a7c2228))
+* **codec:** write a tls-handshake body that matches its handshake type ([0415333](https://github.com/myq1991/netkitty/commit/0415333215a85c3425838e5e4634c203b7db717b))
+
+
+### Features
+
+* **codec:** add OSPFv3 (RFC 5340) as its own header ([fc9a756](https://github.com/myq1991/netkitty/commit/fc9a756dcb594b3cbbc4881b028f76a6ec2f7bef))
+
+
+### Upgrade note
+
+Decoded trees change shape: bytes past a layer's own length (Ethernet padding) come back as a `trailer`
+layer instead of inside the innermost layer or a trailing `raw`; DNP3 frames whose block CRCs check decode
+as `userData` instead of `payload`; OSPF version 3 decodes as the new `ospfv3`; GOOSE trees carry hidden
+`encoding` hints and malformed GOOSE / SV PDUs decode as `raw`; IEC 104 types 40, 107 and 120–127 read
+their elements at the offsets IEC 60870-5-101 defines.
+
+Encode output changes where fields are left out: signature fields that match() checks now have schema
+defaults (a saved template without `rtp.version` now sends 2; a U-frame from `{}` is STARTDT act). Some
+input no longer validates: IEC 104 `NOS` above 255 and the old type-127 `{NOF, SCQ}` shape. Subclasses of
+`Goose` that override its protected BER helpers break. Read "Behaviour changes" below before upgrading.
+
+### Behaviour changes (check before upgrading)
+
+#### Ethernet padding is a `trailer` layer
+- IPv4 bounds its payload by Total Length, IPv6 by Payload Length, Ethernet / 802.1Q by the 802.3
+  length, GOOSE and Sampled Values by their Length, and an Ethernet/IPv4 ARP packet ends after its 28
+  octets. Bytes past that end become a new
+  `trailer` layer (`{data: '<hex>'}`, `protocol: false`) at the
+  end of the layer list. Before, they were part of the innermost layer (an ICMP echo padded to 60 octets
+  showed the padding in `icmp.message`, a UDP payload gained it) or a trailing `raw` layer (after
+  LLC / STP, ARP, GOOSE and SV). Across the local captures the trailer bytes equal tshark's
+  `eth.padding` + `eth.trailer` on every frame where both see one (15,366 frames).
+- Padding after a TCP segment with no payload no longer decodes as an application layer: across the
+  local captures, padding used to decode as CMS, NBSS, COTP or a TLS record on their ports.
+- A length of 0 (segmentation offload), one longer than the bytes captured, or one shorter than its own
+  header sets no bound: those frames decode as before. Nested IP layers each bound their own payload, so
+  IP in GRE can end with two trailers.
+- Encode writes `trailer` bytes after every other layer and after every computed length and checksum, so
+  a left-out IPv4 Total Length, IPv6 Payload Length, 802.3 length or checksum no longer counts the
+  padding (before: Total Length 32 → 46 for a padded echo, 802.3 length 38 → 45). A layer given after a
+  `trailer` is written before it, with a warning.
+- `allowedNextLayers()` lists `trailer` after every layer (after `raw`); `checkConsistency()` never flags
+  it; `summary()` skips it like `raw`.
+- Custom codecs: `BaseHeader.payloadEnd()` (decode only) lets a header with its own length field set the
+  same bound.
+
+#### DNP3 data blocks
+- New field `userData`: the transport header + application data with the per-block CRCs removed. Left out
+  of nothing else, encode splits it into 16-octet blocks and appends each block's CRC-16/DNP.
+- Decode emits exactly one of the two: `userData` when every block CRC checks (`userData: ''` for a frame
+  with no user data), otherwise the verbatim `payload` plus a `warning` per bad or truncated block.
+  Readers of `dnp3.payload` must read `userData` for well-formed frames.
+- Encode: a non-empty `payload` is written verbatim and wins (to craft a bad CRC); `userData` given as
+  well is ignored with a warning. `payload: ''` counts as left out. A left-out `length` is 5 + the
+  user-data octets of whichever field is written.
+
+#### OSPFv3 is its own header
+- New header `ospfv3` (RFC 5340): 16-octet header with `instanceId`, Hello decoded field by field
+  (`interfaceId`, `routerPriority`, `options`, intervals, DR/BDR, `neighbors`), other types kept as
+  `rawBody`. `packetLength` and `checksum` (IPv6 pseudo-header, over Packet Length) are computed when left
+  out. It runs over IPv6 only; OSPFv3 over IPv4 (RFC 7949) is not supported and decodes as raw.
+- `ospf` now matches version 2 only and has `version` default 2. Protocol 89 with version 3 over IPv6
+  decodes as `ospfv3` (it used to decode as `ospf` with the v2 layout); other versions decode as raw.
+  `ospf` given `version: 3` on encode still writes the v2 layout, with a warning pointing to `ospfv3`.
+
+#### IEC 104
+- `numberOfObject` is computed when left out: the number of IOA items (for SQ=1, the elements). The items
+  written always come from `IOA`: an explicit count that differs is written as given, every item is still
+  written, and a warning is recorded. Before, a left-out or 0 count dropped every item silently, and a
+  larger count failed with an encode error. More than 127 items: the count is clamped to 127 with a
+  warning.
+- A U-frame built from empty data is STARTDT act (`controlField` default `07000000`, `680407000000`)
+  instead of `680400000000`, which re-decoded as an I-frame. An S-frame from empty data is
+  `680401000000` (6 octets) instead of `680101`.
+- `apciType` (I / S / U) lost its numeric `minimum` / `maximum` (it is a string).
+
+#### tls-handshake
+- Only ClientHello and ServerHello build a body from fields. Every other type writes `messagedata.raw`, or
+  nothing when it is left out, so `{}` is an empty HelloRequest (`160303000400000000`) instead of a 6-byte
+  zero body. Hello fields given under another type are dropped with a warning.
+- In a Hello, a left-out `random` is 32 zero octets and a left-out ServerHello `cipherSuite` /
+  `compressionMethod` is zeros of its size, so a Hello built from its type alone re-decodes as a Hello.
+- A captured ServerHelloDone no longer gains 6 octets on re-encode.
+
+#### GOOSE and Sampled Values
+- GOOSE re-encodes with the BER length forms and INTEGER widths it was captured with. Before, a device
+  that writes long-form lengths or fixed 4-octet INTEGERs (timeAllowedtoLive, stNum, sqNum, confRev,
+  numDatSetEntries, INT32 items) got a shorter frame back: 798 of 8693 GOOSE frames in one substation
+  capture. Decode records only the forms that are not minimal, in a hidden `encoding` node on `goosePdu`
+  (`lengthOctets`, and `{lengthOctets?, width?}` per field) and on each `allData` item (`lengthOctets`,
+  `width` on INT items, `content` hex on FLOAT32). Encode uses a hint while the value still fits and
+  writes the minimal form otherwise; a tree without hints encodes exactly as before.
+- FLOAT32 items decode the 4 octets after the exponent-width octet. Before, the goosePdu span was one
+  octet short after a long-form length, so the last item lost its final octet (0.0 decoded as
+  3.85e-34, and the lost octet became a stray `raw` layer). FLOAT64 (width 11) decodes as its value with
+  a warning; other forms decode as 0 with an error; both, and NaN, re-emit their captured octets. -0.0
+  encodes as `80000000`.
+- A goosePdu or savPdu whose BER cannot be walked strictly (an element that runs past its parent or
+  Length, octets left over, unknown, repeated or out-of-order goosePdu elements) decodes as `raw` with
+  the error `Malformed goosePdu, kept as raw: …` instead of partial fields that re-encoded to a different
+  PDU.
+- GOOSE / SV `length` now bounds the PDU: a decoded tree edited to a different PDU size must leave
+  `length` out to have it recomputed (an explicit value is written as given).
+- Subclasses of `Goose`: the protected `decodeDataTLVItem` takes `BERElement[]`, `encodeDataTLVItem`
+  returns `Buffer[]`, and `TLVInstance` / `TLVChild` are gone.
+
+#### IEC 104 element layouts
+- Type 32 (M_ST_TB_1) wrote the CP56Time2a minute IV flag into the high milliseconds octet, so a time
+  tag with milliseconds ≥ 32768 re-encoded wrong.
+- Types 40, 107 and 120–126 read and write their elements as IEC 60870-5-101 defines them, so the same
+  bytes decode to different values (same field names): 40 M_EP_TF_1 has QDP in its own octet (11
+  octets, CP16Time2a at +5, CP56Time2a at +7); 107 C_TS_TA_1 has a 16-bit TSC (9 octets); file transfer
+  has NOF 2 octets, NOS 1 and LOF 3 (122 / 123 little-endian like the rest; 126's CP56Time2a at +9).
+- Type 127 F_SC_NB_1 is QueryLog: `{address, NOF, RangeStartTime, RangeStopTime}` (two CP56Time2a). The
+  old `{NOF, SCQ}` input no longer validates.
+- Schema: `NOS` maximum 65535 → 255 (larger input is now rejected), `LOF` maximum → 16777215, `TSC` →
+  65535; type 126's `LOS` is `SOF` (Status Of File), as decode already produced.
+- An unknown type id with IOA items records `Type id N has no element layout: the IOA items are not
+  written` (the unparsed ASDU in `raw` is still written) instead of an encode error.
+
+#### tls-handshake cut short by the capture
+- A Hello whose body runs past the captured bytes (a ClientHello split across TCP segments) decodes as
+  `messagedata.raw` with the error `… the body continues past the captured bytes`, so it re-encodes
+  byte-exact. Before, a segment that ended exactly at an extension boundary decoded as a structured Hello
+  and re-encode rewrote the extensions length. Cut-short Hellos that already decoded raw keep their shape;
+  their error text changes.
+
+#### IPv6 Hop-by-Hop
+- A fixed-size option with the wrong size decodes as a Custom item instead of a typed item that failed
+  encode validation.
+
+#### Signature defaults
+- Fields a header's match() checks now have schema defaults, so the header built from `{}` re-decodes as
+  itself: STUN / DHCP / PPTP / Zabbix magic cookies, BGP marker, Wake-on-LAN sync stream, version fields
+  (NetFlow 5, sFlow 5, IPFIX 10, Diameter 1, HART-IP 1, LDP 1, SLP 2 / 1, RTP 2, KNXnet/IP 06/10,
+  TACACS+ 0xc, RIP 2, RIPng 1, DTLS fefd, QUIC v1 with `headerForm` and `fixedBit` true — also filled
+  when `firstByte` is given without them), message types (R-GOOSE 0xA1, WireGuard 1, MQTT
+  PINGREQ, RTCP RR, OPC UA HEL, SLMP 0x5000, LACP 1, Marker 2) and Babel / Elasticsearch / CODESYS /
+  SMB / BACnet signatures. Only input that leaves these fields out changes; decoded trees carry them.
+
+### Additions
+- Headers `trailer` and `ospfv3`.
+- Fixtures from real captures for GOOSE (long-form lengths, fixed-width INTEGERs, a minimal device), SV
+  and GOOSE with trailers, IEC 104 type 32, a cut-short TLS ClientHello and a TLS ServerHelloDone.
+- `BaseHeader.payloadEnd()` for custom codecs.
+- Test gate: every header built from `{}` under its usual parent re-decodes as itself.
+
+### Known limitations
+- Trailer layers are always written at the end of the packet, so a trailer that decode placed inside a
+  tunnel (between an inner and an outer IP datagram) moves to the end when the lengths are left out.
+- An 802.3 length below 3 (shorter than an LLC header) sets no bound.
+- OSPFv3 over IPv4 (RFC 7949) is not supported.
+- IEC 104: C_RD_NA_1 (102) decodes and encodes a READ octet the standard does not have, so a captured read
+  command gains an octet on re-encode; VTI decodes unsigned (tshark reads it as signed 7-bit). Types 40,
+  107 and 120–127 are checked against the standard's element sizes only (no capture has them).
+- GOOSE: a goosePdu carrying an element the decoder does not know, such as the optional `security [12]`
+  element, or a repeated or out-of-order one, now decodes as `raw` as a whole (it still re-encodes
+  byte-exact, but its fields cannot be edited). Unknown allData item tags (array, binary-time, bcd, mMSString, …) are dropped; a boolean TRUE
+  other than `01` re-encodes as `01`; a constructed goosePdu tag other than `61` re-encodes as `61`;
+  GOOSE strings and SV svID / datSet decode as ASCII, so octets ≥ 0x80 lose bit 7. SV gets no encoding
+  hints, so a non-minimal SV length form is not kept.
+- Where a given length positions what follows (QUIC connection IDs, S7comm parameter/data, Diameter AVPs,
+  AMQP frame end, …), an explicit length that disagrees with the data reshapes the packet the way decode
+  would read it.
+
+
+
+
+
 # [2.1.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.0.0...@netkitty/codec@2.1.0) (2026-11-26)
 
 

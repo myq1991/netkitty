@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.2.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.1.0...@netkitty/analysis@2.2.0) (2026-11-27)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.2.0. The analysis API is unchanged. The decoded `Frame.layers` it carries
+  follow the codec 2.2.0 decode changes: Ethernet padding is a trailing `trailer` layer (`protocol:
+  false`, so top-protocol columns skip it), DNP3 well-formed frames carry `userData`, OSPF version 3 is
+  `ospfv3`, and malformed GOOSE / SV PDUs are `raw`. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.1.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.0.0...@netkitty/analysis@2.1.0) (2026-11-26)
 
 ### Dependencies

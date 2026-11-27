@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.2.0](https://github.com/myq1991/netkitty/compare/netkitty@2.1.0...netkitty@2.2.0) (2026-11-27)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.2.0 (the main entry point and `netkitty/codec`) and @netkitty/analysis
+  2.2.0, whose decoded trees change shape (Ethernet padding as a `trailer` layer, DNP3 `userData`,
+  `ospfv3`, GOOSE encoding hints) — see the @netkitty/codec changelog.
+
+
+
+
+
 # [2.1.0](https://github.com/myq1991/netkitty/compare/netkitty@2.0.0...netkitty@2.1.0) (2026-11-26)
 
 ### Dependencies

@@ -1,6 +1,6 @@
 {
   "name": "netkitty",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Network toolkit for Node.js — packet encode/decode (180+ protocols incl. industrial/OT), pcap/pcapng read-write, cross-packet analysis, live capture and replay.",
   "main": "dist/codec.js",
   "types": "dist/codec.d.ts",
@@ -76,9 +76,9 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "@netkitty/analysis": "^2.1.0",
+    "@netkitty/analysis": "^2.2.0",
     "@netkitty/capture": "^1.2.0",
-    "@netkitty/codec": "^2.1.0",
+    "@netkitty/codec": "^2.2.0",
     "@netkitty/errors": "^1.2.0",
     "@netkitty/iface": "^1.1.1",
     "@netkitty/pcap": "^1.2.0",
