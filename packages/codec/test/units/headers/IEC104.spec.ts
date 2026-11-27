@@ -6,6 +6,7 @@ import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
 import {HeaderTreeNode} from '../../../src/types/HeaderTreeNode'
+import {tsharkAvailable, tsharkFields} from '../../lib/Tshark'
 
 async function fixtureLayers(name: string): Promise<CodecEncodeInput[]> {
     return (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data}))
@@ -358,4 +359,127 @@ test('IEC104 decoded I-frame trees pass encode validation', async (): Promise<vo
         const {packet}: CodecEncodeResult = await codec.encode(decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data})))
         assert.deepStrictEqual((Layer(await codec.decode(packet), 'IEC104_I_Frame').data as any).IOA[0], item, `type ${typeId}`)
     }
+})
+
+type Leaf = {path: string[], value: unknown}
+
+function leaves(node: any, path: string[] = []): Leaf[] {
+    return Object.entries(node).flatMap(([key, value]: [string, unknown]): Leaf[] => value !== null && typeof value === 'object' ? leaves(value, [...path, key]) : [{path: [...path, key], value: value}])
+}
+
+function getPath(node: any, path: string[]): unknown {
+    return path.reduce((cursor: any, key: string): any => (cursor === undefined || cursor === null ? undefined : cursor[key]), node)
+}
+
+// The IOA item decode makes of a zero-filled object of type `typeId`: every field of its element layout.
+async function zeroItem(typeId: number): Promise<HeaderTreeNode | undefined> {
+    const asdu: Buffer = Buffer.concat([Buffer.from([typeId, 1, 3, 0, 1, 0]), Buffer.alloc(3 + 40)])
+    const apdu: Buffer = Buffer.concat([Buffer.from([0x68, 4 + asdu.length, 0, 0, 0, 0]), asdu])
+    const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {dstport: 2404}}, {id: 'raw', data: {data: apdu.toString('hex')}}])
+    const ioa: HeaderTreeNode[] | undefined = (Layer(await codec.decode(packet), 'IEC104_I_Frame').data as any).IOA
+    return ioa && ioa.length ? ioa[0] : undefined
+}
+
+// Each element field must be written where decode reads it: set one field to 1, and the re-decoded item
+// differs from the zero item in that field only. A field written to the wrong octet lands in a
+// neighbour, e.g. M_ST_TB_1's minute IV flag in the milliseconds, or F_SC_NB_1's qualifier over NOF.
+test('IEC104 every IOA element field is written where decode reads it', async (): Promise<void> => {
+    const failures: string[] = []
+    let checked: number = 0
+    for (let typeId: number = 1; typeId <= 127; typeId++) {
+        const zero: HeaderTreeNode | undefined = await zeroItem(typeId)
+        if (!zero) continue
+        for (const leaf of leaves(zero)) {
+            if (typeof leaf.value !== 'number' || leaf.path[0] === 'address') continue
+            const item: any = JSON.parse(JSON.stringify(zero))
+            leaf.path.slice(0, -1).reduce((cursor: any, key: string): any => cursor[key], item)[leaf.path[leaf.path.length - 1]] = 1
+            const result: CodecEncodeResult = await encodeIFrame({messageTypeId: typeId, IOA: [item]})
+            const back: any = (Layer(await codec.decode(result.packet), 'IEC104_I_Frame').data as any).IOA[0]
+            const changed: string[] = leaves(item).filter((expected: Leaf): boolean => getPath(back, expected.path) !== expected.value)
+                .map((expected: Leaf): string => `${expected.path.join('.')}=${JSON.stringify(getPath(back, expected.path))}`)
+            if (changed.length) failures.push(`type ${typeId} ${leaf.path.join('.')}=1 re-decodes ${changed.join(', ')}`)
+            checked++
+        }
+    }
+    assert.ok(checked > 400, `expected many field checks, ran ${checked}`)
+    assert.deepStrictEqual(failures, [])
+})
+
+// Element sizes after the 3-octet address, per IEC 60870-5-101 (and Wireshark's asdu_length table) for the
+// layouts this codec had wrong: M_EP_TF_1 has a QDP octet after OCI, C_TS_TA_1 a 16-bit TSC, the file
+// transfer objects a 1-octet NOS and a 3-octet LOF, and F_SC_NB_1 two CP56Time2a range times.
+test('IEC104 element sizes follow IEC 60870-5-101', async (): Promise<void> => {
+    const sizes: [number, number][] = [[40, 11], [107, 9], [120, 6], [121, 7], [122, 4], [123, 5], [124, 4], [125, 4], [126, 13], [127, 16]]
+    for (const [typeId, size] of sizes) {
+        const result: CodecEncodeResult = await encodeIFrame({messageTypeId: typeId, IOA: [(await zeroItem(typeId))!]})
+        assert.strictEqual(result.packet.length - 54 - 12 - 3, size, `type ${typeId}`)
+    }
+})
+
+// A real M_ST_TB_1 whose CP56Time2a milliseconds is 36708: encode wrote the minute IV flag into the high
+// bit of the milliseconds and lost it from the minutes octet, so the capture re-encoded as 3940 ms.
+test('IEC104 M_ST_TB_1 with CP56Time2a milliseconds above 32767 (real capture) round-trips', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('iec104/i-frame-st-tb-cp56').buffer)
+    const frames: CodecDecodeResult[] = decoded.filter((layer: CodecDecodeResult): boolean => layer.id === 'IEC104_I_Frame')
+    assert.deepStrictEqual(frames.map((frame: CodecDecodeResult): number => (frame.data as any).messageTypeId), [47, 47, 32])
+    const item: any = (frames[2].data as any).IOA[0]
+    assert.deepStrictEqual([item.Milliseconds, item.Minutes, item.MIN_IV, item.Hours, item.Day, item.DOW, item.Month, item.Year], [36708, 23, 0, 8, 4, 4, 7, 13])
+    //The flag the capture has clear, set: it lands in the minutes octet only (17 -> 97).
+    const result: CodecEncodeResult = await encodeIFrame({messageTypeId: 32, IOA: [{...item, MIN_IV: 1}]})
+    assert.strictEqual(apduOf(result).slice(-18), '7f00648f970884070d')
+})
+
+// F_SC_NB_1 (QueryLog, request archive file) is NOF + range start + range stop, each a CP56Time2a. It was
+// modelled as NOF + SCQ, and encode wrote SCQ over the low octet of NOF.
+test('IEC104 F_SC_NB_1 carries NOF and the two CP56Time2a range times', async (): Promise<void> => {
+    const start: HeaderTreeNode = {Milliseconds: 36708, Minutes: 23, GEN: 0, MIN_IV: 0, Hours: 8, SU: 0, Day: 4, DOW: 4, Month: 7, Year: 13}
+    const stop: HeaderTreeNode = {Milliseconds: 0, Minutes: 24, GEN: 0, MIN_IV: 1, Hours: 9, SU: 1, Day: 5, DOW: 5, Month: 7, Year: 13}
+    const item: HeaderTreeNode = {address: 1, NOF: 0x0201, RangeStartTime: start, RangeStopTime: stop}
+    const result: CodecEncodeResult = await encodeIFrame({messageTypeId: 127, causeOfTransmission: 6, IOA: [item]})
+    assert.strictEqual(apduOf(result), '681d000000007f01060001000100000102' + '648f170884070d' + '00009889a5070d')
+    assert.deepStrictEqual(warnings(result), [])
+    const layer: CodecDecodeResult = Layer(await AssertRoundTrip(result.packet), 'IEC104_I_Frame')
+    assert.deepStrictEqual((layer.data as any).IOA, [item])
+    assert.deepStrictEqual(layer.errors, [])
+})
+
+// Two objects of `typeId`, each the zero item with `fields` laid over it, as an Ethernet frame.
+async function twoObjects(typeId: number, fields: HeaderTreeNode): Promise<Buffer> {
+    const zero: HeaderTreeNode = (await zeroItem(typeId))!
+    const items: HeaderTreeNode[] = [1, 2].map((address: number): HeaderTreeNode => ({...zero, ...fields, address: address}))
+    return (await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}}, {id: 'tcp', data: {srcport: 40000 + typeId, dstport: 2404}}, {
+        id: 'IEC104_I_Frame', data: {messageTypeId: typeId, causeOfTransmission: 3, asduAddressField: 1, IOA: items}
+    }])).packet
+}
+
+// tshark dissects the CP56Time2a of these types: what encode writes must read back there as given, with the
+// milliseconds' high bit and every flag set, in both objects (a wrong element size misplaces the second).
+// The types tshark keeps as raw data (38-40, 120-127) must still dissect without malformed packets.
+test('IEC104 CP56Time2a fields encode where tshark reads them', {skip: !tsharkAvailable() && 'tshark not available'}, async (): Promise<void> => {
+    const time: {[field: string]: number} = {Milliseconds: 36708, Minutes: 23, GEN: 1, MIN_IV: 1, Hours: 8, SU: 1, Day: 4, DOW: 4, Month: 7, Year: 13}
+    const dissected: number[] = [30, 31, 32, 33, 34, 35, 36, 37, 58, 59, 60, 61, 62, 63, 64, 103, 107]
+    const rawData: number[] = [38, 39, 40, 120, 121, 122, 123, 124, 125, 126, 127]
+    const packets: Buffer[] = []
+    for (const typeId of [...dissected, ...rawData]) packets.push(await twoObjects(typeId, time))
+    const names: string[] = ['ms', 'min', 'gen', 'iv', 'hour', 'su', 'day', 'dow', 'month', 'year']
+    const rows: {[field: string]: string[]}[] = tsharkFields(packets, ['iec60870_asdu.typeid', '_ws.malformed', ...names.map((name: string): string => `iec60870_asdu.cp56time.${name}`)])
+    //tshark prints a flag as True/False (older releases 1/0).
+    const number: (value: string) => number = (value: string): number => value === 'True' ? 1 : value === 'False' ? 0 : Number(value)
+    const expected: number[] = [time.Milliseconds, time.Minutes, time.GEN, time.MIN_IV, time.Hours, time.SU, time.Day, time.DOW, time.Month, time.Year]
+    rows.forEach((row: {[field: string]: string[]}, i: number): void => {
+        const typeId: number = [...dissected, ...rawData][i]
+        assert.deepStrictEqual(row['iec60870_asdu.typeid'], [String(typeId)], `type ${typeId}`)
+        assert.deepStrictEqual(row['_ws.malformed'], [], `type ${typeId} malformed`)
+        if (!dissected.includes(typeId)) return
+        names.forEach((name: string, k: number): void => {
+            assert.deepStrictEqual(row[`iec60870_asdu.cp56time.${name}`].map(number), [expected[k], expected[k]], `type ${typeId} cp56time.${name}`)
+        })
+    })
+})
+
+// C_RD_NA_1 (read command) has no information element after the address (IEC 60870-5-101; Wireshark's
+// asdu_length is 0), but decode reads a READ octet after it and encode writes one.
+test('known bug: a C_RD_NA_1 read command carries no element after the address', {todo: true}, async (): Promise<void> => {
+    const result: CodecEncodeResult = await encodeIFrame({messageTypeId: 102, causeOfTransmission: 6, IOA: [(await zeroItem(102))!]})
+    assert.strictEqual(apduOf(result), '680d00000000660106000100000000')
 })
