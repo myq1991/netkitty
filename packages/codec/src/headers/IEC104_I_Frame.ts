@@ -4816,7 +4816,7 @@ export class IEC104_I_Frame extends BaseHeader {
                             }
                                 break
                             //带时标CP56time2a的继电器保护装置成组输出电路信息 M_EP_TF_1 = OCI + QDP + CP16Time2a + CP56Time2a
-                            //(IEC 60870-5-101 7.3.1.18): OCI and QDP are separate octets, 11 octets in all.
+                            //(IEC 60870-5-101): OCI and QDP are separate octets, 11 octets in all.
                             case 40: {
                                 const GC: number = this.readBits(objectOffset + 3, 1, 7, 1)
                                 const CL1: number = this.readBits(objectOffset + 3, 1, 6, 1)

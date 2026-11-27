@@ -453,16 +453,18 @@ async function twoObjects(typeId: number, fields: HeaderTreeNode): Promise<Buffe
 }
 
 // tshark dissects the CP56Time2a of these types: what encode writes must read back there as given, with the
-// milliseconds' high bit and every flag set, in both objects (a wrong element size misplaces the second).
-// The types tshark keeps as raw data (38-40, 120-127) must still dissect without malformed packets.
+// milliseconds' high bit and every flag set, in both objects (a wrong element size misplaces the second),
+// and C_TS_TA_1's 16-bit TSC with both octets set. The types tshark keeps as raw data (38-40, 120-127) must
+// still dissect without malformed packets.
 test('IEC104 CP56Time2a fields encode where tshark reads them', {skip: !tsharkAvailable() && 'tshark not available'}, async (): Promise<void> => {
     const time: {[field: string]: number} = {Milliseconds: 36708, Minutes: 23, GEN: 1, MIN_IV: 1, Hours: 8, SU: 1, Day: 4, DOW: 4, Month: 7, Year: 13}
     const dissected: number[] = [30, 31, 32, 33, 34, 35, 36, 37, 58, 59, 60, 61, 62, 63, 64, 103, 107]
     const rawData: number[] = [38, 39, 40, 120, 121, 122, 123, 124, 125, 126, 127]
     const packets: Buffer[] = []
-    for (const typeId of [...dissected, ...rawData]) packets.push(await twoObjects(typeId, time))
+    for (const typeId of [...dissected, ...rawData]) packets.push(await twoObjects(typeId, typeId === 107 ? {...time, TSC: 0x0102} : time))
     const names: string[] = ['ms', 'min', 'gen', 'iv', 'hour', 'su', 'day', 'dow', 'month', 'year']
-    const rows: {[field: string]: string[]}[] = tsharkFields(packets, ['iec60870_asdu.typeid', '_ws.malformed', ...names.map((name: string): string => `iec60870_asdu.cp56time.${name}`)])
+    const rows: {[field: string]: string[]}[] = tsharkFields(packets, ['iec60870_asdu.typeid', '_ws.malformed', 'iec60870_asdu.tsc', ...names.map((name: string): string => `iec60870_asdu.cp56time.${name}`)])
+    assert.deepStrictEqual(rows[dissected.indexOf(107)]['iec60870_asdu.tsc'], ['258', '258'], 'C_TS_TA_1 TSC 0x0102, little-endian')
     //tshark prints a flag as True/False (older releases 1/0).
     const number: (value: string) => number = (value: string): number => value === 'True' ? 1 : value === 'False' ? 0 : Number(value)
     const expected: number[] = [time.Milliseconds, time.Minutes, time.GEN, time.MIN_IV, time.Hours, time.SU, time.Day, time.DOW, time.Month, time.Year]
