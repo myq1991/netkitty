@@ -3,6 +3,67 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.3.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.2.0...@netkitty/codec@2.3.0) (2026-11-27)
+
+
+### Bug Fixes
+
+* **codec:** decode ICMP, OSPF and NHRP behind AH or an IPv6 extension header ([18aaa37](https://github.com/myq1991/netkitty/commit/18aaa377cee8d83232bb8afb513a2d8024a66a57))
+
+
+### Features
+
+* **codec:** list next layers by the IP version they run over ([2769a8a](https://github.com/myq1991/netkitty/commit/2769a8a962df83e36f5b19f1baf4efbd7d26911b))
+
+
+### Upgrade note
+
+The editor graph no longer offers a header on an IP version it does not run over, and
+`checkConsistency()` reports such a placement. ICMP, OSPF and NHRP behind AH or an IPv6 extension
+header now decode as themselves instead of `raw`. Decoding the local captures gives the same trees as
+2.2.0, and encode output is unchanged.
+
+### Behaviour changes (check before upgrading)
+
+#### allowedNextLayers() by IP version
+- ICMP runs over IPv4; ICMPv6, OSPFv3 and the IPv6 Hop-by-Hop header run over IPv6, Hop-by-Hop directly
+  after the IPv6 header. They share the ipproto namespace, so they used to be listed under either
+  version, and a layer built there decoded back as `raw`. Entries removed from the menu: under `ipv4`
+  icmpv6, ipv6-hopopt and ospfv3; under `ipv6` icmp; under `ipv6-hopopt` icmp and ipv6-hopopt; under
+  `ah` ipv6-hopopt. `childDiscriminator()` returns `null` for those pairs.
+- A parent that does not say which IP version it rides on (AH) still lists both versions' children,
+  unless the new `options.ancestors` gives the layers beneath it:
+  `allowedNextLayers('ah', {ancestors: ['eth', 'ipv4']})`. `childDiscriminator()` takes the same option.
+- Encode still infers a left-out parent field from the full graph (`ipv4.protocol` is still 89 for
+  eth/ipv4/ospfv3), so a deliberately unusual stack can be crafted.
+- OSPFv2 (`ospf`) stays listed under IPv6 and decodes there, although RFC 2328 runs it over IPv4 only.
+
+#### checkConsistency()
+- New issue `kind: 'carrier'` for a child on an IP version it does not run over (OSPFv3 over IPv4, with
+  or without AH between them; ICMP over IPv6; no IP layer at all) or a Hop-by-Hop header that does not
+  directly follow the IPv6 header. `field` / `actual` are the parent's demux field as given (`''` when it
+  has none) and `suggestion` is `null`. Existing issues now carry `kind: 'discriminator'`.
+- The parameter type is `CodecEncodeInput[]`, so encode input type-checks as well as decode results
+  (only `id` and `data` are read). Issues come back sorted by layer index.
+
+#### Decode behind AH or an IPv6 extension header
+- ICMP accepts Next Header 1 from AH when the nearest IP layer is IPv4 (it read only the IPv4 protocol
+  field). OSPF and NHRP bound themselves by what the nearest IP layer's length leaves, instead of the
+  IPv4 Total Length / IPv6 Payload Length of the layer right below, which AH and Hop-by-Hop do not have.
+  All three decoded as `raw` there before.
+- Side effect for OSPF / NHRP: under an IPv4 Total Length of 0 (segmentation offload) they now decode
+  as OSPF / NHRP; they used to be left to `raw`.
+
+### Additions
+- `BaseHeader.ipVersions` / `directlyAfterIP` (static `IP_VERSIONS` / `DIRECTLY_AFTER_IP`) for custom
+  codecs, read by `allowedNextLayers()` and `checkConsistency()`.
+- `allowedNextLayers(parent, {ancestors})`, `childDiscriminator(parent, child, {ancestors})`, and
+  `ConsistencyIssue.kind`.
+
+
+
+
+
 # [2.2.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.1.0...@netkitty/codec@2.2.0) (2026-11-27)
 
 

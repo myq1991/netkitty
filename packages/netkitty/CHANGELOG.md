@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.3.0](https://github.com/myq1991/netkitty/compare/netkitty@2.2.0...netkitty@2.3.0) (2026-11-27)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.3.0 and @netkitty/analysis 2.3.0: the codec's editor graph
+  (`allowedNextLayers`, `childDiscriminator`, `checkConsistency`) now follows the IP version a header
+  runs over — see the @netkitty/codec changelog.
+
+
+
+
+
 # [2.2.0](https://github.com/myq1991/netkitty/compare/netkitty@2.1.0...netkitty@2.2.0) (2026-11-27)
 
 ### Dependencies

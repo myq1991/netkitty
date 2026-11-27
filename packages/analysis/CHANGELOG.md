@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.3.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.2.0...@netkitty/analysis@2.3.0) (2026-11-27)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.3.0. The analysis API is unchanged; decoded `Frame.layers` differ from
+  2.2.0 only for ICMP, OSPF or NHRP behind AH or an IPv6 extension header, which now decode as those
+  protocols instead of `raw`. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.2.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.1.0...@netkitty/analysis@2.2.0) (2026-11-27)
 
 ### Dependencies
