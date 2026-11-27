@@ -53,6 +53,65 @@ function cp56Time2aSchema(label: string): ProtocolFieldJSONSchema {
 export class IEC104_I_Frame extends BaseHeader {
 
     /**
+     * Octets of the information element after an object's 3-octet address, per type id (IEC 60870-5-101 /
+     * -104, the same sizes as Wireshark's asdu_length table; 104 C_TS_NA_1 is the 2-octet FBP of -101).
+     * Objects are read and written one after another at these sizes. F_SG_NA_1 (125) is NOF + NOS + LOS +
+     * the LOS segment octets, so its size is worked out per object. A type id without an entry has no
+     * element layout: its ASDU is kept raw.
+     */
+    static readonly #ELEMENT_OCTETS: {[typeId: number]: number} = {
+        1: 1, 3: 1, 5: 2, 7: 5, 9: 3, 11: 3, 13: 5, 15: 5, 20: 5, 21: 2,
+        30: 8, 31: 8, 32: 9, 33: 12, 34: 10, 35: 10, 36: 12, 37: 12, 38: 10, 39: 11, 40: 11,
+        45: 1, 46: 1, 47: 1, 48: 3, 49: 3, 50: 5, 51: 4,
+        58: 8, 59: 8, 60: 8, 61: 10, 62: 10, 63: 12, 64: 11,
+        70: 1,
+        100: 1, 101: 1, 102: 0, 103: 7, 104: 2, 105: 1, 107: 9,
+        110: 3, 111: 3, 112: 5, 113: 1,
+        120: 6, 121: 7, 122: 4, 123: 5, 124: 4, 126: 13, 127: 16
+    }
+
+    /** True when `typeId` has an element layout (fixed size, or F_SG_NA_1's per-object size). */
+    protected hasElementLayout(typeId: number): boolean {
+        return IEC104_I_Frame.#ELEMENT_OCTETS[typeId] !== undefined || typeId === 125
+    }
+
+    /**
+     * Decode: the element octets of the object at `objectOffset`, or undefined when an F_SG_NA_1 object's
+     * LOS octet lies at or past `end` (the object cannot be sized).
+     */
+    protected decodedElementOctets(typeId: number, objectOffset: number, end: number): number | undefined {
+        if (typeId !== 125) return IEC104_I_Frame.#ELEMENT_OCTETS[typeId]
+        if (objectOffset + 7 > end) return undefined
+        return 4 + BufferToUInt8(this.readBytes(objectOffset + 6, 1))
+    }
+
+    /**
+     * Decode: keep the octets after the last whole information object up to the APDU end as `trailing`,
+     * and report that the APDU length does not match what NumIx objects of the type take — longer (Invalid
+     * APDU length) or shorter (Short ASDU), naming both lengths.
+     */
+    #reportObjectArea(typeId: number, sq: number, numberOfObject: number, complete: number, apduLength: number, apduEnd: number, objectsEnd: number): void {
+        if (apduEnd > objectsEnd) this.instance.trailing.setValue(BufferToHex(this.readBytes(objectsEnd, apduEnd - objectsEnd)))
+        const fixed: number | undefined = IEC104_I_Frame.#ELEMENT_OCTETS[typeId]
+        const captured: number = apduEnd - 2
+        const given: string = `APDU length ${apduLength}${captured < apduLength ? ` (${captured} octets captured)` : ''}`
+        const kept: string = apduEnd > objectsEnd ? `; the ${apduEnd - objectsEnd} octet(s) after them are kept as trailing` : ''
+        if (complete < numberOfObject) {
+            const needed: string = fixed === undefined ? 'more' : `APDU length ${10 + (sq === 1 ? 3 + numberOfObject * fixed : numberOfObject * (3 + fixed))}`
+            this.recordError(this.instance.trailing.getPath(), `Short ASDU: ${given}, but ${numberOfObject} information object(s) of type ${typeId} need ${needed}: ${complete} decoded${kept}`)
+            return
+        }
+        this.recordError(this.instance.trailing.getPath(), `Invalid APDU length: ${given}, but ${numberOfObject} information object(s) of type ${typeId} take APDU length ${objectsEnd - 2}${kept}`)
+    }
+
+    /** Encode: the element octets the item takes (an F_SG_NA_1 segment as given, whatever its LOS says). */
+    protected encodedElementOctets(typeId: number, item: any): number {
+        if (typeId !== 125) return IEC104_I_Frame.#ELEMENT_OCTETS[typeId]
+        const segment: unknown = item ? item.Segment : undefined
+        return 4 + (typeof segment === 'string' ? HexToBuffer(segment).length : 0)
+    }
+
+    /**
      * True when decode preserved an unparsed ASDU (unknown/unsupported type id) and no
      * structured IOA content is present. Encode then re-emits the raw ASDU bytes verbatim;
      * supplying structured IOA turns this false and encode rebuilds from fields.
@@ -3706,17 +3765,24 @@ export class IEC104_I_Frame extends BaseHeader {
                     const numberOfObject: number = this.instance.numberOfObject.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     const typeId: number = this.instance.messageTypeId.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     const apduLength: number = this.instance.apduLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                    const ioaTotalLength: number = apduLength - 10
-                    const ioaLength: number = ioaTotalLength / numberOfObject
                     //SQ=0: each object is [IOA(3)][element]. SQ=1: a single [IOA(3)] followed by N
                     //addressless elements whose addresses increment from that base. objectOffset is the
                     //per-object base; for SQ=1 it advances by the element size (no per-object address),
-                    //so element fields (objectOffset+3+…) still land correctly.
+                    //so element fields (objectOffset+3+…) still land correctly. Objects are read one after
+                    //another at their type's element size, from the start of the object area, and only
+                    //while a whole object lies inside the APDU; whatever follows the last whole object up
+                    //to the APDU end is kept as `trailing` and reported, so it re-encodes as captured.
                     const sq: number = this.instance.sqBit.getValue(0)
-                    const objectStride: number = sq === 1 ? (ioaTotalLength - 3) / numberOfObject : ioaLength
+                    const layout: boolean = this.hasElementLayout(typeId)
+                    const apduEnd: number = Math.min(2 + apduLength, this.packet.length - this.startPos)
+                    let nextOffset: number = 12
+                    let objectsEnd: number = 12
+                    let complete: number = 0
                     const IOA_arr: any[] = []
                     Loop: for (let i: number = 1; i <= numberOfObject; i++) {
-                        const objectOffset: number = 12 + (i - 1) * objectStride
+                        const objectOffset: number = nextOffset
+                        const elementOctets: number | undefined = layout ? this.decodedElementOctets(typeId, objectOffset, apduEnd) : undefined
+                        if (layout && (elementOctets === undefined || objectOffset + 3 + elementOctets > apduEnd)) break
                         const address: number = sq === 1
                             ? this.readBytes(12, 3).readUIntLE(0, 3) + (i - 1)
                             : this.readBytes(objectOffset, 3).readUIntLE(0, 3)
@@ -6032,9 +6098,12 @@ export class IEC104_I_Frame extends BaseHeader {
                                 break Loop
                             }
                         }
-
+                        complete++
+                        objectsEnd = objectOffset + 3 + (elementOctets as number)
+                        nextOffset = sq === 1 ? objectOffset + (elementOctets as number) : objectsEnd
                     }
                     this.instance.IOA.setValue(IOA_arr)
+                    if (layout && apduEnd >= 12 && (objectsEnd !== apduEnd || complete < numberOfObject)) this.#reportObjectArea(typeId, sq, numberOfObject, complete, apduLength, apduEnd, objectsEnd)
                 },
 
                 encode: (): void => {
@@ -6046,18 +6115,17 @@ export class IEC104_I_Frame extends BaseHeader {
                     //Every IOA item is written, whatever numberOfObject says (it is reported when it differs).
                     const items: number = this.ioaItemCount()
                     const typeId: number = this.instance.messageTypeId.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                    //A given APDU length spaces the objects (a crafted one misplaces them, as it would on the
-                    //wire). A left-out one is only known once the APDU is written, so the objects are then
-                    //spaced by the room the first one takes: its address and element, or for SQ=1 its
-                    //element alone (the single base address precedes the first element).
-                    const strideFromLength: boolean = !this.isLeftOut(this.instance.apduLength)
-                    const apduLength: number = this.instance.apduLength.getValue(0)
-                    const ioaTotalLength: number = apduLength - 10
-                    const ioaLength: number = ioaTotalLength / items
+                    //Objects are written one after another at their type's element size from the start of
+                    //the object area, as decode reads them, whatever the APDU length says (a given one is
+                    //written as given). The trailing octets decode kept after the last object follow them.
                     const sq: number = this.instance.sqBit.getValue(0)
-                    let objectStride: number = sq === 1 ? (ioaTotalLength - 3) / items : ioaLength
+                    const layout: boolean = this.hasElementLayout(typeId)
+                    const ioaItems: any[] = this.instance.IOA.getValue([])
+                    let nextOffset: number = 12
+                    let objectsEnd: number = 12
                     Loop: for (let i: number = 1; i <= items; i++) {
-                        const objectOffset: number = 12 + (i - 1) * objectStride
+                        const objectOffset: number = nextOffset
+                        const elementOctets: number = layout ? this.encodedElementOctets(typeId, ioaItems[i - 1]) : 0
                         switch (typeId) {
                             //单点信息 M_SP_NA_1 : SIQ
                             case 1: {
@@ -7567,8 +7635,10 @@ export class IEC104_I_Frame extends BaseHeader {
                                 break Loop
                             }
                         }
-                        if (i === 1 && !strideFromLength) objectStride = this.length - 12 - (sq === 1 ? 3 : 0)
+                        objectsEnd = objectOffset + 3 + elementOctets
+                        nextOffset = sq === 1 ? objectOffset + elementOctets : objectsEnd
                     }
+                    if (layout && !this.isLeftOut(this.instance.trailing)) this.writeBytes(objectsEnd, HexToBuffer(this.instance.trailing.getValue().toString()))
 
                 }
             },
@@ -7576,6 +7646,14 @@ export class IEC104_I_Frame extends BaseHeader {
                 type: 'string',
                 contentEncoding: StringContentEncodingEnum.HEX,
                 label: 'Unparsed ASDU'
+            },
+            //Octets the APDU carries after its last whole information object (an APDU length that does
+            //not match NumIx objects of the type). Decode keeps them, reported; encode writes them after
+            //the objects, so a left-out APDU length counts them.
+            trailing: {
+                type: 'string',
+                contentEncoding: StringContentEncodingEnum.HEX,
+                label: 'Trailing Octets'
             }
 
         }

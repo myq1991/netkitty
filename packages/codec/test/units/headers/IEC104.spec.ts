@@ -391,6 +391,8 @@ test('IEC104 every IOA element field is written where decode reads it', async ()
         if (!zero) continue
         for (const leaf of leaves(zero)) {
             if (typeof leaf.value !== 'number' || leaf.path[0] === 'address') continue
+            //F_SG_NA_1's LOS is the length of its Segment: set alone, the object no longer fits (see below).
+            if (typeId === 125 && leaf.path[0] === 'LOS') continue
             const item: any = JSON.parse(JSON.stringify(zero))
             leaf.path.slice(0, -1).reduce((cursor: any, key: string): any => cursor[key], item)[leaf.path[leaf.path.length - 1]] = 1
             const result: CodecEncodeResult = await encodeIFrame({messageTypeId: typeId, IOA: [item]})
@@ -409,7 +411,13 @@ test('IEC104 every IOA element field is written where decode reads it', async ()
 // layouts this codec had wrong: M_EP_TF_1 has a QDP octet after OCI, C_TS_TA_1 a 16-bit TSC, the file
 // transfer objects a 1-octet NOS and a 3-octet LOF, and F_SC_NB_1 two CP56Time2a range times.
 test('IEC104 element sizes follow IEC 60870-5-101', async (): Promise<void> => {
-    const sizes: [number, number][] = [[40, 11], [102, 0], [107, 9], [120, 6], [121, 7], [122, 4], [123, 5], [124, 4], [125, 4], [126, 13], [127, 16]]
+    //Wireshark's asdu_length for every type this codec lays out (104 C_TS_NA_1 is -101's 2-octet FBP;
+    //125 F_SG_NA_1 is 4 plus its segment, empty here).
+    const sizes: [number, number][] = [[1, 1], [3, 1], [5, 2], [7, 5], [9, 3], [11, 3], [13, 5], [15, 5], [20, 5], [21, 2],
+        [30, 8], [31, 8], [32, 9], [33, 12], [34, 10], [35, 10], [36, 12], [37, 12], [38, 10], [39, 11], [40, 11],
+        [45, 1], [46, 1], [47, 1], [48, 3], [49, 3], [50, 5], [51, 4], [58, 8], [59, 8], [60, 8], [61, 10], [62, 10], [63, 12], [64, 11],
+        [70, 1], [100, 1], [101, 1], [102, 0], [103, 7], [104, 2], [105, 1], [107, 9], [110, 3], [111, 3], [112, 5], [113, 1],
+        [120, 6], [121, 7], [122, 4], [123, 5], [124, 4], [125, 4], [126, 13], [127, 16]]
     for (const [typeId, size] of sizes) {
         const result: CodecEncodeResult = await encodeIFrame({messageTypeId: typeId, IOA: [(await zeroItem(typeId))!]})
         assert.strictEqual(result.packet.length - 54 - 12 - 3, size, `type ${typeId}`)
@@ -538,4 +546,88 @@ test('a C_RD_NA_1 item is its address alone; a READ given is not written, with a
     const withRead: CodecEncodeResult = await encodeIFrame({messageTypeId: 102, causeOfTransmission: 5, IOA: [{address: 1, READ: 0}, {address: 2}]})
     assert.strictEqual(apduOf(withRead), '681000000000660205000100010000020000')
     assert.deepStrictEqual(warnings(withRead), ['IOA[0].READ: A read command (C_RD_NA_1) carries no information element after the address: READ is not written'])
+})
+
+// An APDU length that does not match NumIx objects of the type (a malformed frame): objects are read one
+// after another at the type's element size from the start of the object area, as tshark reads them; the
+// octets after the last whole object are kept as `trailing`, reported with both lengths, so the frame
+// re-encodes as captured. Before, the object area was split evenly by NumIx, so addresses and values were
+// misread and the octets between objects were lost on re-encode.
+async function DecodeAPDU(apdu: string): Promise<{decoded: CodecDecodeResult[], iFrame: any, reencoded: string}> {
+    const head: Buffer = (await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {srcport: 40000, dstport: 2404}}])).packet
+    const frame: Buffer = Buffer.concat([head, Buffer.from(apdu, 'hex')])
+    frame.writeUInt16BE(frame.length - 14, 16)
+    const decoded: CodecDecodeResult[] = await codec.decode(frame)
+    const result: CodecEncodeResult = await codec.encode(decoded.map((layer: CodecDecodeResult): CodecEncodeInput => {
+        const data: any = structuredClone(layer.data)
+        if (layer.id === 'IEC104_I_Frame') delete data.apduLength
+        if (layer.id === 'ipv4') { delete data.length; delete data.checksum }
+        if (layer.id === 'tcp') delete data.checksum
+        return {id: layer.id, data: data}
+    }))
+    return {decoded: decoded, iFrame: Layer(decoded, 'IEC104_I_Frame'), reencoded: apduOf(result)}
+}
+
+test('IEC104 objects are read at the element size, and octets past them are kept as trailing and reported', async (): Promise<void> => {
+    const cases: [string, any[], string, RegExp][] = [
+        //C_IC_NA_1, 2 objects, 2 octets too many: tshark reads IOA 1 / QOI 20, IOA 2 / QOI 20
+        ['681400000000640205000100010000140200001400aa', [{address: 1, QOI: 20}, {address: 2, QOI: 20}], '00aa', /Invalid APDU length: APDU length 20, but 2 information object\(s\) of type 100 take APDU length 18/],
+        //C_RD_NA_1, 2 objects, 2 octets too many
+        ['681200000000660205000100010000020000aabb', [{address: 1}, {address: 2}], 'aabb', /APDU length 18, but 2 .* take APDU length 16/],
+        //M_SP_NA_1, an extra octet after each object: tshark reads IOA 1 / SIQ a1, IOA 513 / SIQ 00
+        ['681400000000010205000100010000a101020000bb01', [{address: 1, SPI: 1, BL: 0, SB: 1, NT: 0, IV: 1}, {address: 513, SPI: 0, BL: 0, SB: 0, NT: 0, IV: 0}], 'bb01', /take APDU length 18/],
+        //M_SP_NA_1 SQ=1, 3 elements, 2 octets too many: tshark reads SIQ 01, 00, 01
+        ['6812000000000183050001000a0000010001aabb', [{address: 10, SPI: 1, BL: 0, SB: 0, NT: 0, IV: 0}, {address: 11, SPI: 0, BL: 0, SB: 0, NT: 0, IV: 0}, {address: 12, SPI: 1, BL: 0, SB: 0, NT: 0, IV: 0}], 'aabb', /3 information object\(s\) of type 1 take APDU length 16/],
+        //C_IC_NA_1, 2 objects, 2 octets short: tshark Short Asdu
+        ['681000000000640205000100010000140200', [{address: 1, QOI: 20}], '0200', /Short ASDU: APDU length 16, but 2 information object\(s\) of type 100 need APDU length 18: 1 decoded/],
+        //C_IC_NA_1, 2 objects, only 1 present
+        ['680e00000000640205000100010000 14'.replace(' ', ''), [{address: 1, QOI: 20}], '', /Short ASDU: APDU length 14, but 2 .* need APDU length 18: 1 decoded$/],
+        //A read command written by 2.3.0 and earlier, 4 octets per object: the second address reads as 682
+        ['681200000000660205000100010000aa020000bb', [{address: 1}, {address: 682}], '00bb', /take APDU length 16/]
+    ]
+    for (const [apdu, ioa, trailing, message] of cases) {
+        const {iFrame, reencoded}: {iFrame: any, reencoded: string} = await DecodeAPDU(apdu)
+        assert.deepStrictEqual(iFrame.data.IOA, ioa, apdu)
+        assert.strictEqual(iFrame.data.trailing, trailing || undefined, apdu)
+        assert.strictEqual(iFrame.errors.length, 1, `${apdu}: ${JSON.stringify(iFrame.errors)}`)
+        assert.match(iFrame.errors[0].message, message)
+        assert.deepStrictEqual([iFrame.errors[0].path, iFrame.errors[0].severity], ['trailing', 'error'])
+        assert.strictEqual(reencoded, apdu, 'byte-exact with the APDU length left out')
+    }
+})
+
+test('IEC104 two objects of every type are laid out back to back and decode as written', async (): Promise<void> => {
+    const failures: string[] = []
+    for (let typeId: number = 1; typeId <= 127; typeId++) {
+        const zero: any = await zeroItem(typeId)
+        if (!zero) continue
+        const items: any[] = [{...zero, address: 1}, {...zero, address: 2}]
+        const result: CodecEncodeResult = await encodeIFrame({messageTypeId: typeId, IOA: items})
+        const iFrame: any = Layer(await codec.decode(result.packet), 'IEC104_I_Frame')
+        if (JSON.stringify(iFrame.data.IOA) !== JSON.stringify(items) || iFrame.errors.length || iFrame.data.trailing !== undefined) {
+            failures.push(`type ${typeId}: ${JSON.stringify(iFrame.data.IOA)} ${JSON.stringify(iFrame.errors)}`)
+        }
+    }
+    assert.deepStrictEqual(failures, [])
+})
+
+test('IEC104 F_SG_NA_1 objects are sized by their LOS', async (): Promise<void> => {
+    const segment = (address: number, data: string): any => ({address: address, NOF: 1, NOS: 1, LOS: data.length / 2, Segment: data})
+    const items: any[] = [segment(1, 'aabbcc'), segment(2, 'dd')]
+    const result: CodecEncodeResult = await encodeIFrame({messageTypeId: 125, IOA: items})
+    assert.strictEqual(result.packet.length - 54, 12 + (3 + 4 + 3) + (3 + 4 + 1))
+    const iFrame: any = Layer(await codec.decode(result.packet), 'IEC104_I_Frame')
+    assert.deepStrictEqual([iFrame.data.IOA, iFrame.errors], [items, []])
+    //A LOS longer than the segment that follows: that object does not fit, so it is kept as trailing.
+    //IOA 1, NOF 1, NOS 1, LOS 5, but only 2 segment octets
+    const {iFrame: short, reencoded}: {iFrame: any, reencoded: string} = await DecodeAPDU('681300000000' + '7d0105000100' + '01000001000105aabb')
+    assert.deepStrictEqual(short.data.IOA, [])
+    assert.strictEqual(short.data.trailing, '01000001000105aabb')
+    assert.match(short.errors[0].message, /^Short ASDU: APDU length 19, but 1 information object\(s\) of type 125 need more: 0 decoded/)
+    assert.strictEqual(reencoded, '681300000000' + '7d0105000100' + '01000001000105aabb')
+})
+
+test('IEC104 trailing octets given on encode follow the objects and count in a left-out APDU length', async (): Promise<void> => {
+    const result: CodecEncodeResult = await encodeIFrame({messageTypeId: 100, causeOfTransmission: 6, IOA: [{address: 1, QOI: 20}], trailing: 'ffee'})
+    assert.strictEqual(apduOf(result), '681000000000640106000100010000 14ffee'.replace(' ', ''))
 })
