@@ -3025,7 +3025,10 @@ export class IEC104_I_Frame extends BaseHeader {
                             },
                             required: ['address', 'RQT', 'FRZ']
                         },
-                        //读命令 C_RD_NA_1 = NULL
+                        //读命令 C_RD_NA_1 = NULL: the information object is its address alone (IEC 60870-5-101
+                        //7.3.4.1), no information element. READ is accepted for input written before and
+                        //ignored with a warning; additionalProperties keeps this address-only branch from
+                        //accepting another type's item.
                         {
                             type: 'object',
                             label: 'Read Command',
@@ -3038,12 +3041,14 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 READ: {
                                     type: 'integer',
-                                    label: 'Read',
+                                    label: 'Read (not on the wire, ignored)',
+                                    hidden: true,
                                     minimum: 0,
                                     maximum: 255
                                 }
                             },
-                            required: ['address', 'READ']
+                            required: ['address'],
+                            additionalProperties: false
                         },
                         //时钟同步命令 C_CS_NA_1 = CP56Time2a
                         {
@@ -5548,20 +5553,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 IOA_arr.push(C_CI_NA_1)
                             }
                                 break
-                            //读命令 C_RD_NA_1 = NULL
+                            //读命令 C_RD_NA_1 = NULL: the address alone, no information element
                             case 102: {
-                                const READ: number = BufferToUInt8(this.readBytes(objectOffset + 3, 1))
-                                const C_CI_NA_1: {
-                                    address: number,
-                                    READ: number,
-                                } = {
-                                    address: 0,
-                                    READ: 0
-
-                                }
-                                C_CI_NA_1.address = buffer.readUintBE(0, 3)
-                                C_CI_NA_1.READ = READ
-                                IOA_arr.push(C_CI_NA_1)
+                                IOA_arr.push({address: buffer.readUintBE(0, 3)})
                             }
                                 break
                             //时钟同步命令 C_CS_NA_1 = CP56Time2a
@@ -7215,17 +7209,19 @@ export class IEC104_I_Frame extends BaseHeader {
                                 this.writeBits(objectOffset + 3, 1, 0, 2, IOA_message[i - 1].FRZ)
                             }
                                 break
-                            //读命令 C_RD_NA_1 = NULL
+                            //读命令 C_RD_NA_1 = NULL: the address alone, no information element
                             case 102: {
                                 const IOA_message: {
                                     address: number,
-                                    READ: number,
+                                    READ?: number,
                                 }[] = this.instance.IOA.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                                 const address_LE: number = IOA_message[i - 1].address
                                 const buf: Buffer = Buffer.alloc(3)
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
-                                this.writeBytes(objectOffset + 3, UInt8ToBuffer(IOA_message[i - 1].READ))
+                                if (IOA_message[i - 1].READ !== undefined) {
+                                    this.recordError(`${this.instance.IOA.getPath()}[${i - 1}].READ`, 'A read command (C_RD_NA_1) carries no information element after the address: READ is not written', 'warning')
+                                }
                             }
                                 break
                             //时钟同步命令 C_CS_NA_1 = CP56Time2a

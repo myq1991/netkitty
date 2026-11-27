@@ -409,7 +409,7 @@ test('IEC104 every IOA element field is written where decode reads it', async ()
 // layouts this codec had wrong: M_EP_TF_1 has a QDP octet after OCI, C_TS_TA_1 a 16-bit TSC, the file
 // transfer objects a 1-octet NOS and a 3-octet LOF, and F_SC_NB_1 two CP56Time2a range times.
 test('IEC104 element sizes follow IEC 60870-5-101', async (): Promise<void> => {
-    const sizes: [number, number][] = [[40, 11], [107, 9], [120, 6], [121, 7], [122, 4], [123, 5], [124, 4], [125, 4], [126, 13], [127, 16]]
+    const sizes: [number, number][] = [[40, 11], [102, 0], [107, 9], [120, 6], [121, 7], [122, 4], [123, 5], [124, 4], [125, 4], [126, 13], [127, 16]]
     for (const [typeId, size] of sizes) {
         const result: CodecEncodeResult = await encodeIFrame({messageTypeId: typeId, IOA: [(await zeroItem(typeId))!]})
         assert.strictEqual(result.packet.length - 54 - 12 - 3, size, `type ${typeId}`)
@@ -500,9 +500,42 @@ test('IEC104 unknown type id with IOA items reports the items instead of failing
     assert.ok(bare.errors.every((error: any): boolean => !error.message.startsWith('Encode error')))
 })
 
-// C_RD_NA_1 (read command) has no information element after the address (IEC 60870-5-101; Wireshark's
-// asdu_length is 0), but decode reads a READ octet after it and encode writes one.
-test('known bug: a C_RD_NA_1 read command carries no element after the address', {todo: true}, async (): Promise<void> => {
+// C_RD_NA_1 (read command): the information object is its address alone, no information element
+// (IEC 60870-5-101 7.3.4.1; Wireshark's asdu_length is 0). Decode used to read a READ octet after each
+// address — past the end of a one-object frame, the next address's first octet otherwise — and encode
+// wrote one, so a read command grew by an octet per object.
+test('a C_RD_NA_1 read command carries no element after the address', async (): Promise<void> => {
     const result: CodecEncodeResult = await encodeIFrame({messageTypeId: 102, causeOfTransmission: 6, IOA: [(await zeroItem(102))!]})
     assert.strictEqual(apduOf(result), '680d00000000660106000100000000')
+    assert.deepStrictEqual(await zeroItem(102), {address: 0})
+})
+
+test('C_RD_NA_1 frames with one and two objects decode to their addresses and re-encode byte-exact', async (): Promise<void> => {
+    const head: Buffer = (await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {srcport: 40000, dstport: 2404}}])).packet
+    for (const [apdu, addresses] of [['680d00000000660105000100010000', [1]], ['681000000000660205000100010000020000', [1, 2]]] as [string, number[]][]) {
+        const frame: Buffer = Buffer.concat([head, Buffer.from(apdu, 'hex')])
+        frame.writeUInt16BE(frame.length - 14, 16)
+        const decoded: CodecDecodeResult[] = await codec.decode(frame)
+        const iFrame: any = Layer(decoded, 'IEC104_I_Frame')
+        assert.deepStrictEqual(iFrame.data.IOA, addresses.map((address: number): any => ({address: address})))
+        assert.deepStrictEqual(iFrame.errors, [])
+        //Lengths left out: the APDU is recomputed from three octets per object.
+        const reencoded: CodecEncodeResult = await codec.encode(decoded.map((layer: CodecDecodeResult): any => {
+            const data: any = structuredClone(layer.data)
+            if (layer.id === 'IEC104_I_Frame') delete data.apduLength
+            if (layer.id === 'ipv4') { delete data.length; delete data.checksum }
+            if (layer.id === 'tcp') delete data.checksum
+            return {id: layer.id, data: data}
+        }))
+        assert.strictEqual(apduOf(reencoded), apdu)
+    }
+})
+
+test('a C_RD_NA_1 item is its address alone; a READ given is not written, with a warning', async (): Promise<void> => {
+    const bare: CodecEncodeResult = await encodeIFrame({messageTypeId: 102, causeOfTransmission: 5, IOA: [{address: 1}]})
+    assert.strictEqual(apduOf(bare), '680d00000000660105000100010000')
+    assert.deepStrictEqual(warnings(bare), [])
+    const withRead: CodecEncodeResult = await encodeIFrame({messageTypeId: 102, causeOfTransmission: 5, IOA: [{address: 1, READ: 0}, {address: 2}]})
+    assert.strictEqual(apduOf(withRead), '681000000000660205000100010000020000')
+    assert.deepStrictEqual(warnings(withRead), ['IOA[0].READ: A read command (C_RD_NA_1) carries no information element after the address: READ is not written'])
 })
