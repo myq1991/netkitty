@@ -361,6 +361,13 @@ export class IPv4 extends BaseHeader {
 
     public readonly nickname: string = 'IPv4'
 
+    public payloadEnd(): number | undefined {
+        //Total Length counts this header and its payload. 0 (a segmentation-offload capture) or a value
+        //shorter than the header sets no bound.
+        const totalLength: number = this.instance.length.getValue(0)
+        return totalLength >= this.length ? this.startPos + totalLength : undefined
+    }
+
     public match(): boolean {
         if (!this.prevCodecModule) return false
         //A header these fields cannot reproduce is left to raw (byte-exact) instead: IHL 0 — the encode

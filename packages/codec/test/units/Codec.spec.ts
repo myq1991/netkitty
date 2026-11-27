@@ -63,10 +63,11 @@ test('IPv4 protocol=0 must not misroute into IPv6 Hop-by-Hop (single-bucket matc
     const codec: Codec = new Codec()
     const {packet}: {packet: Buffer} = await codec.encode([
         {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
-        {id: 'ipv4', data: {protocol: 0}}
+        {id: 'ipv4', data: {protocol: 0}},
+        //The IPv4 payload the buggy dispatch would have eaten as a Hop-by-Hop header.
+        {id: 'raw', data: {data: '0102030405060708'}}
     ])
-    //Append trailing bytes that the buggy dispatch would have eaten as a Hop-by-Hop header.
-    const malformed: Buffer = Buffer.concat([packet, Buffer.from('0102030405060708', 'hex')])
+    const malformed: Buffer = packet
 
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(malformed)
     assert.ok(decoded.some((layer: CodecDecodeResult): boolean => layer.id === 'ipv4'), 'IPv4 layer present')
@@ -171,9 +172,10 @@ test('TCP produces a tcpport demux key: a codec keyed on tcpport:9999 is reached
     const {packet}: {packet: Buffer} = await codec.encode([
         {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '1.2.3.4', dip: '5.6.7.8', protocol: 6}},
-        {id: 'tcp', data: {srcport: 1234, dstport: 9999}}
+        {id: 'tcp', data: {srcport: 1234, dstport: 9999}},
+        {id: 'raw', data: {data: 'abcd'}}
     ])
-    const decoded: CodecDecodeResult[] = await codec.decode(Buffer.concat([packet, Buffer.from('abcd', 'hex')]))
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
     assert.ok(decoded.some((l: CodecDecodeResult): boolean => l.id === 'tcpport-child'), 'reached via tcpport:9999 bucket')
 })
 
@@ -190,9 +192,10 @@ test('UDP produces a udpport demux key, isolated from tcpport (namespace separat
     const {packet}: {packet: Buffer} = await codec.encode([
         {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '1.2.3.4', dip: '5.6.7.8', protocol: 17}},
-        {id: 'udp', data: {srcport: 1234, dstport: 9999}}
+        {id: 'udp', data: {srcport: 1234, dstport: 9999}},
+        {id: 'raw', data: {data: 'abcd'}}
     ])
-    const decoded: CodecDecodeResult[] = await codec.decode(Buffer.concat([packet, Buffer.from('abcd', 'hex')]))
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
     assert.ok(decoded.some((l: CodecDecodeResult): boolean => l.id === 'udpport-child'), 'reached via udpport:9999')
     // A tcpport-keyed codec must NOT be reachable over UDP (namespaces are separate).
     class TcpPortOnly extends BaseHeader {
@@ -232,12 +235,13 @@ test('a non-TLS payload on tcp:443 falls to raw, not mis-decoded as TLS', async 
     const {packet}: {packet: Buffer} = await codec.encode([
         {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '1.2.3.4', dip: '5.6.7.8', protocol: 6}},
-        {id: 'tcp', data: {srcport: 12345, dstport: 443}}
+        {id: 'tcp', data: {srcport: 12345, dstport: 443}},
+        // An opaque binary payload — first byte 0x00 is not a TLS content type (0x14–0x18) and matches no
+        // other content signature (not an HTTP method line, not a STUN cookie, …), so the tcpport:443
+        // bucket's TLS candidates all reject it by content and it falls through to raw.
+        {id: 'raw', data: {data: '0011223344556677'}}
     ])
-    // An opaque binary payload — first byte 0x00 is not a TLS content type (0x14–0x18) and matches no
-    // other content signature (not an HTTP method line, not a STUN cookie, …), so the tcpport:443 bucket's
-    // TLS candidates all reject it by content and it falls through to raw.
-    const withJunk: Buffer = Buffer.concat([packet, Buffer.from('0011223344556677', 'hex')])
+    const withJunk: Buffer = packet
     const decoded: CodecDecodeResult[] = await codec.decode(withJunk)
     assert.ok(decoded.every((l: CodecDecodeResult): boolean => !l.id.startsWith('tls')), 'not mis-decoded as TLS')
     assert.ok(decoded.some((l: CodecDecodeResult): boolean => l.id === 'raw'), 'payload lands in raw')
@@ -259,9 +263,10 @@ test('matchKeys range: tcpport:6000-6063 matches across the range and misses out
         const {packet}: {packet: Buffer} = await codec.encode([
             {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
             {id: 'ipv4', data: {sip: '1.2.3.4', dip: '5.6.7.8', protocol: 6}},
-            {id: 'tcp', data: {srcport: 1234, dstport: dstport}}
+            {id: 'tcp', data: {srcport: 1234, dstport: dstport}},
+            {id: 'raw', data: {data: 'ab'}}
         ])
-        const decoded: CodecDecodeResult[] = await codec.decode(Buffer.concat([packet, Buffer.from('ab', 'hex')]))
+        const decoded: CodecDecodeResult[] = await codec.decode(packet)
         return decoded.some((l: CodecDecodeResult): boolean => l.id === 'range-child')
     }
     assert.ok(await reachesOn(6000), 'low edge is in range')
@@ -275,9 +280,10 @@ test('matchKeys range: tcpport:6000-6063 matches across the range and misses out
     const {packet}: {packet: Buffer} = await codec.encode([
         {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '1.2.3.4', dip: '5.6.7.8', protocol: 6}},
-        {id: 'tcp', data: {srcport: 1234, dstport: 6032}}
+        {id: 'tcp', data: {srcport: 1234, dstport: 6032}},
+        {id: 'raw', data: {data: 'ab'}}
     ])
-    const decoded: CodecDecodeResult[] = await codec.decode(Buffer.concat([packet, Buffer.from('ab', 'hex')]))
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
     assert.deepStrictEqual(codec.checkConsistency(decoded), [], 'in-range value is consistent with the range child')
 })
 
@@ -296,9 +302,10 @@ test('matchKeys range: an inverted range tcpport:70-60 never matches (treated as
     const {packet}: {packet: Buffer} = await codec.encode([
         {id: 'eth', data: {dmac: 'ff:ff:ff:ff:ff:ff', smac: '00:11:22:33:44:55', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '1.2.3.4', dip: '5.6.7.8', protocol: 6}},
-        {id: 'tcp', data: {srcport: 1234, dstport: 65}}
+        {id: 'tcp', data: {srcport: 1234, dstport: 65}},
+        {id: 'raw', data: {data: 'ab'}}
     ])
-    const decoded: CodecDecodeResult[] = await codec.decode(Buffer.concat([packet, Buffer.from('ab', 'hex')]))
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
     assert.ok(decoded.every((l: CodecDecodeResult): boolean => l.id !== 'bad-range'), 'inverted range never matches')
 })
 

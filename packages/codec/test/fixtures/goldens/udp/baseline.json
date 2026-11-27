@@ -46,7 +46,14 @@
   {
     "id": "raw",
     "data": {
-      "data": "729d14022a20850b0080ff7f0000729d0000"
+      "data": "729d14022a20850b0080ff7f0000729d"
+    },
+    "errors": []
+  },
+  {
+    "id": "trailer",
+    "data": {
+      "data": "0000"
     },
     "errors": []
   }

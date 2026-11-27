@@ -105,6 +105,10 @@ export class EthernetII extends BaseHeader {
     public readonly matchKeys: string[] = ['linktype:1']
     public readonly heuristicFallback: boolean = true
 
+    public payloadEnd(): number | undefined {
+        return this.ieee802dot3PayloadEnd(this.instance.etherType)
+    }
+
     public match(): boolean {
         //Fewer bytes than the 14-octet header cannot be reproduced by these fields (encode always writes
         //a whole header): leave them to raw so they round-trip byte-exact.

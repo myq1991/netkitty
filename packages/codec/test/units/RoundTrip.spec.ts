@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert'
 import {AllPacketFixtureNames, LoadPacket} from '../lib/Fixtures'
 import {codec} from '../lib/RoundTrip'
+import {CodecDecodeResult} from '../../src/types/CodecDecodeResult'
 
 // Corpus-wide invariant: decode → encode must reproduce the original bytes for EVERY
 // packet fixture, well-formed or malformed. Malformed frames whose internal structure the
@@ -24,16 +25,9 @@ test('every packet fixture survives a byte-perfect decode→encode round-trip', 
 // Bytes after the last header (Ethernet padding, a trailer, junk) are not part of any header and must
 // survive whole: a header that reads past its own end swallows them and re-encode loses or rewrites
 // them. Append a tail to every fixture and require the round-trip to stay byte-perfect.
-const TRAILING_KNOWN_BROKEN: string[] = [
-    //IPv4 does not bound its payload by Total Length: snap/ipv4 has length 20 (no payload), so the
-    //tail decodes as a 4-byte truncated TCP header that re-encodes as a full 20-byte one.
-    'snap/ipv4'
-]
-
 test('every packet fixture keeps appended trailing bytes through decode→encode', async (): Promise<void> => {
     const mismatches: string[] = []
     for (const name of AllPacketFixtureNames()) {
-        if (TRAILING_KNOWN_BROKEN.includes(name)) continue
         for (const tail of ['00000000', 'deadbeef']) {
             const original: Buffer = Buffer.concat([LoadPacket(name).buffer, Buffer.from(tail, 'hex')])
             const encoded = await codec.encode(await codec.decode(original))
@@ -45,10 +39,13 @@ test('every packet fixture keeps appended trailing bytes through decode→encode
     assert.deepStrictEqual(mismatches, [], `trailing bytes were not preserved for:\n  ${mismatches.join('\n  ')}`)
 })
 
-test('known bug: IPv4 payload is not bounded by Total Length (trailing bytes after an empty payload)', {todo: true}, async (): Promise<void> => {
-    for (const name of TRAILING_KNOWN_BROKEN) {
-        const original: Buffer = Buffer.concat([LoadPacket(name).buffer, Buffer.from('00000000', 'hex')])
-        const encoded = await codec.encode(await codec.decode(original))
-        assert.strictEqual(encoded.packet.toString('hex'), original.toString('hex'), name)
-    }
+//snap/ipv4 has Total Length 20 (no payload): before IPv4 bounded its payload, the tail decoded as a
+//4-byte truncated TCP header that re-encoded as a full 20-byte one.
+test('IPv4 bounds its payload by Total Length: bytes past an empty payload are a trailer', async (): Promise<void> => {
+    const original: Buffer = Buffer.concat([LoadPacket('snap/ipv4').buffer, Buffer.from('00000000', 'hex')])
+    const decoded: CodecDecodeResult[] = await codec.decode(original)
+    assert.deepStrictEqual(decoded.slice(-2).map((layer: CodecDecodeResult): string => layer.id), ['ipv4', 'trailer'])
+    assert.deepStrictEqual(decoded[decoded.length - 1].data, {data: '00000000'})
+    const encoded = await codec.encode(decoded)
+    assert.strictEqual(encoded.packet.toString('hex'), original.toString('hex'))
 })

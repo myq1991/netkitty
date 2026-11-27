@@ -93,6 +93,10 @@ export class VLAN_802dot1Q extends BaseHeader {
 
     public readonly nickname: string = 'VLAN'
 
+    public payloadEnd(): number | undefined {
+        return this.ieee802dot3PayloadEnd(this.instance.etherType)
+    }
+
     public match(): boolean {
         if (!this.prevCodecModule) return false
         //Fewer bytes than the 4-octet tag cannot be reproduced by these fields: leave them to raw.

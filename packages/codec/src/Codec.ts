@@ -10,9 +10,10 @@ import {CodecSchema} from './types/CodecSchema'
 import {ProcessPacketDecodePostHandlers, ProcessPacketEncodePostHandlers} from './lib/ProcessPacketPostHandlers'
 import {CodecEncodeResult} from './types/CodecEncodeResult'
 import {RawData} from './headers/RawData'
+import {Trailer} from './headers/Trailer'
 import {NextLayer, ConsistencyIssue} from './types/LayerGraph'
 import {DissectionField, DissectionLayer} from './types/Dissection'
-import {FieldByteRange} from './abstracts/BaseHeader'
+import {BaseHeader, FieldByteRange} from './abstracts/BaseHeader'
 import {ProtocolJSONSchema} from './schema/ProtocolJSONSchema'
 import {DemuxProducer, DemuxProducerKind} from './types/DemuxProducer'
 import {HeaderTreeNode} from './types/HeaderTreeNode'
@@ -83,6 +84,12 @@ export class Codec {
      * used explicitly as the final fallback so decode never fails.
      */
     #rawDataCodec: CodecModuleConstructor = RawData
+
+    /**
+     * The Trailer layer: bytes past the end a layer's own length field gives (Ethernet padding). Not
+     * part of the dispatch table or heuristic list; decode places it (see #decode), never selects it.
+     */
+    #trailerCodec: CodecModuleConstructor = Trailer
 
     protected get HEADER_CODECS(): CodecModuleConstructor[] {
         return this.#codecModuleConstructors
@@ -159,6 +166,10 @@ export class Codec {
             if (!this.#codecConstructorById.has(protocolId)) this.#codecConstructorById.set(protocolId, codecModuleConstructor)
             if (protocolId === RawData.PROTOCOL_ID) {
                 this.#rawDataCodec = codecModuleConstructor
+                continue
+            }
+            if (protocolId === Trailer.PROTOCOL_ID) {
+                this.#trailerCodec = codecModuleConstructor
                 continue
             }
             for (const heuristicParent of codecModuleConstructor.HEURISTIC_PARENTS || []) {
@@ -419,6 +430,24 @@ export class Codec {
         codecData.startPos = codecModule.endPos
         codecModules.push(codecModule)
         if (codecData.startPos >= codecData.packet.length) return
+        const payloadEnd: number | undefined = codecModule.payloadEnd()
+        if (payloadEnd !== undefined && payloadEnd >= codecData.startPos && payloadEnd < codecData.packet.length) {
+            //The layer's own length ends its payload before the bytes do (Ethernet padding, a trailer).
+            //Decode the layers above on a view cut at that end, so neither they nor their post-decode
+            //handlers see the extra bytes, then keep those bytes as a trailer layer. Nested bounds (IP in
+            //IP) cut the view again, each level adding its own trailer.
+            if (payloadEnd > codecData.startPos) {
+                const payloadData: CodecData = {packet: codecData.packet.subarray(0, payloadEnd), startPos: codecData.startPos, postHandlers: codecData.postHandlers}
+                await this.#decode(payloadData, codecModules, collectRanges)
+            }
+            codecData.startPos = payloadEnd
+            const trailer: CodecModule = this.#trailerCodec.CREATE_INSTANCE(codecData, codecModules)
+            if (collectRanges) trailer.enableByteRangeTracking()
+            await trailer.decode()
+            codecData.startPos = trailer.endPos
+            codecModules.push(trailer)
+            return
+        }
         return this.#decode(codecData, codecModules, collectRanges, rootLinktype)
     }
 
@@ -465,6 +494,12 @@ export class Codec {
             await postEncodeHandler.handler()
             postEncodeHandler = postEncodeHandlers.shift()
         }
+        //Trailer layers are written only now, once every packet-level post handler has run, so no
+        //computed length or checksum counted their bytes (see Trailer).
+        reports.forEach((report: CodecModule | CodecErrorInfo, index: number): void => {
+            if (!(report instanceof Trailer)) return
+            report.appendToPacket(reports.slice(index + 1).some((later: CodecModule | CodecErrorInfo): boolean => later instanceof BaseHeader && !(later instanceof Trailer)))
+        })
         //Collect each layer's errors only now, so those recorded by packet-level post handlers (which
         //run after every layer is encoded) are reported too; layer order is preserved.
         const errors: CodecErrorInfo[] = []
@@ -494,7 +529,8 @@ export class Codec {
      * may follow `parentLayerId`, each tagged with the {field,value} to set on the parent so decode
      * would route to it. Derived by reversing the dispatch table over the parent's producer fields,
      * plus the content-heuristic children that declare this parent in `heuristicParents` (listed with a
-     * null discriminator). RawData is always appended as the custom/fallback layer that may follow anything.
+     * null discriminator). RawData (the custom/fallback layer) and Trailer (padding written after every
+     * other layer) are always appended: either may follow anything.
      * @param parentLayerId
      */
     public allowedNextLayers(parentLayerId: string): NextLayer[] {
@@ -534,6 +570,7 @@ export class Codec {
             result.push({id: codecModuleConstructor.PROTOCOL_ID, name: codecModuleConstructor.PROTOCOL_NAME, discriminator: discriminator})
         }
         result.push({id: this.#rawDataCodec.PROTOCOL_ID, name: this.#rawDataCodec.PROTOCOL_NAME, discriminator: null})
+        result.push({id: this.#trailerCodec.PROTOCOL_ID, name: this.#trailerCodec.PROTOCOL_NAME, discriminator: null})
         return result
     }
 
@@ -557,7 +594,7 @@ export class Codec {
      * actually follows (e.g. eth.etherType says IPv6 but the next layer is IPv4). This is advisory
      * only — encode never blocks on it, since a deliberately-inconsistent packet is a valid crafted
      * packet. Only demux-based relationships are checked; content-heuristic children (TLS/IEC104) are
-     * not flagged. RawData may follow anything and is never flagged.
+     * not flagged. RawData and Trailer may follow anything and are never flagged.
      * @param decoded
      */
     public checkConsistency(decoded: CodecDecodeResult[]): ConsistencyIssue[] {
@@ -565,7 +602,7 @@ export class Codec {
         for (let i: number = 0; i < decoded.length - 1; i++) {
             const parent: CodecDecodeResult = decoded[i]
             const child: CodecDecodeResult = decoded[i + 1]
-            if (child.id === this.#rawDataCodec.PROTOCOL_ID) continue
+            if (child.id === this.#rawDataCodec.PROTOCOL_ID || child.id === this.#trailerCodec.PROTOCOL_ID) continue
             //A content-heuristic child (no matchKeys, or heuristicFallback dual) is legitimately
             //reachable off its well-known demux value (e.g. TLS on a non-443 port). Never flag it as
             //inconsistent with the parent's discriminator — it is matched by content, not by the key.
@@ -671,7 +708,7 @@ export class Codec {
      * One-line human summary of a decoded packet (Wireshark's Info column). The innermost layer that
      * declares a `summary` template in its schema wins (the most specific layer describes the packet);
      * the template's ${dotted.field} placeholders are filled from that layer's decoded data. Falls back
-     * to the innermost non-raw layer's name when no template is declared. Read-only projection.
+     * to the innermost layer that is neither raw nor a trailer when no template is declared. Read-only projection.
      * @param decoded
      */
     public summary(decoded: CodecDecodeResult[]): string {
@@ -680,7 +717,7 @@ export class Codec {
             if (schema && schema.summary) return this.#renderSummary(schema.summary, decoded[i].data)
         }
         for (let i: number = decoded.length - 1; i >= 0; i--) {
-            if (decoded[i].id !== this.#rawDataCodec.PROTOCOL_ID) return decoded[i].name
+            if (decoded[i].id !== this.#rawDataCodec.PROTOCOL_ID && decoded[i].id !== this.#trailerCodec.PROTOCOL_ID) return decoded[i].name
         }
         return decoded.length ? decoded[decoded.length - 1].name : ''
     }

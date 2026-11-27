@@ -96,9 +96,16 @@ test('SOCKS4: BIND request with empty userId is the 9-octet minimum, byte-perfec
 })
 
 test('SOCKS4: bytes trailing a plain (non-4a) request fall to raw instead of being read as a domain', async (): Promise<void> => {
-    const request: Buffer = LoadPacket('socks4/request').buffer
+    const request: CodecDecodeResult[] = await codec.decode(LoadPacket('socks4/request').buffer)
     for (const tail of ['deadbeef', '00000000']) {
-        const decoded: CodecDecodeResult[] = await AssertRoundTrip(Buffer.concat([request, Buffer.from(tail, 'hex')]))
+        //The tail goes inside the TCP payload: IPv4 Total Length and the checksums are recomputed.
+        const {packet}: CodecEncodeResult = await codec.encode([...request.map((layer: CodecDecodeResult): {id: string, data: any} => {
+            const data: any = structuredClone(layer.data)
+            if (layer.id === 'ipv4') { delete data.length; delete data.checksum }
+            if (layer.id === 'tcp') delete data.checksum
+            return {id: layer.id, data: data}
+        }), {id: 'raw', data: {data: tail}}])
+        const decoded: CodecDecodeResult[] = await AssertRoundTrip(packet)
         AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'socks4', 'raw'])
         assert.strictEqual(Layer(decoded, 'socks4').data.domain, '')
         assert.deepStrictEqual(Layer(decoded, 'raw').data, {data: tail})

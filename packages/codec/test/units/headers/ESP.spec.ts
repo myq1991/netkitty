@@ -35,11 +35,11 @@ test('ESP crafted with high SPI/seq (unsigned 32-bit) re-encodes byte-identical'
 // Bound edge: the encrypted payload is bounded by the enclosing IP datagram — trailing bytes beyond the
 // IP total length (e.g. an Ethernet trailer/padding) must NOT be pulled into encryptedPayload; they fall
 // through to RawData, and the whole frame still round-trips.
-test('ESP encrypted payload is bounded by the IP datagram (trailing bytes → raw)', async (): Promise<void> => {
+test('ESP encrypted payload is bounded by the IP datagram (trailing bytes → trailer)', async (): Promise<void> => {
     const base: Buffer = LoadPacket('esp/ipv4').buffer
     const framed: Buffer = Buffer.concat([base, Buffer.from('cafe', 'hex')])
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(framed)
-    AssertLayers(decoded, ['eth', 'ipv4', 'esp', 'raw'])
+    AssertLayers(decoded, ['eth', 'ipv4', 'esp', 'trailer'])
     const esp: any = Layer(decoded, 'esp').data
     assert.strictEqual(esp.encryptedPayload, 'd3a4b7f1092e5c8a1122334455667788aabbccddeeff00112233445566778899aabbccdd', 'trailing bytes not absorbed')
 })

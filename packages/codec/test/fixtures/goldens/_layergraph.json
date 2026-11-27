@@ -1,7 +1,8 @@
 {
   "menu": {
     "arp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "eth": [
       "arp",
@@ -27,16 +28,20 @@
       "wol",
       "vlan",
       "llc",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "goose": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "sv": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "icmp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ipv4": [
       "icmp",
@@ -56,7 +61,8 @@
       "rsvp",
       "nhrp",
       "sctp",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ipv6": [
       "icmp",
@@ -76,7 +82,8 @@
       "rsvp",
       "nhrp",
       "sctp",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ipv6-hopopt": [
       "icmp",
@@ -96,13 +103,20 @@
       "rsvp",
       "nhrp",
       "sctp",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "icmpv6": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "raw": [
-      "raw"
+      "raw",
+      "trailer"
+    ],
+    "trailer": [
+      "raw",
+      "trailer"
     ],
     "tcp": [
       "stun",
@@ -187,7 +201,8 @@
       "IEC104_S_Frame",
       "IEC104_U_Frame",
       "bittorrent",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "udp": [
       "ntp",
@@ -263,106 +278,140 @@
       "nfs",
       "rtp",
       "rtps",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ntp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "stun": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "dhcp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "dns": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "snmp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mdns": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "dhcpv6": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tftp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "llmnr": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "nbns": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "syslog": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "radius": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "vxlan": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "gtp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rmcp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "l2tp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "r-session": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "netflow5": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mysql": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pgsql": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "diameter": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "isakmp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "wireguard": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "sflow": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "amqp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "kafka": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rfb": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ssh": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ldap": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "kerberos": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "telnet": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "memcached": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "socks5": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "geneve": [
       "arp",
@@ -387,7 +436,8 @@
       "macsec",
       "wol",
       "vlan",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "gre": [
       "arp",
@@ -412,92 +462,120 @@
       "macsec",
       "wol",
       "vlan",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "bfd": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "vrrp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ospf": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "modbus": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "dnp3": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "c37118": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "bacnet": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "enip": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "opcua": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "coap": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mqtt": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "redis": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tacacs": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "lldp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "sip": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pnio": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ecat": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "http": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ftp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rtsp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tpkt": [
       "cotp",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "cotp": [
       "s7comm",
       "rdp",
       "iso-session",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "smtp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pop3": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "imap": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "nntp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "irc": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "hsr": [
       "arp",
@@ -522,7 +600,8 @@
       "macsec",
       "wol",
       "vlan",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ah": [
       "icmp",
@@ -542,307 +621,407 @@
       "rsvp",
       "nhrp",
       "sctp",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "bgp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "eapol": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "esp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "finger": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rip": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rlogin": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "socks4": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "whois": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "dccp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "eigrp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "gtpv2": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "hsrp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "igmp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ident": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "lacp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mpls": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pim": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pppoe-disc": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pppoe-sess": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ptp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ripng": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rsvp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ssdp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "sunrpc": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "babel": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "dtls": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ffhse": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "gopher": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "hartip": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "iscsi": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ldp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "lpd": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "nbss": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "openvpn": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "powerlink": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pptp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "stomp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "sercos3": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "wccp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "xmpp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "capwap": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "cql": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "git": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "knxnetip": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "lisp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mqttsn": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mongodb": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "nbds": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "fins": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "openflow": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rtps": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rsync": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "slmp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "smb2": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "smpp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "collectd": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "elasticsearch": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "fcoe": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "glbp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "iax2": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "ipfix": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "macsec": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mgcp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "nats": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "nhrp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "olsr": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "opcua-pubsub": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "skinny": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "statsd": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "timeproto": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "zabbix": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "adsams": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "bsap": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "bittorrent": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "codesys": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "dhcpfo": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "gelf": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "gesrtp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "http2": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "marker": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "megaco": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "modbusudp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "pcworx": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "slp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "slpv1": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "teredo": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "wsdiscovery": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "wol": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "nfs": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "quic": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rtcp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rtp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "sctp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "smb1": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "llc": [
       "stp",
       "isis",
       "snap",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "stp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "s7comm": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "cdp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "isis": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "snap": [
       "arp",
@@ -868,20 +1047,25 @@
       "wol",
       "vlan",
       "cdp",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "rdp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "iso-session": [
       "mms",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "cms": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "mms": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "vlan": [
       "arp",
@@ -907,36 +1091,46 @@
       "wol",
       "vlan",
       "llc",
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tls-alert": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tls-appdata": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tls-ccsp": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tls-handshake": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "tls-heartbeat": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "IEC104_I_Frame": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "IEC104_S_Frame": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "IEC104_U_Frame": [
-      "raw"
+      "raw",
+      "trailer"
     ]
   },
   "discriminators": {
     "arp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "eth": {
       "arp": {
@@ -1028,16 +1222,20 @@
         "value": "8100"
       },
       "llc": null,
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "goose": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "sv": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "icmp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ipv4": {
       "icmp": {
@@ -1108,7 +1306,8 @@
         "field": "protocol",
         "value": 132
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ipv6": {
       "icmp": {
@@ -1179,7 +1378,8 @@
         "field": "nxt",
         "value": 132
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ipv6-hopopt": {
       "icmp": {
@@ -1250,13 +1450,20 @@
         "field": "nxt",
         "value": 132
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "icmpv6": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "raw": {
-      "raw": null
+      "raw": null,
+      "trailer": null
+    },
+    "trailer": {
+      "raw": null,
+      "trailer": null
     },
     "tcp": {
       "stun": {
@@ -1584,7 +1791,8 @@
         "value": 2404
       },
       "bittorrent": null,
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "udp": {
       "ntp": {
@@ -1876,106 +2084,140 @@
         "value": 5004
       },
       "rtps": null,
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ntp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "stun": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "dhcp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "dns": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "snmp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mdns": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "dhcpv6": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tftp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "llmnr": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "nbns": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "syslog": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "radius": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "vxlan": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "gtp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rmcp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "l2tp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "r-session": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "netflow5": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mysql": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pgsql": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "diameter": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "isakmp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "wireguard": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "sflow": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "amqp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "kafka": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rfb": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ssh": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ldap": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "kerberos": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "telnet": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "memcached": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "socks5": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "geneve": {
       "arp": {
@@ -2066,7 +2308,8 @@
         "field": "protocolType",
         "value": "8100"
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "gre": {
       "arp": {
@@ -2157,71 +2400,93 @@
         "field": "protocolType",
         "value": "8100"
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "bfd": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "vrrp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ospf": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "modbus": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "dnp3": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "c37118": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "bacnet": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "enip": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "opcua": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "coap": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mqtt": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "redis": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tacacs": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "lldp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "sip": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pnio": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ecat": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "http": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ftp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rtsp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tpkt": {
       "cotp": null,
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "cotp": {
       "s7comm": {
@@ -2236,22 +2501,28 @@
         "field": "pduType",
         "value": 240
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "smtp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pop3": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "imap": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "nntp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "irc": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "hsr": {
       "arp": {
@@ -2342,7 +2613,8 @@
         "field": "etherType",
         "value": "8100"
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ah": {
       "icmp": {
@@ -2413,289 +2685,384 @@
         "field": "nxt",
         "value": 132
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "bgp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "eapol": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "esp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "finger": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rip": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rlogin": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "socks4": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "whois": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "dccp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "eigrp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "gtpv2": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "hsrp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "igmp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ident": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "lacp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mpls": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pim": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pppoe-disc": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pppoe-sess": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ptp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ripng": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rsvp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ssdp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "sunrpc": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "babel": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "dtls": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ffhse": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "gopher": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "hartip": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "iscsi": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ldp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "lpd": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "nbss": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "openvpn": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "powerlink": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pptp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "stomp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "sercos3": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "wccp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "xmpp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "capwap": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "cql": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "git": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "knxnetip": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "lisp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mqttsn": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mongodb": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "nbds": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "fins": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "openflow": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rtps": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rsync": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "slmp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "smb2": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "smpp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "collectd": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "elasticsearch": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "fcoe": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "glbp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "iax2": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "ipfix": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "macsec": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mgcp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "nats": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "nhrp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "olsr": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "opcua-pubsub": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "skinny": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "statsd": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "timeproto": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "zabbix": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "adsams": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "bsap": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "bittorrent": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "codesys": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "dhcpfo": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "gelf": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "gesrtp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "http2": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "marker": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "megaco": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "modbusudp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "pcworx": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "slp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "slpv1": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "teredo": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "wsdiscovery": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "wol": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "nfs": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "quic": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rtcp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rtp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "sctp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "smb1": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "llc": {
       "stp": {
@@ -2710,19 +3077,24 @@
         "field": "dsap",
         "value": 170
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "stp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "s7comm": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "cdp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "isis": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "snap": {
       "arp": {
@@ -2817,20 +3189,25 @@
         "field": "ouiProtocol",
         "value": "00000c2000"
       },
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "rdp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "iso-session": {
       "mms": null,
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "cms": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "mms": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "vlan": {
       "arp": {
@@ -2922,31 +3299,40 @@
         "value": "8100"
       },
       "llc": null,
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tls-alert": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tls-appdata": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tls-ccsp": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tls-handshake": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "tls-heartbeat": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "IEC104_I_Frame": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "IEC104_S_Frame": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "IEC104_U_Frame": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     }
   }
 }

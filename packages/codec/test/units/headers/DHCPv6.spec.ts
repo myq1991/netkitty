@@ -49,10 +49,10 @@ test('DHCPv6 relay message body is kept verbatim (rawBody) and round-trips', asy
 // A capture that retained the Ethernet FCS (or L2 padding) must still round-trip: the option walk is
 // bounded by the UDP payload length, so the trailing bytes spill to the raw layer instead of being
 // swallowed as bogus options. (Regression for a critic finding — byte-perfect for retained-FCS captures.)
-test('DHCPv6 with trailing bytes after the UDP payload keeps them in raw and round-trips', async (): Promise<void> => {
+test('DHCPv6 with bytes past the IPv6 payload keeps them in a trailer and round-trips', async (): Promise<void> => {
     const withTrailer: Buffer = Buffer.concat([LoadPacket('dhcpv6/solicit').buffer, Buffer.from('deadbeef', 'hex')])
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(withTrailer)
-    AssertLayers(decoded, ['eth', 'ipv6', 'udp', 'dhcpv6', 'raw'])
+    AssertLayers(decoded, ['eth', 'ipv6', 'udp', 'dhcpv6', 'trailer'])
     // The DHCPv6 options do not absorb the trailing bytes.
     assert.deepStrictEqual((Layer(decoded, 'dhcpv6').data as any).options.map((o: any): number => o.code), [1, 6, 8, 3])
 })

@@ -270,6 +270,18 @@ export abstract class BaseHeader {
     }
 
     /**
+     * Decode only: the packet offset where this layer's payload ends by its own length field (IPv4
+     * Total Length, IPv6 Payload Length, an 802.3 length), read after decode(). The codec decodes the
+     * layers above inside that bound and keeps any bytes past it as a `trailer` layer (Ethernet padding
+     * and the like). Undefined, the default, means the payload runs to the end of the bytes available.
+     * The codec ignores a bound outside [endPos, the bytes available), so a zero, overstated or
+     * truncated length decodes as it would without one.
+     */
+    public payloadEnd(): number | undefined {
+        return undefined
+    }
+
+    /**
      * Header length
      * @protected
      */
@@ -690,6 +702,18 @@ export abstract class BaseHeader {
             field.setValue(UInt16ToHex(Math.min(length, 0xffff)))
             this.writeBytes(offset, UInt16ToBuffer(Math.min(length, 0xffff)))
         })
+    }
+
+    /**
+     * payloadEnd() for a header whose `etherType` field doubles as an IEEE 802.3 length (Ethernet,
+     * 802.1Q): a value of 3–1500 gives the octets of LLC data that follow this header. Anything else
+     * (an EtherType, or a length too short for an LLC header) sets no bound.
+     * @param field the etherType field
+     * @protected
+     */
+    protected ieee802dot3PayloadEnd(field: FlexibleObject): number | undefined {
+        const length: number = parseInt(field.getValue('').toString(), 16)
+        return length >= 3 && length <= 0x05dc ? this.endPos + length : undefined
     }
 
     /**

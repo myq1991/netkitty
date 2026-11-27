@@ -62,8 +62,8 @@ test('demux graph snapshot: full parent→child menu + discriminators', (): void
 
 // Boundary: ARP is a leaf (declares no demuxProducers). It must not offer any demux child, and a
 // real eth+arp packet followed by nothing must not sprout a phantom layer.
-test('ARP is a demux leaf: only RawData follows, no phantom child from its protocol field', async (): Promise<void> => {
-    assert.deepStrictEqual(nextIds('arp'), ['raw'])
+test('ARP is a demux leaf: only RawData and Trailer follow, no phantom child from its protocol field', async (): Promise<void> => {
+    assert.deepStrictEqual(nextIds('arp'), ['raw', 'trailer'])
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('arp/baseline').buffer)
     const nonRaw: CodecDecodeResult[] = decoded.filter((l: CodecDecodeResult): boolean => l.id !== 'raw')
     assert.deepStrictEqual(nonRaw.map((l: CodecDecodeResult): string => l.id), ['eth', 'arp'])
@@ -89,10 +89,10 @@ test('allowedNextLayers: ipv4 uses protocol, ipv6 uses nxt', (): void => {
     assert.deepStrictEqual(discriminatorOf('ipv4', 'ospf'), {field: 'protocol', value: 89})
 })
 
-test('allowedNextLayers: a genuine leaf layer offers only RawData', (): void => {
+test('allowedNextLayers: a genuine leaf layer offers only RawData and Trailer', (): void => {
     // goose/arp/icmp are true leaves — no demux dimension hangs off them.
-    assert.deepStrictEqual(nextIds('goose'), ['raw'])
-    assert.deepStrictEqual(nextIds('icmp'), ['raw'])
+    assert.deepStrictEqual(nextIds('goose'), ['raw', 'trailer'])
+    assert.deepStrictEqual(nextIds('icmp'), ['raw', 'trailer'])
 })
 
 // Representative port-keyed dispatch anchors (the exhaustive per-port map is covered by the snapshot
@@ -168,7 +168,7 @@ test('every protocol is reachable from eth through allowedNextLayers', (): void 
     }
     const unreachable: string[] = codec.CODEC_SCHEMAS.map((codecSchema: CodecSchema): string => codecSchema.id).filter((id: string): boolean => !reachable.has(id))
     assert.deepStrictEqual(unreachable, [])
-    assert.deepStrictEqual(nextIds('tpkt'), ['cotp', 'raw'])
+    assert.deepStrictEqual(nextIds('tpkt'), ['cotp', 'raw', 'trailer'])
     assert.ok(nextIds('eth').includes('llc') && nextIds('vlan').includes('llc'))
     assert.strictEqual(discriminatorOf('eth', 'llc'), null, 'the 802.3 length is derived by encode, nothing to set')
     assert.deepStrictEqual(discriminatorOf('cotp', 'rdp'), {field: 'pduType', value: 0xe0})
@@ -206,7 +206,7 @@ test('known gap: many pre-existing edges do not re-decode when built from defaul
     while (queue.length) {
         const parent: string = queue.shift()!
         for (const next of codec.allowedNextLayers(parent)) {
-            if (next.id !== 'raw' && !route.has(next.id)) {
+            if (next.id !== 'raw' && next.id !== 'trailer' && !route.has(next.id)) {
                 route.set(next.id, [...route.get(parent)!, next.id])
                 queue.push(next.id)
             }
@@ -215,7 +215,7 @@ test('known gap: many pre-existing edges do not re-decode when built from defaul
     const failing: string[] = []
     for (const [parent, ids] of route) {
         for (const next of codec.allowedNextLayers(parent)) {
-            if (next.id === 'raw') continue
+            if (next.id === 'raw' || next.id === 'trailer') continue
             const built: string[] = [...ids, next.id]
             const decoded: string[] = await BuildAndDecode(built).catch((): string[] => [])
             if (decoded.join('/') !== built.join('/')) failing.push(`${parent}→${next.id}`)

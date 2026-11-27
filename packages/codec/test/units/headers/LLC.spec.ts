@@ -9,7 +9,7 @@ import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
 // decodes eth -> llc -> stp, with the trailing 802.3 padding falling to raw.
 test('LLC + STP: an 802.3 Config BPDU decodes eth/llc/stp and round-trips byte-perfect', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('stp/config-bpdu').buffer)
-    AssertLayers(decoded, ['eth', 'llc', 'stp', 'raw'])
+    AssertLayers(decoded, ['eth', 'llc', 'stp', 'trailer'])
     const llc: any = Layer(decoded, 'llc').data
     assert.strictEqual(llc.dsap, 0x42, 'DSAP 0x42 (Spanning Tree)')
     assert.strictEqual(llc.ssap, 0x42, 'SSAP 0x42')
@@ -25,8 +25,8 @@ test('LLC + STP: an 802.3 Config BPDU decodes eth/llc/stp and round-trips byte-p
     assert.strictEqual(stp.maxAge, 5120, 'max age 20s (0x1400, 1/256s units)')
     assert.strictEqual(stp.helloTime, 512, 'hello time 2s')
     assert.strictEqual(stp.forwardDelay, 3840, 'forward delay 15s')
-    // The 8 trailing 802.3 padding bytes are left to raw, not absorbed by STP.
-    assert.strictEqual((Layer(decoded, 'raw').data as any).data, '0000000000000000', 'padding falls to raw')
+    // The 8 padding bytes past the 802.3 length are a trailer, not absorbed by STP.
+    assert.strictEqual((Layer(decoded, 'trailer').data as any).data, '0000000000000000', 'padding is the trailer')
 })
 
 // Steal-guard: a normal Ethernet II frame (EtherType 0x0800 >= 0x0600) must still decode as ipv4 — LLC
@@ -68,7 +68,8 @@ test('LLC length/EtherType boundary at 0x05DC vs 0x0600', async (): Promise<void
 // round-trips as exactly 4 bytes (crafted over LLC).
 test('STP TCN BPDU (type 0x80) carries no body and round-trips as 4 bytes', async (): Promise<void> => {
     const {packet}: CodecEncodeResult = await codec.encode([
-        {id: 'eth', data: {dmac: '01:80:c2:00:00:00', smac: '00:11:22:33:44:55', etherType: '0005'}},
+        //The 802.3 length is left out: it counts LLC (3) + the TCN BPDU (4).
+        {id: 'eth', data: {dmac: '01:80:c2:00:00:00', smac: '00:11:22:33:44:55'}},
         {id: 'llc', data: {dsap: 0x42, ssap: 0x42, control: '03'}},
         {id: 'stp', data: {protocolIdentifier: '0000', protocolVersion: 0, bpduType: 0x80}}
     ])

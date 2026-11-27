@@ -197,6 +197,13 @@ export class IPv6 extends BaseHeader {
 
     public nickname: string = 'IPv6'
 
+    public payloadEnd(): number | undefined {
+        //Payload Length counts everything after this 40-octet header, extension headers included. 0 (a
+        //Jumbo Payload, or a segmentation-offload capture) sets no bound.
+        const payloadLength: number = this.instance.plen.getValue(0)
+        return payloadLength > 0 ? this.endPos + payloadLength : undefined
+    }
+
     public match(): boolean {
         if (!this.prevCodecModule) return false
         //Normal path (unchanged): a parent that demuxed to IPv6 via its etherType field.

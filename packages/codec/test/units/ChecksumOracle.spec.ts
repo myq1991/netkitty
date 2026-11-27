@@ -29,12 +29,7 @@ const CHECKED: Checked[] = [
  * `<fixture> · <layer>` cases where encode legitimately computes a different value from tshark, each
  * with the reason.
  */
-const EXPECTED_DIFFERENCES: {[fixtureLayer: string]: string} = {
-    //The frame carries 2 bytes of Ethernet padding after the datagram. IPv4 does not bound its payload
-    //by Total Length yet (a todo in RoundTrip.spec), so the padding decodes as data after UDP and a
-    //left-out UDP checksum covers it.
-    'udp/baseline · udp': 'Ethernet padding is decoded as UDP payload (IPv4 payload not bounded by Total Length)'
-}
+const EXPECTED_DIFFERENCES: {[fixtureLayer: string]: string} = {}
 
 test('left-out IPv4 / TCP / UDP checksums equal the checksum tshark calculates', {skip: !tsharkAvailable() && 'tshark not available'}, async (): Promise<void> => {
     const names: string[] = AllPacketFixtureNames()
