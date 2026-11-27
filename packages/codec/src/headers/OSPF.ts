@@ -30,21 +30,15 @@ import {DemuxProducer} from '../types/DemuxProducer'
 export class OSPF extends BaseHeader {
 
     /**
-     * Bytes of OSPF the IP layer below says are available.
-     * IPv4 carries a total-length field, so the OSPF payload is (total length - IP header length);
-     * IPv6 carries the payload length directly (plen). Mirrors the GRE #available() pattern so the
-     * body decode can be bounded by the real on-wire length rather than trusting the OSPF length
-     * field alone (which a malformed packet may overstate). Returns 0 when neither is present.
+     * Bytes of OSPF the IP layer below carries. Decode cuts the packet view at the end the nearest IP
+     * layer's own length gives (BaseHeader.payloadEnd), so this is what remains of it — also behind AH
+     * or an IPv6 extension header, where the layer right below has no length of its own. The body decode
+     * is bounded by it rather than by the OSPF length field alone (which a malformed packet may overstate).
      * @private
      */
     #available(): number {
-        const prev: any = this.prevCodecModule
-        if (!prev) return 0
-        const ipv4TotalLength: number = prev.instance.length.getValue(0)
-        if (ipv4TotalLength) return ipv4TotalLength - prev.length
-        const ipv6PayloadLength: number = prev.instance.plen.getValue(0)
-        if (ipv6PayloadLength) return ipv6PayloadLength
-        return 0
+        const available: number = this.packet.length - this.startPos
+        return available < 0 ? 0 : available
     }
 
     /**

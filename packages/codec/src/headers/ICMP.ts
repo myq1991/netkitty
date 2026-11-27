@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {CodecModule} from '../types/CodecModule'
 import {BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
@@ -143,13 +144,20 @@ export class ICMP extends BaseHeader {
 
     public readonly matchKeys: string[] = ['ipproto:1']
 
+    //ICMP is for IPv4 (ICMPv6 is a separate protocol, 58).
+    public readonly ipVersions: number[] = [4]
+
     public name: string = 'Internet Control Message Protocol'
 
     public nickname: string = 'ICMP'
 
     public match(): boolean {
         if (!this.prevCodecModule) return false
-        return this.prevCodecModule.instance.protocol.getValue() === 0x01
+        //Protocol 1 from the IPv4 header itself, or Next Header 1 from AH after an IPv4 header.
+        if (this.prevCodecModule.instance.protocol.getValue() === 0x01) return true
+        if (this.prevCodecModule.instance.nxt.getValue() !== 0x01) return false
+        const ip: CodecModule | undefined = this.nearestIPModule()
+        return !!ip && ip.id === 'ipv4'
     }
 
 }
