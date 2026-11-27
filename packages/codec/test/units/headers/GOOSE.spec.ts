@@ -3,6 +3,7 @@ import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
+import {tsharkAvailable, tsharkFields} from '../../lib/Tshark'
 
 test('GOOSE baseline: PDU field decode + byte-perfect round-trip', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('goose/baseline').buffer)
@@ -209,14 +210,15 @@ test('BUG5 GOOSE allData wire INTEGER encodings: sign byte kept, fixed width pre
         {dataType: 'INT8U', value: 200},
         {dataType: 'INT32U', value: 65536},
         {dataType: 'INT32', value: -100000},
-        {dataType: 'INT16U', value: 5},
-        {dataType: 'INT64', value: '200'},
+        //Wider than the minimal form: the width is recorded so the item re-encodes as captured.
+        {dataType: 'INT16U', value: 5, encoding: {width: 2}},
+        {dataType: 'INT64', value: '200', encoding: {width: 5}},
         //Fixed-width INT32 as sent by a real IED (PMS-PCS capture); previously dropped.
-        {dataType: 'INT32', value: 2}
+        {dataType: 'INT32', value: 2, encoding: {width: 4}}
     ])
     assert.deepStrictEqual(goose.errors.filter((e): boolean => e.path.startsWith('goosePdu.allData')), [])
-    //Minimally-encoded items are byte-perfect through decode -> encode.
-    await AssertRoundTrip(GooseFrameWithAllData('850200c8' + '860100' + '860200c8' + '8603010000' + '8503fe7960'))
+    //Minimal and fixed-width items alike are byte-perfect through decode -> encode.
+    await AssertRoundTrip(GooseFrameWithAllData('850200c8' + '860100' + '860200c8' + '8603010000' + '8503fe7960' + '86020005' + '850500000000c8' + '850400000002'))
 })
 
 test('BUG5 GOOSE allData empty / over-wide INTEGERs are kept and reported, not dropped', async (): Promise<void> => {
@@ -272,9 +274,206 @@ test('BUG6 GOOSE allData wire BIT STRINGs of any length are kept, empty is repor
     await AssertRoundTrip(GooseFrameWithAllData('84020340' + '8403030000' + '840400000001' + '84028000'))
 })
 
-test('GOOSE: bytes trailing the goosePdu are left whole to raw, not partly swallowed', async (): Promise<void> => {
+test('GOOSE: bytes past Length are kept whole as a trailer, not partly swallowed by the goosePdu', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('goose/trailing-bytes').buffer)
-    AssertLayers(decoded, ['eth', 'goose', 'raw'])
+    AssertLayers(decoded, ['eth', 'goose', 'trailer'])
     assert.strictEqual(Layer(decoded, 'goose').data.length, 109)
-    assert.deepStrictEqual(Layer(decoded, 'raw').data, {data: '00000000'})
+    assert.deepStrictEqual(Layer(decoded, 'trailer').data, {data: '00000000'})
+})
+
+test('GOOSE: Length bounds the goosePdu; a Length past the frame or below the header sets no bound', async (): Promise<void> => {
+    //A goosePdu claiming more octets than Length leaves is cut at Length, so it is malformed and stays
+    //raw; the rest is the trailer.
+    const frame: Buffer = Buffer.concat([LoadPacket('goose/baseline').buffer, Buffer.from('a5a5a5a5', 'hex')])
+    frame.writeUInt16BE(145 - 1, 14 + 2)
+    const bounded: CodecDecodeResult[] = await AssertRoundTrip(frame)
+    AssertLayers(bounded, ['eth', 'goose', 'trailer'])
+    assert.strictEqual((Layer(bounded, 'goose').data as any).goosePdu.raw, frame.subarray(14 + 8, 14 + 144).toString('hex'))
+    assert.strictEqual(Layer(bounded, 'trailer').data.data, frame.subarray(14 + 144).toString('hex'))
+    //vlan/goose: Length 116 but the frame holds 46 octets of GOOSE.
+    AssertLayers(await AssertRoundTrip(LoadPacket('vlan/goose').buffer), ['eth', 'vlan', 'goose'])
+    const shortLength: Buffer = Buffer.from(frame)
+    shortLength.writeUInt16BE(7, 14 + 2)
+    AssertLayers(await AssertRoundTrip(shortLength), ['eth', 'goose', 'raw'])
+})
+
+test('GOOSE real captures with long-form lengths and fixed-width INTEGERs round-trip byte-for-byte', async (): Promise<void> => {
+    const longForm: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('goose/pms-long-form-lengths').buffer)
+    //The goosePdu span is read from its own length field: no octet is left over as a raw layer.
+    AssertLayers(longForm, ['eth', 'goose'])
+    const goosePdu: any = (Layer(longForm, 'goose').data as any).goosePdu
+    assert.deepStrictEqual(goosePdu.encoding, {
+        lengthOctets: 3,
+        timeAllowedtoLive: {width: 4},
+        stNum: {width: 4},
+        sqNum: {width: 4},
+        confRev: {width: 4},
+        numDatSetEntries: {width: 4},
+        allData: {lengthOctets: 3}
+    })
+    assert.deepStrictEqual([goosePdu.timeAllowedtoLive, goosePdu.stNum, goosePdu.sqNum, goosePdu.confRev, goosePdu.numDatSetEntries], [10000, 3, 258087, 1, 8])
+    assert.deepStrictEqual(goosePdu.allData, [
+        ...[2, 0, 0, 0, 0, 1].map((value: number): any => ({dataType: 'INT32', value: value, encoding: {width: 4}})),
+        {dataType: 'FLOAT32', value: 0},
+        {dataType: 'FLOAT32', value: 0}
+    ])
+    assert.deepStrictEqual(Layer(longForm, 'goose').errors, [])
+    const fixedWidth: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('goose/pms-fixed-width').buffer)
+    AssertLayers(fixedWidth, ['eth', 'goose'])
+    assert.deepStrictEqual((Layer(fixedWidth, 'goose').data as any).goosePdu.encoding, {
+        timeAllowedtoLive: {width: 4},
+        stNum: {width: 4},
+        sqNum: {width: 4},
+        confRev: {width: 4},
+        numDatSetEntries: {width: 4}
+    })
+    //A device writing minimal BER gets no hints at all.
+    const minimal: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('goose/pms-minimal').buffer)
+    assert.ok(!JSON.stringify(Layer(minimal, 'goose').data).includes('"encoding"'), 'a minimally-encoded goosePdu records no encoding hints')
+})
+
+const FLOAT32_FIXTURES: {[fixture: string]: number[]} = {
+    'goose/pms-long-form-lengths': [0, 0],
+    'goose/pms-fixed-width': [...Array(20).fill(-1250), ...Array(44).fill(0)],
+    //3ed0e561 is the float32 just above 0.408 (tshark: 0.408000022), 424d3333 is 51.3 (51.2999992).
+    'goose/pms-minimal': [1250, 0.40800002217292786, 0, 51.29999923706055, 1500, 1500, 1250, 0.40800002217292786, 0, 49.5, 1500, 1500]
+}
+
+async function Float32Values(fixture: string): Promise<number[]> {
+    const allData: any[] = (Layer(await codec.decode(LoadPacket(fixture).buffer), 'goose').data as any).goosePdu.allData
+    return allData.filter((item: any): boolean => item.dataType === 'FLOAT32').map((item: any): number => item.value)
+}
+
+test('GOOSE FLOAT32 items decode the 4 octets after the exponent-width octet', async (): Promise<void> => {
+    //pms-long-form-lengths closes with two identical 87 05 08 00000000 items; the second used to lose
+    //its last octet with the goosePdu span and decoded as 3.85e-34 (08 000000 read as a float).
+    for (const [fixture, expected] of Object.entries(FLOAT32_FIXTURES)) assert.deepStrictEqual(await Float32Values(fixture), expected, fixture)
+})
+
+test('GOOSE FLOAT32 values agree with tshark goose.float_value', {skip: !tsharkAvailable() && 'tshark not installed'}, async (): Promise<void> => {
+    const fixtures: string[] = Object.keys(FLOAT32_FIXTURES)
+    const rows: {[field: string]: string[]}[] = tsharkFields(fixtures.map((fixture: string): Buffer => LoadPacket(fixture).buffer), ['goose.float_value'])
+    for (let i: number = 0; i < fixtures.length; i++) {
+        //tshark prints floats to 9 significant digits, which identifies a float32 exactly.
+        assert.deepStrictEqual(await Float32Values(fixtures[i]), rows[i]['goose.float_value'].map((value: string): number => Math.fround(parseFloat(value))), fixtures[i])
+    }
+})
+
+test('GOOSE encoding hints are hidden, every node of them, in the published schema', (): void => {
+    const schema: any = codec.CODEC_SCHEMAS.find((entry: {id: string}): boolean => entry.id === 'goose')!.schema
+    const goosePdu: any = schema.properties.goosePdu.properties
+    const hints: any[] = [goosePdu.encoding, ...goosePdu.allData.items.anyOf.map((item: any): any => item.properties.encoding)]
+    const shown: string[] = []
+    const walk: (node: any, path: string) => void = (node: any, path: string): void => {
+        if (node.hidden !== true) shown.push(path)
+        for (const [key, child] of Object.entries(node.properties ?? {})) walk(child, `${path}.${key}`)
+    }
+    hints.forEach((hint: any, i: number): void => walk(hint, i ? `allData item ${i - 1} encoding` : 'goosePdu.encoding'))
+    assert.deepStrictEqual(shown, [])
+})
+
+function StripEncoding(value: any): any {
+    if (Array.isArray(value)) return value.map(StripEncoding)
+    if (!value || typeof value !== 'object') return value
+    return Object.fromEntries(Object.entries(value).filter(([key]): boolean => key !== 'encoding').map(([key, item]): [string, any] => [key, StripEncoding(item)]))
+}
+
+test('GOOSE without encoding hints encodes the minimal form, as before', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/pms-long-form-lengths').buffer)
+    const goose: any = Layer(decoded, 'goose').data
+    goose.goosePdu = StripEncoding(goose.goosePdu)
+    delete goose.length
+    const hex: string = (await codec.encode(decoded)).packet.toString('hex')
+    for (const minimal of ['618192', '81022710', '850103', '860303f027', '880101', '8a0108', 'ab20850102850100']) assert.ok(hex.includes(minimal), `minimal ${minimal} in ${hex}`)
+    //33 octets shorter: 1 + 2 + 3 + 1 + 3 + 3 in the PDU length and counters, 2 in allData's length, 6 x 3 in the INT32 items.
+    assert.strictEqual(hex.length / 2, 204 - 33)
+    //The same values given from scratch encode to the same bytes.
+    const fromScratch: Buffer = (await codec.encode([{id: 'eth', data: decoded[0].data}, {id: 'goose', data: {appid: goose.appid, reserved1: goose.reserved1, reserved2: goose.reserved2, goosePdu: JSON.parse(JSON.stringify(goose.goosePdu))}}])).packet
+    assert.strictEqual(fromScratch.toString('hex'), hex)
+    //Re-decoding the minimal form records no hints.
+    assert.ok(!JSON.stringify(Layer(await codec.decode(fromScratch), 'goose').data).includes('"encoding"'))
+})
+
+test('GOOSE edits keep the recorded width while the value fits, else write the minimal form that fits', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/pms-long-form-lengths').buffer)
+    const goosePdu: any = (Layer(decoded, 'goose').data as any).goosePdu
+    goosePdu.stNum = 300
+    goosePdu.allData[0].value = -2
+    //Recorded width 4 cannot hold 5000000000: the minimal 5-octet form is written instead.
+    goosePdu.allData[1] = {dataType: 'INT64', value: '5000000000', encoding: {width: 4}}
+    //A 2-octet length field (81 xx) holds the 50-octet allData but not one grown past 255 octets.
+    goosePdu.encoding.allData = {lengthOctets: 2}
+    const encoded = await codec.encode(decoded)
+    const hex: string = encoded.packet.toString('hex')
+    assert.ok(hex.includes('85040000012c'), 'stNum 300 in the recorded 4 octets')
+    assert.ok(hex.includes('ab8133' + '8504fffffffe' + '8505012a05f200'), `allData in ${hex}`)
+    assert.deepStrictEqual(encoded.errors, [])
+    const redecoded: any = (Layer(await codec.decode(encoded.packet), 'goose').data as any).goosePdu
+    assert.strictEqual(redecoded.stNum, 300)
+    assert.deepStrictEqual(redecoded.allData.slice(0, 2), [{dataType: 'INT32', value: -2, encoding: {width: 4}}, {dataType: 'INT64', value: '5000000000'}])
+    goosePdu.allData.push(...Array(60).fill({dataType: 'FLOAT32', value: 1}))
+    goosePdu.numDatSetEntries = goosePdu.allData.length
+    const grown: string = (await codec.encode(decoded)).packet.toString('hex')
+    assert.ok(grown.includes('ab8201d7'), `allData of 471 octets takes a 3-octet length field in ${grown.slice(0, 400)}`)
+    assert.ok(grown.includes('6182'), 'the goosePdu keeps its recorded 3-octet length field')
+})
+
+test('GOOSE FLOATING-POINT forms other than FLOAT32 re-encode as captured until the value changes', async (): Promise<void> => {
+    //FLOAT64 (exponent width 11, 8 octets) 1.5, an unknown 3-octet form, FLOAT32 -0.0 and a NaN
+    //(which encode would write as 0, and JSON cannot carry).
+    const items: string = '87090b3ff8000000000000' + '8703080000' + '87050880000000' + '8705087fc00001'
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(GooseFrameWithAllData(items))
+    const goose: CodecDecodeResult = Layer(decoded, 'goose')
+    const allData: any[] = (goose.data as any).goosePdu.allData
+    assert.deepStrictEqual(allData.slice(0, 2), [
+        {dataType: 'FLOAT32', value: 1.5, encoding: {content: '0b3ff8000000000000'}},
+        {dataType: 'FLOAT32', value: 0, encoding: {content: '080000'}}
+    ])
+    assert.ok(Object.is(allData[2].value, -0) && allData[2].encoding === undefined, 'FLOAT32 -0.0 needs no hint')
+    assert.deepStrictEqual(allData[3].encoding, {content: '087fc00001'})
+    assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu.allData[0]' && e.severity === 'warning'), JSON.stringify(goose.errors))
+    assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu.allData[1]' && e.message.includes('not a FLOAT32')), JSON.stringify(goose.errors))
+    allData[0].value = 2.5
+    const edited: string = (await codec.encode(decoded)).packet.toString('hex')
+    assert.ok(edited.includes('87050840200000' + '8703080000'), `an edited value is written as FLOAT32 in ${edited}`)
+})
+
+//A goosePdu with the given child elements (hex) behind the baseline frame's eth + GOOSE header.
+function GooseFrameWithPduElements(elementsHex: string): Buffer {
+    const pdu: string = `61${(elementsHex.length / 2).toString(16).padStart(2, '0')}${elementsHex}`
+    const frame: Buffer = Buffer.concat([LoadPacket('goose/baseline').buffer.subarray(0, 14 + 8), Buffer.from(pdu, 'hex')])
+    frame.writeUInt16BE(8 + pdu.length / 2, 14 + 2)
+    return frame
+}
+
+test('GOOSE with malformed goosePdu BER stays raw and re-encodes as captured', async (): Promise<void> => {
+    //An allData item claiming more octets than allData holds.
+    const truncated: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithAllData('830101' + '8705080000')), 'goose')
+    assert.deepStrictEqual(Object.keys((truncated.data as any).goosePdu), ['raw'])
+    assert.ok(truncated.errors.some((e): boolean => e.path === 'goosePdu' && e.message.includes('runs past the octets available')), JSON.stringify(truncated.errors))
+})
+
+test('GOOSE: a malformed goosePdu stays raw up to Length, and the octets past Length are the trailer', async (): Promise<void> => {
+    //Random goosePdu content (a traffic generator's) whose Length ends 692 octets before the frame.
+    const fixture: Buffer = LoadPacket('goose/malformed-trailer').buffer
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(fixture)
+    AssertLayers(decoded, ['eth', 'goose', 'trailer'])
+    const goose: CodecDecodeResult = Layer(decoded, 'goose')
+    //Raw holds the whole region up to Length, not just the span the malformed goosePdu claims.
+    assert.deepStrictEqual((goose.data as any).goosePdu, {raw: fixture.subarray(14 + 8, 14 + 258).toString('hex')})
+    assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu' && e.message.startsWith('Malformed goosePdu, kept as raw')), JSON.stringify(goose.errors))
+    assert.strictEqual(Layer(decoded, 'trailer').data.data, fixture.subarray(14 + 258).toString('hex'))
+})
+
+test('GOOSE whose elements are not the goosePdu fields in order, once each, stays raw', async (): Promise<void> => {
+    //Well-formed BER the fields cannot rebuild: an unknown [12] element, a repeated field, two fields swapped.
+    for (const elements of ['80016a' + '8c0100', '80016a' + '81023a98' + '81023a98', '80016a' + '820161' + '81016a']) {
+        const frame: Buffer = GooseFrameWithPduElements(elements)
+        const goose: CodecDecodeResult = Layer(await AssertRoundTrip(frame), 'goose')
+        assert.deepStrictEqual((goose.data as any).goosePdu, {raw: frame.subarray(14 + 8).toString('hex')}, elements)
+        assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu' && e.message.includes('not a goosePdu field')), JSON.stringify(goose.errors))
+    }
+    //Fields in order (goID and allData left out) still decode field by field.
+    const inOrder: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithPduElements('80016a' + '81023a98' + '820161')), 'goose')
+    assert.deepStrictEqual((inOrder.data as any).goosePdu, {gocbRef: 'j', timeAllowedtoLive: 15000, datSet: 'a'})
 })

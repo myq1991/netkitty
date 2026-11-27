@@ -1,0 +1,97 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "01:0c:cd:01:10:09",
+      "smac": "00:14:b9:5b:de:65",
+      "etherType": "88b8"
+    },
+    "errors": []
+  },
+  {
+    "id": "goose",
+    "data": {
+      "appid": 4105,
+      "length": 215,
+      "reserved1": {
+        "simulated": false,
+        "reserved": 0
+      },
+      "reserved2": {
+        "reserved": 0
+      },
+      "goosePdu": {
+        "gocbRef": "PCS009PIGO/LLN0$GO$gocb1",
+        "timeAllowedtoLive": 400,
+        "datSet": "PCS009PIGO/LLN0$dsGOOSE1",
+        "goID": "PCS009PIGO/LLN0$GO$gocb1",
+        "t": "90491264696041984",
+        "stNum": 721540,
+        "sqNum": 0,
+        "simulation": false,
+        "confRev": 1,
+        "ndsCom": false,
+        "numDatSetEntries": 14,
+        "allData": [
+          {
+            "dataType": "FLOAT32",
+            "value": 1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0.40800002217292786
+          },
+          {
+            "dataType": "INT8",
+            "value": 2
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 51.29999923706055
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 1500
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 1500
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0.40800002217292786
+          },
+          {
+            "dataType": "INT8",
+            "value": 2
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 49.5
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 1500
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 1500
+          }
+        ]
+      }
+    },
+    "errors": []
+  }
+]

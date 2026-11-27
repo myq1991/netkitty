@@ -1,0 +1,314 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "01:0c:cd:01:20:0b",
+      "smac": "24:64:ef:39:6d:d2",
+      "etherType": "88b8"
+    },
+    "errors": []
+  },
+  {
+    "id": "goose",
+    "data": {
+      "appid": 8203,
+      "length": 588,
+      "reserved1": {
+        "simulated": false,
+        "reserved": 0
+      },
+      "reserved2": {
+        "reserved": 0
+      },
+      "goosePdu": {
+        "gocbRef": "XK1003PIGO/LLN0$GO$gocb1",
+        "timeAllowedtoLive": 10000,
+        "datSet": "XK1003PIGO/LLN0$dsGOOSE1",
+        "goID": "XK1003PIGO/LLN0$GO$gocb1",
+        "t": "7493131265739789450",
+        "stNum": 406,
+        "sqNum": 0,
+        "simulation": false,
+        "confRev": 1,
+        "ndsCom": false,
+        "numDatSetEntries": 64,
+        "allData": [
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": -1250
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          }
+        ],
+        "encoding": {
+          "timeAllowedtoLive": {
+            "width": 4
+          },
+          "stNum": {
+            "width": 4
+          },
+          "sqNum": {
+            "width": 4
+          },
+          "confRev": {
+            "width": 4
+          },
+          "numDatSetEntries": {
+            "width": 4
+          }
+        }
+      }
+    },
+    "errors": []
+  }
+]

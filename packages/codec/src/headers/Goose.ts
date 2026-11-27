@@ -1,6 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
-import TLV from 'node-tlv'
 import {HexToFloat32, HexToUInt32} from '../helper/HexToNumber'
 import {
     Float32ToBERHex,
@@ -10,6 +10,7 @@ import {
     Int8ToBERHex,
     UInt16ToBERHex,
     UInt32ToBERHex,
+    UInt64ToBERHex,
     UInt8ToBERHex
 } from '../helper/NumberToBERHex'
 import {UInt16ToHex} from '../helper/NumberToHex'
@@ -18,6 +19,7 @@ import {UInt32ToBERBuffer} from '../helper/NumberToBERBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {BERElement, EncodeBERElement, MalformedBER, MinimalBERLengthOctets, ReadBERElement, ReadBERElements} from '../lib/BERElement'
 
 enum ItemDataType {
     Boolean = 'Boolean',
@@ -99,7 +101,21 @@ type StructureDataItem = {
     value: DataItem[]
 }
 
-type DataItem = BooleanDataItem |
+/**
+ * How a goosePdu element was encoded on the wire, where that differs from the form encode writes by
+ * default (the minimal BER length, the minimal INTEGER content). Decode records it only for such
+ * elements, so a tree without it encodes exactly as before; encode follows it while the value fits.
+ */
+type ElementEncoding = {
+    //Octets of the BER length field: 1 is the short form, 2 to 5 the long form (82 00b2 is 3)
+    lengthOctets?: number
+    //Content octets of an INTEGER (85 04 00000003 is 4)
+    width?: number
+    //Content octets as captured (hex) of a FLOATING-POINT encode does not write itself
+    content?: string
+}
+
+type DataItem = (BooleanDataItem |
     INT8DataItem |
     INT16DataItem |
     INT32DataItem |
@@ -113,13 +129,20 @@ type DataItem = BooleanDataItem |
     VISIBLESTRINGDataItem |
     TimeStampDataItem |
     QualityDataItem |
-    StructureDataItem
+    StructureDataItem) & {encoding?: ElementEncoding}
 
 export class Goose extends BaseHeader {
 
-    protected TLVInstance: TLV
+    //Decode: the goosePdu's child elements. Read with ReadBERElement, not node-tlv: node-tlv rebuilt
+    //every length field in minimal form, so the span of a long-form length (61 82 00b2) came out short
+    //and the PDU lost its last octets.
+    #elements: BERElement[] = []
 
-    protected TLVChild: TLV[] = []
+    //Decode: the encoding hints of the goosePdu fields, set as goosePdu.encoding once they are all read
+    #decodedEncoding: Record<string, ElementEncoding | number> = {}
+
+    //Encode: the goosePdu's child elements as encoded bytes, in field order
+    #encodedElements: Buffer[] = []
 
     /**
      * True when at least one structured goosePdu field decoded/was supplied. Used to
@@ -139,6 +162,22 @@ export class Goose extends BaseHeader {
         if (this.instance.goosePdu.raw.isUndefined()) return false
         if (!this.instance.goosePdu.raw.getValue('')) return false
         return !this.goosePduHasStructuredContent()
+    }
+
+    /**
+     * Schema of an `encoding` hint (ElementEncoding). Hidden: it records how a capture laid out an
+     * element so the element re-encodes as captured, and is not meant for a form. Deleting it encodes
+     * the minimal form.
+     * @param width true for an INTEGER element
+     * @param content true for a FLOATING-POINT element
+     */
+    static #encodingSchema(width: boolean = false, content: boolean = false): ProtocolFieldJSONSchema {
+        const properties: Record<string, ProtocolFieldJSONSchema> = {
+            lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets', hidden: true}
+        }
+        if (width) properties.width = {type: 'integer', minimum: 1, maximum: 9, label: 'Content Octets', hidden: true}
+        if (content) properties.content = {type: 'string', contentEncoding: StringContentEncodingEnum.HEX, label: 'Content', hidden: true}
+        return {type: 'object', label: 'Encoding', hidden: true, properties: properties}
     }
 
     public SCHEMA: ProtocolJSONSchema = {
@@ -233,35 +272,33 @@ export class Goose extends BaseHeader {
                 type: 'object',
                 label: 'GOOSE PDU',
                 decode: (): void => {
-                    let readTLVBufferLength: number = this.packet.length - this.startPos - 8
-                    while (!this.TLVInstance) {
-                        try {
-                            const buffer: Buffer = this.readBytes(8, readTLVBufferLength, true)
-                            this.TLVInstance = TLV.parse(buffer)
-                            //Consume exactly the outer TLV's own span (tag + length + value). Anything after
-                            //it (Ethernet padding, trailing bytes) is not part of the goosePdu and must be
-                            //left for the next layer (raw) so it survives re-encode.
-                            const TLVBufferLength: number = this.TLVInstance.bTag.length + this.TLVInstance.bLength.length + this.TLVInstance.bValue.length
-                            this.TLVInstance = TLV.parse(this.readBytes(8, TLVBufferLength, false))
-                        } catch (e) {
-                            readTLVBufferLength -= 1
-                            if (!readTLVBufferLength) break
-                        }
-                    }
-                    this.TLVChild = this.TLVInstance ? this.TLVInstance.getChild() : []
-                    //Capture the exact goosePdu region so it can be surfaced/reproduced if the PDU
-                    //turns out to be unparseable. Use the parsed outer TLV's byte span when we have
-                    //it, else the remaining buffer.
-                    const goosePduByteLength: number = this.TLVInstance
-                        ? this.TLVInstance.bTag.length + this.TLVInstance.bLength.length + this.TLVInstance.bValue.length
-                        : this.packet.length - this.startPos - 8
-                    const goosePduRawHex: string = BufferToHex(this.readBytes(8, goosePduByteLength, true))
-                    //Runs after every child field decode: if none produced structured content, the
-                    //PDU is effectively unparsed - expose the raw bytes as a visible field so the
-                    //analyst sees the malformed region instead of a deceptively-empty PDU.
+                    //Length bounds the goosePdu when the frame holds that many octets (see payloadEnd); a
+                    //goosePdu claiming more ends there. Otherwise it may run to the end of the bytes.
+                    const length: number = this.instance.length.getValue(0)
+                    const available: number = length >= 8 && this.startPos + length <= this.packet.length ? length - 8 : Math.max(this.packet.length - this.startPos - 8, 0)
+                    const region: Buffer = this.readBytes(8, available, true)
+                    const pdu: BERElement | undefined = ReadBERElement(region, 0)
+                    //The fields can only re-encode the goosePdu when its BER is well-formed (no element
+                    //runs past its parent, none is unreadable) and its elements are goosePdu fields in
+                    //order, each once. Otherwise the whole region up to Length stays raw (its own end is
+                    //as unreliable as the rest) and re-emits as captured.
+                    const malformed: string | undefined = pdu && pdu.constructed ? MalformedBER(region.subarray(0, pdu.end)) ?? Goose.#unexpectedField(ReadBERElements(pdu.value)) : undefined
+                    if (malformed) this.recordError(this.instance.goosePdu.getPath(), `Malformed goosePdu, kept as raw: ${malformed}`)
+                    this.#elements = pdu && pdu.constructed && !malformed ? ReadBERElements(pdu.value) : []
+                    //Otherwise consume exactly the goosePdu element's own span (tag + length + value).
+                    //Anything after it (Ethernet padding, trailing bytes) is not part of the goosePdu and
+                    //must be left for the next layer so it survives re-encode. Without a readable element
+                    //the remaining bytes are the goosePdu region surfaced as raw below.
+                    const goosePduRawHex: string = BufferToHex(this.readBytes(8, pdu && !malformed ? pdu.end : available))
+                    //Runs after every child field decode: if none produced structured content, the PDU is
+                    //effectively unparsed - expose the raw bytes as a visible field so the analyst sees the
+                    //malformed region instead of a deceptively-empty PDU. Otherwise record how the
+                    //elements were laid out where encode would not write them that way by default.
                     this.addPostSelfDecodeHandler((): void => {
-                        if (this.goosePduHasStructuredContent()) return
-                        this.instance.goosePdu.raw.setValue(goosePduRawHex)
+                        if (!this.goosePduHasStructuredContent()) return this.instance.goosePdu.raw.setValue(goosePduRawHex)
+                        const pduEncoding: ElementEncoding | undefined = pdu ? Goose.#elementEncoding(pdu) : undefined
+                        const encoding: Record<string, ElementEncoding | number> = pduEncoding && pduEncoding.lengthOctets ? {lengthOctets: pduEncoding.lengthOctets, ...this.#decodedEncoding} : this.#decodedEncoding
+                        if (Object.keys(encoding).length) this.instance.goosePdu.encoding.setValue(encoding)
                     })
                 },
                 encode: (): void => {
@@ -274,10 +311,7 @@ export class Goose extends BaseHeader {
                         this.instance.length.setValue(8 + rawBuffer.length)
                         return
                     }
-                    let buffers: Buffer = Buffer.from([])
-                    this.TLVChild.forEach((item: TLV): Buffer => buffers = Buffer.concat([buffers, item.bTag, item.bLength, item.bValue]))
-                    const goosePduTLV: TLV = new TLV(0x61, buffers)
-                    const goosePduBuffer: Buffer = Buffer.concat([goosePduTLV.bTag, goosePduTLV.bLength, goosePduTLV.bValue])
+                    const goosePduBuffer: Buffer = EncodeBERElement(0x61, Buffer.concat(this.#encodedElements), this.instance.goosePdu.encoding.lengthOctets.getValue())
                     this.writeBytes(8, goosePduBuffer)
                     /**
                      * Update the length only if it is not set
@@ -293,9 +327,10 @@ export class Goose extends BaseHeader {
                         label: 'GoCBReference',
                         contentEncoding: StringContentEncodingEnum.ASCII,
                         decode: (): void => {
-                            const gocbRefTLV: TLV | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x80)
-                            if (!gocbRefTLV) return this.recordError(this.instance.goosePdu.gocbRef.getPath(), 'Not Found')
-                            this.instance.goosePdu.gocbRef.setValue(gocbRefTLV.getValue('buffer').toString('ascii'))
+                            const gocbRefElement: BERElement | undefined = this.#findElement(0x80)
+                            if (!gocbRefElement) return this.recordError(this.instance.goosePdu.gocbRef.getPath(), 'Not Found')
+                            this.instance.goosePdu.gocbRef.setValue(gocbRefElement.value.toString('ascii'))
+                            this.#recordFieldEncoding('gocbRef', gocbRefElement)
                         },
                         encode: (): void => {
                             const gocbRefValue: string = this.instance.goosePdu.gocbRef.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -305,7 +340,7 @@ export class Goose extends BaseHeader {
                                 this.recordError(this.instance.goosePdu.gocbRef.getPath(), 'This VisibleString shall have a maximum size of 129 octets')
                                 gocbRefBuffer = gocbRefBuffer.subarray(0, 129)
                             }
-                            this.TLVChild.push(new TLV(0x80, gocbRefBuffer))
+                            this.#encodeField('gocbRef', 0x80, gocbRefBuffer)
                         }
                     },
                     timeAllowedtoLive: {
@@ -314,9 +349,7 @@ export class Goose extends BaseHeader {
                         maximum: 4294967295,
                         label: 'TimeAllowedtoLive',
                         decode: (): void => {
-                            const timeAllowedtoLiveString: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x81)?.getValue('hex')
-                            if (!timeAllowedtoLiveString) return this.recordError(this.instance.goosePdu.timeAllowedtoLive.getPath(), 'Not Found')
-                            this.instance.goosePdu.timeAllowedtoLive.setValue(HexToUInt32(timeAllowedtoLiveString))
+                            this.#decodeUnsignedField('timeAllowedtoLive', 0x81)
                         },
                         encode: (): void => {
                             let timeAllowedtoLiveValue: number = this.instance.goosePdu.timeAllowedtoLive.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -325,8 +358,7 @@ export class Goose extends BaseHeader {
                                 this.recordError(this.instance.goosePdu.timeAllowedtoLive.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                                 timeAllowedtoLiveValue = 4294967295
                             }
-                            const timeAllowedtoLiveTLV: TLV = new TLV(0x81, UInt32ToBERBuffer(timeAllowedtoLiveValue))
-                            this.TLVChild.push(timeAllowedtoLiveTLV)
+                            this.#encodeUnsignedField('timeAllowedtoLive', 0x81, timeAllowedtoLiveValue)
                         }
                     },
                     datSet: {
@@ -335,9 +367,10 @@ export class Goose extends BaseHeader {
                         label: 'DatSet',
                         contentEncoding: StringContentEncodingEnum.ASCII,
                         decode: (): void => {
-                            const datSetTLV: TLV | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x82)
-                            if (!datSetTLV) return this.recordError(this.instance.goosePdu.datSet.getPath(), 'Not Found')
-                            this.instance.goosePdu.datSet.setValue(datSetTLV.getValue('buffer').toString('ascii'))
+                            const datSetElement: BERElement | undefined = this.#findElement(0x82)
+                            if (!datSetElement) return this.recordError(this.instance.goosePdu.datSet.getPath(), 'Not Found')
+                            this.instance.goosePdu.datSet.setValue(datSetElement.value.toString('ascii'))
+                            this.#recordFieldEncoding('datSet', datSetElement)
                         },
                         encode: (): void => {
                             const datSetValue: string = this.instance.goosePdu.datSet.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -347,7 +380,7 @@ export class Goose extends BaseHeader {
                                 this.recordError(this.instance.goosePdu.datSet.getPath(), 'This VisibleString shall have a maximum size of 129 octets')
                                 datSetBuffer = datSetBuffer.subarray(0, 129)
                             }
-                            this.TLVChild.push(new TLV(0x82, datSetBuffer))
+                            this.#encodeField('datSet', 0x82, datSetBuffer)
                         }
                     },
                     goID: {
@@ -356,9 +389,10 @@ export class Goose extends BaseHeader {
                         label: 'GoID',
                         contentEncoding: StringContentEncodingEnum.ASCII,
                         decode: (): void => {
-                            const goIDTLV: TLV | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x83)
-                            if (!goIDTLV) return this.recordError(this.instance.goosePdu.goID.getPath(), 'Not Found')
-                            this.instance.goosePdu.goID.setValue(goIDTLV.getValue('buffer').toString('ascii'))
+                            const goIDElement: BERElement | undefined = this.#findElement(0x83)
+                            if (!goIDElement) return this.recordError(this.instance.goosePdu.goID.getPath(), 'Not Found')
+                            this.instance.goosePdu.goID.setValue(goIDElement.value.toString('ascii'))
+                            this.#recordFieldEncoding('goID', goIDElement)
                         },
                         encode: (): void => {
                             const goIDValue: string = this.instance.goosePdu.goID.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -368,7 +402,7 @@ export class Goose extends BaseHeader {
                                 this.recordError(this.instance.goosePdu.goID.getPath(), 'This VisibleString shall have a maximum size of 65 octets')
                                 goIDBuffer = goIDBuffer.subarray(0, 65)
                             }
-                            this.TLVChild.push(new TLV(0x83, goIDBuffer))
+                            this.#encodeField('goID', 0x83, goIDBuffer)
                         }
                     },
                     t: {
@@ -376,16 +410,16 @@ export class Goose extends BaseHeader {
                         label: 'TimeStamp',
                         contentEncoding: StringContentEncodingEnum.BIGINT,
                         decode: (): void => {
-                            const tStr: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x84)?.getValue('hex')
-                            if (!tStr) return this.recordError(this.instance.goosePdu.t.getPath(), 'Not Found')
-                            this.instance.goosePdu.t.setValue(BigInt(`0x${tStr}`).toString())
+                            const tElement: BERElement | undefined = this.#findElement(0x84)
+                            if (!tElement || !tElement.value.length) return this.recordError(this.instance.goosePdu.t.getPath(), 'Not Found')
+                            this.instance.goosePdu.t.setValue(BigInt(`0x${tElement.value.toString('hex')}`).toString())
+                            this.#recordFieldEncoding('t', tElement)
                         },
                         encode: (): void => {
                             const tStr: string = this.instance.goosePdu.t.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             if (!tStr) return
                             const tBigIntValue: bigint = BigInt(tStr)
-                            const tTLV: TLV = new TLV(0x84, Buffer.from(tBigIntValue.toString(16).padStart(8 * 2, '0'), 'hex'))
-                            this.TLVChild.push(tTLV)
+                            this.#encodeField('t', 0x84, Buffer.from(tBigIntValue.toString(16).padStart(8 * 2, '0'), 'hex'))
                         }
                     },
                     stNum: {
@@ -394,10 +428,9 @@ export class Goose extends BaseHeader {
                         maximum: 4294967295,
                         label: 'StNum',
                         decode: (): void => {
-                            const stNumStr: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x85)?.getValue('hex')
-                            if (!stNumStr) return this.recordError(this.instance.goosePdu.stNum.getPath(), 'Not Found')
-                            this.instance.goosePdu.stNum.setValue(HexToUInt32(stNumStr))
-                            if (this.instance.goosePdu.stNum.getValue() < 1 || this.instance.goosePdu.stNum.getValue() > 4294967295) this.recordError(this.instance.goosePdu.stNum.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
+                            const stNumValue: number | undefined = this.#decodeUnsignedField('stNum', 0x85)
+                            if (stNumValue === undefined) return
+                            if (stNumValue < 1 || stNumValue > 4294967295) this.recordError(this.instance.goosePdu.stNum.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                         },
                         encode: (): void => {
                             let stNumValue: number = this.instance.goosePdu.stNum.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -407,8 +440,7 @@ export class Goose extends BaseHeader {
                                 this.recordError(this.instance.goosePdu.stNum.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                             }
                             if (stNumValue === undefined) return this.recordError(this.instance.goosePdu.stNum.getPath(), 'Not Found')
-                            const stNumTLV: TLV = new TLV(0x85, UInt32ToBERBuffer(stNumValue))
-                            this.TLVChild.push(stNumTLV)
+                            this.#encodeUnsignedField('stNum', 0x85, stNumValue)
                         }
                     },
                     sqNum: {
@@ -417,9 +449,7 @@ export class Goose extends BaseHeader {
                         maximum: 4294967295,
                         label: 'SqNum',
                         decode: (): void => {
-                            const sqNumStr: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x86)?.getValue('hex')
-                            if (!sqNumStr) return this.recordError(this.instance.goosePdu.sqNum.getPath(), 'Not Found')
-                            this.instance.goosePdu.sqNum.setValue(HexToUInt32(sqNumStr))
+                            this.#decodeUnsignedField('sqNum', 0x86)
                         },
                         encode: (): void => {
                             let sqNumValue: number = this.instance.goosePdu.sqNum.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -429,35 +459,31 @@ export class Goose extends BaseHeader {
                                 this.recordError(this.instance.goosePdu.sqNum.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                             }
                             if (sqNumValue === undefined) return this.recordError(this.instance.goosePdu.sqNum.getPath(), 'Not Found')
-                            const sqNumTLV: TLV = new TLV(0x86, UInt32ToBERBuffer(sqNumValue))
-                            this.TLVChild.push(sqNumTLV)
+                            this.#encodeUnsignedField('sqNum', 0x86, sqNumValue)
                         }
                     },
                     simulation: {
                         type: 'boolean',
                         label: 'Simulation',
                         decode: (): void => {
-                            const simulationStr: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x87)?.getValue('hex')
-                            if (!simulationStr) return this.recordError(this.instance.goosePdu.simulation.getPath(), 'Not Found')
-                            const simulationNum: number = parseInt(simulationStr, 16)
+                            const simulationElement: BERElement | undefined = this.#findElement(0x87)
+                            if (!simulationElement || !simulationElement.value.length) return this.recordError(this.instance.goosePdu.simulation.getPath(), 'Not Found')
+                            const simulationNum: number = parseInt(simulationElement.value.toString('hex'), 16)
                             if (simulationNum > 1) this.recordError(this.instance.goosePdu.simulation.getPath(), 'This Boolean shall have a range of TRUE, FALSE')
                             this.instance.goosePdu.simulation.setValue(!!simulationNum)
+                            this.#recordFieldEncoding('simulation', simulationElement)
                         },
                         encode: (): void => {
                             const simulationValue: boolean | undefined = this.instance.goosePdu.simulation.getValue(undefined, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             if (simulationValue === undefined) return
-                            const simulationNum: number = simulationValue ? 1 : 0
-                            const simulationTLV: TLV = new TLV(0x87, Buffer.from(simulationNum.toString(16).padStart(2, '0'), 'hex'))
-                            this.TLVChild.push(simulationTLV)
+                            this.#encodeField('simulation', 0x87, Buffer.from([simulationValue ? 1 : 0]))
                         }
                     },
                     confRev: {
                         type: 'integer',
                         label: 'ConfRev',
                         decode: (): void => {
-                            const confRevStr: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x88)?.getValue('hex')
-                            if (!confRevStr) return this.recordError(this.instance.goosePdu.confRev.getPath(), 'Not Found')
-                            this.instance.goosePdu.confRev.setValue(HexToUInt32(confRevStr))
+                            this.#decodeUnsignedField('confRev', 0x88)
                         },
                         encode: (): void => {
                             let confRevValue: number = this.instance.goosePdu.confRev.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -466,41 +492,36 @@ export class Goose extends BaseHeader {
                                 this.recordError(this.instance.goosePdu.confRev.getPath(), 'This INTEGER value shall have a range of 0 to 4294967295')
                             }
                             if (confRevValue === -1) return
-                            const confRevTLV: TLV = new TLV(0x88, UInt32ToBERBuffer(confRevValue))
-                            this.TLVChild.push(confRevTLV)
+                            this.#encodeUnsignedField('confRev', 0x88, confRevValue)
                         }
                     },
                     ndsCom: {
                         type: 'boolean',
                         label: 'NdsCom',
                         decode: (): void => {
-                            const ndsComStr: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x89)?.getValue('hex')
-                            if (!ndsComStr) return this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'Not Found')
-                            const ndsComNum: number = parseInt(ndsComStr, 16)
+                            const ndsComElement: BERElement | undefined = this.#findElement(0x89)
+                            if (!ndsComElement || !ndsComElement.value.length) return this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'Not Found')
+                            const ndsComNum: number = parseInt(ndsComElement.value.toString('hex'), 16)
                             if (ndsComNum > 1) this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'This Boolean shall have a range of TRUE, FALSE')
                             this.instance.goosePdu.ndsCom.setValue(!!ndsComNum)
+                            this.#recordFieldEncoding('ndsCom', ndsComElement)
                         },
                         encode: (): void => {
                             const ndsComValue: boolean | undefined = this.instance.goosePdu.ndsCom.getValue(undefined, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             if (ndsComValue === undefined) return
-                            const ndsComNum: number = ndsComValue ? 1 : 0
-                            const ndsComTLV: TLV = new TLV(0x89, Buffer.from(ndsComNum.toString(16).padStart(2, '0'), 'hex'))
-                            this.TLVChild.push(ndsComTLV)
+                            this.#encodeField('ndsCom', 0x89, Buffer.from([ndsComValue ? 1 : 0]))
                         }
                     },
                     numDatSetEntries: {
                         type: 'integer',
                         label: 'NumDatSetEntries',
                         decode: (): void => {
-                            const numDatSetEntriesStr: string | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0x8A)?.getValue('hex')
-                            if (!numDatSetEntriesStr) return this.recordError(this.instance.goosePdu.numDatSetEntries.getPath(), 'Not Found')
-                            this.instance.goosePdu.numDatSetEntries.setValue(parseInt(numDatSetEntriesStr, 16))
+                            this.#decodeUnsignedField('numDatSetEntries', 0x8A, (hex: string): number => parseInt(hex, 16))
                         },
                         encode: (): void => {
                             const numDatSetEntriesValue: number | undefined = this.instance.goosePdu.numDatSetEntries.getValue(undefined, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             if (numDatSetEntriesValue === undefined) return
-                            const numDatSetEntriesTLV: TLV = new TLV(0x8A, UInt32ToBERBuffer(numDatSetEntriesValue))
-                            this.TLVChild.push(numDatSetEntriesTLV)
+                            this.#encodeUnsignedField('numDatSetEntries', 0x8A, numDatSetEntriesValue)
                         }
                     },
                     allData: {
@@ -522,7 +543,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'boolean',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema()
                                     }
                                 },
                                 {
@@ -539,7 +561,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'integer',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(true)
                                     }
                                 },
                                 {
@@ -556,7 +579,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'integer',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(true)
                                     }
                                 },
                                 {
@@ -573,7 +597,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'integer',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(true)
                                     }
                                 },
                                 {
@@ -591,7 +616,8 @@ export class Goose extends BaseHeader {
                                             type: 'string',
                                             label: 'Value',
                                             contentEncoding: StringContentEncodingEnum.BIGINT
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(true)
                                     }
                                 },
                                 {
@@ -608,7 +634,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'integer',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(true)
                                     }
                                 },
                                 {
@@ -625,7 +652,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'integer',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(true)
                                     }
                                 },
                                 {
@@ -642,7 +670,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'integer',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(true)
                                     }
                                 },
                                 {
@@ -659,7 +688,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'number',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema(false, true)
                                     }
                                 },
                                 {
@@ -676,7 +706,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'integer',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema()
                                     }
                                 },
                                 {
@@ -694,7 +725,8 @@ export class Goose extends BaseHeader {
                                             type: 'string',
                                             label: 'Value',
                                             contentEncoding: StringContentEncodingEnum.HEX
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema()
                                     }
                                 },
                                 {
@@ -712,7 +744,8 @@ export class Goose extends BaseHeader {
                                             type: 'string',
                                             label: 'Value',
                                             contentEncoding: StringContentEncodingEnum.ASCII
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema()
                                     }
                                 },
                                 {
@@ -729,7 +762,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             type: 'string',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema()
                                     }
                                 },
                                 {
@@ -747,7 +781,8 @@ export class Goose extends BaseHeader {
                                             type: 'string',
                                             label: 'Value',
                                             contentEncoding: StringContentEncodingEnum.BINARY
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema()
                                     }
                                 },
                                 {
@@ -764,7 +799,8 @@ export class Goose extends BaseHeader {
                                         value: {
                                             $ref: '#/properties/goosePdu/properties/allData',
                                             label: 'Value'
-                                        }
+                                        },
+                                        encoding: Goose.#encodingSchema()
                                     }
                                 }
                             ]
@@ -782,7 +818,7 @@ export class Goose extends BaseHeader {
                          * | INT16U                                | 0x86               |         3         | 16 Bit Big Endian; unsigned                                                                                                                        |
                          * | INT24U                                | -                  |         -         | Not used                                                                                                                                           |
                          * | INT32U                                | 0x86               |         5         | 32 Bit Big Endian; unsigned                                                                                                                        |
-                         * | FLOAT32                               | 0x87               |         4         | 32 Bit IEEE Floating Point (IEEE 754)                                                                                                              |
+                         * | FLOAT32                               | 0x87               |         5         | Exponent width octet (8), then 32 Bit IEEE Floating Point (IEEE 754)                                                                               |
                          * | CODED-ENUM                            | 0x84               |         2         | Bit-string; depending on CODED ENUM definition – most of the time, can be encoded with 2 bytes (1st Byte = number of unused bit, 2nd Byte = Value) |
                          * | OCTET-STRING                          | 0x89               |         20        | 20 Bytes ASCII Text, Null terminated                                                                                                               |
                          * | VISIBLE-STRING                        | 0x8a               |         35        | 35 Bytes ASCII Text, Null terminated                                                                                                               |
@@ -791,99 +827,284 @@ export class Goose extends BaseHeader {
                          * +-----------------------------------+-------------------+-------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
                          */
                         decode: (): void => {
-                            const allDataTLV: TLV | undefined = this.TLVChild.find((tlv: TLV): boolean => tlv.getTag('number') === 0xAB)
-                            const dataTLVs: TLV[] = allDataTLV ? allDataTLV.getChild() : []
-                            const allData: DataItem[] = this.decodeDataTLVItem(dataTLVs, this.instance.goosePdu.allData.getPath())
-                            if (allData.length) this.instance.goosePdu.allData.setValue(allData)
+                            const allDataElement: BERElement | undefined = this.#findElement(0xAB)
+                            if (!allDataElement) return
+                            const allData: DataItem[] = this.decodeDataTLVItem(ReadBERElements(allDataElement.value), this.instance.goosePdu.allData.getPath())
+                            if (!allData.length) return
+                            this.instance.goosePdu.allData.setValue(allData)
+                            this.#recordFieldEncoding('allData', allDataElement)
                         },
                         encode: (): void => {
                             const allData: DataItem[] = this.instance.goosePdu.allData.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            const dataItemTLVs: TLV[] = this.encodeDataTLVItem(allData)
-                            if (dataItemTLVs.length) {
-                                const allDataTLV: TLV = new TLV(0xAB, Buffer.concat(dataItemTLVs.map((dataItemTLV: TLV): Buffer => Buffer.concat([dataItemTLV.bTag, dataItemTLV.bLength, dataItemTLV.bValue]))))
-                                this.TLVChild.push(allDataTLV)
-                            }
+                            const dataItemElements: Buffer[] = this.encodeDataTLVItem(allData)
+                            if (dataItemElements.length) this.#encodeField('allData', 0xAB, Buffer.concat(dataItemElements))
                         }
                     },
                     raw: {
                         type: 'string',
                         contentEncoding: StringContentEncodingEnum.HEX,
                         label: 'Unparsed Raw'
+                    },
+                    //How the capture laid out the goosePdu where encode would not by default: its own
+                    //length octets (lengthOctets) and, per field, the field's ElementEncoding.
+                    encoding: {
+                        type: 'object',
+                        label: 'Encoding',
+                        hidden: true,
+                        properties: {
+                            lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets', hidden: true},
+                            gocbRef: Goose.#encodingSchema(),
+                            timeAllowedtoLive: Goose.#encodingSchema(true),
+                            datSet: Goose.#encodingSchema(),
+                            goID: Goose.#encodingSchema(),
+                            t: Goose.#encodingSchema(),
+                            stNum: Goose.#encodingSchema(true),
+                            sqNum: Goose.#encodingSchema(true),
+                            simulation: Goose.#encodingSchema(),
+                            confRev: Goose.#encodingSchema(true),
+                            ndsCom: Goose.#encodingSchema(),
+                            numDatSetEntries: Goose.#encodingSchema(true),
+                            allData: Goose.#encodingSchema()
+                        }
                     }
                 }
             }
         }
     }
 
+    //Tags of the goosePdu fields in SEQUENCE order (IEC 61850-8-1 IECGoosePdu, [0] gocbRef to [11] allData)
+    static readonly #FIELD_TAGS: number[] = [0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0xAB]
+
+    /**
+     * Why the goosePdu child elements are not its fields in order, each at most once (an unknown tag,
+     * a repeated or out-of-order field), or undefined when they are
+     * @param elements
+     */
+    static #unexpectedField(elements: BERElement[]): string | undefined {
+        let previous: number = -1
+        for (const element of elements) {
+            const index: number = Goose.#FIELD_TAGS.indexOf(element.tag)
+            if (index <= previous) return `element ${element.tag.toString(16).padStart(2, '0')} is not a goosePdu field, or is repeated or out of order`
+            previous = index
+        }
+        return undefined
+    }
+
+    /**
+     * `value` in exactly `width` content octets (two's complement when signed, plain big-endian
+     * otherwise), or undefined when no width is given or the value does not fit in it
+     * @param value
+     * @param width
+     * @param signed
+     */
+    static #fixedWidthContent(value: bigint, width: number | undefined, signed: boolean): Buffer | undefined {
+        if (width === undefined || !Number.isInteger(width) || width < 1 || width > 9) return undefined
+        const bits: bigint = BigInt(width * 8)
+        const minimum: bigint = signed ? -(1n << (bits - 1n)) : 0n
+        const maximum: bigint = signed ? (1n << (bits - 1n)) - 1n : (1n << bits) - 1n
+        if (value < minimum || value > maximum) return undefined
+        return Buffer.from(BigInt.asUintN(width * 8, value).toString(16).padStart(width * 2, '0'), 'hex')
+    }
+
+    /**
+     * The content width to record for a decoded INTEGER: undefined when the minimal form encode writes
+     * already reproduces `content`, or when no width does
+     * @param value the decoded value
+     * @param minimal the content encode writes without a width
+     * @param content the content as captured
+     * @param signed
+     */
+    static #integerWidth(value: bigint, minimal: Buffer, content: Buffer, signed: boolean): number | undefined {
+        if (minimal.equals(content)) return undefined
+        const fixed: Buffer | undefined = Goose.#fixedWidthContent(value, content.length, signed)
+        return fixed && fixed.equals(content) ? content.length : undefined
+    }
+
+    /**
+     * The encoding hint of a decoded element: `encoding` plus its length octets when they are not the
+     * minimal form. Undefined when there is nothing to record.
+     * @param element
+     * @param encoding
+     */
+    static #elementEncoding(element: BERElement, encoding: ElementEncoding = {}): ElementEncoding | undefined {
+        const hint: ElementEncoding = {}
+        if (!element.truncated && element.lengthOctets !== MinimalBERLengthOctets(element.value.length)) hint.lengthOctets = element.lengthOctets
+        if (encoding.width !== undefined) hint.width = encoding.width
+        if (encoding.content !== undefined) hint.content = encoding.content
+        return Object.keys(hint).length ? hint : undefined
+    }
+
+    /**
+     * The value of a FLOATING-POINT content (MMS FloatingPoint: an exponent-width octet, then the IEEE
+     * 754 bits). IEC 61850-8-1 maps FLOAT32 to exponent width 8 with 4 octets, FLOAT64 to exponent
+     * width 11 with 8 octets; any other form has no value here and reads as 0.
+     * @param content
+     */
+    static #floatingPointValue(content: Buffer): number {
+        if (content.length === 5 && content[0] === 8) return HexToFloat32(content.subarray(1).toString('hex'))
+        if (content.length === 9 && content[0] === 11) return content.readDoubleBE(1)
+        return 0
+    }
+
+    /**
+     * Encode an INTEGER data item: in its recorded width while the value fits, else minimal
+     * @param tag
+     * @param value
+     * @param minimalHex the minimal content
+     * @param encoding
+     * @param signed
+     */
+    static #encodeIntegerItem(tag: number, value: bigint, minimalHex: string, encoding: ElementEncoding, signed: boolean): Buffer {
+        const content: Buffer = Goose.#fixedWidthContent(value, encoding.width, signed) ?? Buffer.from(minimalHex, 'hex')
+        return EncodeBERElement(tag, content, encoding.lengthOctets)
+    }
+
+    /**
+     * The first goosePdu child element with `tag`
+     * @param tag
+     */
+    #findElement(tag: number): BERElement | undefined {
+        return this.#elements.find((element: BERElement): boolean => element.tag === tag)
+    }
+
+    /**
+     * Keep the encoding hint of a decoded goosePdu field, if it has one, for goosePdu.encoding
+     * @param field
+     * @param element
+     * @param width
+     */
+    #recordFieldEncoding(field: string, element: BERElement, width?: number): void {
+        const encoding: ElementEncoding | undefined = Goose.#elementEncoding(element, {width: width})
+        if (encoding) this.#decodedEncoding[field] = encoding
+    }
+
+    /**
+     * Decode an unsigned INTEGER goosePdu field, recording its width when it is not the minimal form
+     * @param field
+     * @param tag
+     * @param read the value of the content hex
+     */
+    #decodeUnsignedField(field: string, tag: number, read: (hex: string) => number = HexToUInt32): number | undefined {
+        const element: BERElement | undefined = this.#findElement(tag)
+        if (!element || !element.value.length) {
+            this.recordError(this.instance.goosePdu[field].getPath(), 'Not Found')
+            return undefined
+        }
+        const value: number = read(element.value.toString('hex'))
+        this.instance.goosePdu[field].setValue(value)
+        this.#recordFieldEncoding(field, element, Goose.#integerWidth(BigInt(value), UInt32ToBERBuffer(value), element.value, false))
+        return value
+    }
+
+    /**
+     * The encoding hint given for a goosePdu field (empty when there is none)
+     * @param field
+     */
+    #fieldEncoding(field: string): ElementEncoding {
+        const encoding: unknown = this.instance.goosePdu.encoding[field].getValue()
+        return encoding && typeof encoding === 'object' ? encoding as ElementEncoding : {}
+    }
+
+    /**
+     * Encode a goosePdu field element from its content, with the length octets its hint gives
+     * @param field
+     * @param tag
+     * @param content
+     */
+    #encodeField(field: string, tag: number, content: Buffer): void {
+        this.#encodedElements.push(EncodeBERElement(tag, content, this.#fieldEncoding(field).lengthOctets))
+    }
+
+    /**
+     * Encode an unsigned INTEGER goosePdu field: in its recorded width while the value fits, else minimal
+     * @param field
+     * @param tag
+     * @param value
+     */
+    #encodeUnsignedField(field: string, tag: number, value: number): void {
+        const content: Buffer = Goose.#fixedWidthContent(BigInt(value), this.#fieldEncoding(field).width, false) ?? UInt32ToBERBuffer(value)
+        this.#encodeField(field, tag, content)
+    }
+
     /**
      * Decode data TLV items
-     * @param dataTLVs
+     * @param dataElements
+     * @param path
      * @protected
      */
-    protected decodeDataTLVItem(dataTLVs: TLV[], path: string): DataItem[] {
+    protected decodeDataTLVItem(dataElements: BERElement[], path: string): DataItem[] {
         const dataItems: DataItem[] = []
-        dataTLVs.forEach((dataTLV: TLV, index: number): void => {
+        dataElements.forEach((dataElement: BERElement, index: number): void => {
             const itemPath: string = `${path}[${index}]`
-            const length: number = dataTLV.getLength('number')
-            const value: Buffer = dataTLV.getValue('buffer')
-            switch (dataTLV.getTag('number')) {
+            const value: Buffer = dataElement.value
+            const encoding: ElementEncoding = {}
+            let dataItem: DataItem
+            switch (dataElement.tag) {
                 case 0x83: {
-                    dataItems.push({
+                    dataItem = {
                         dataType: ItemDataType.Boolean,
                         value: !!parseInt(value.toString('hex'), 16)
-                    })
+                    }
                 }
                     break
                 case 0x84: {
-                    dataItems.push(this.decodeBitStringItem(value, itemPath))
+                    dataItem = this.decodeBitStringItem(value, itemPath)
                 }
                     break
                 case 0x85: {
-                    dataItems.push(this.decodeSignedIntegerItem(value, itemPath))
+                    dataItem = this.decodeSignedIntegerItem(value, itemPath)
+                    const intValue: bigint = BigInt(dataItem.value as number | string)
+                    encoding.width = Goose.#integerWidth(intValue, Buffer.from(Int64ToBERHex(intValue), 'hex'), value, true)
                 }
                     break
                 case 0x86: {
-                    dataItems.push(this.decodeUnsignedIntegerItem(value, itemPath))
+                    dataItem = this.decodeUnsignedIntegerItem(value, itemPath)
+                    const uintValue: bigint = BigInt(dataItem.value as number)
+                    encoding.width = Goose.#integerWidth(uintValue, Buffer.from(UInt64ToBERHex(uintValue), 'hex'), value, false)
                 }
                     break
                 case 0x87: {
-                    dataItems.push({
-                        dataType: ItemDataType.FLOAT32,
-                        value: HexToFloat32(value.toString('hex'))
-                    })
+                    dataItem = this.decodeFloatingPointItem(value, itemPath)
+                    //A form encode does not write (another exponent width) is kept as captured, and so is a
+                    //NaN, which encode would otherwise write as 0
+                    if (Number.isNaN(dataItem.value) || !Buffer.from(Float32ToBERHex(dataItem.value as number), 'hex').equals(value)) encoding.content = value.toString('hex')
                 }
                     break
                 case 0x89: {
-                    dataItems.push({
+                    dataItem = {
                         dataType: ItemDataType.OCTETSTRING,
                         value: value.toString('hex')
-                    })
+                    }
                 }
                     break
                 case 0x8a: {
-                    dataItems.push({
+                    dataItem = {
                         dataType: ItemDataType.VISIBLESTRING,
                         value: value.toString('ascii')
-                    })
+                    }
                 }
                     break
                 case 0x91: {
-                    dataItems.push({
+                    dataItem = {
                         dataType: ItemDataType.TimeStamp,
                         //BigInt to preserve full 64-bit precision (parseInt would round above 2^53).
                         value: value.length ? BigInt(`0x${value.toString('hex')}`).toString() : '0'
-                    })
+                    }
                 }
                     break
                 case 0xa2: {
-                    const subDataTLVs: TLV[] = TLV.parseList(value)
-                    dataItems.push({
+                    dataItem = {
                         dataType: ItemDataType.Structure,
-                        value: this.decodeDataTLVItem(subDataTLVs, `${itemPath}.value`)
-                    })
+                        value: this.decodeDataTLVItem(ReadBERElements(value), `${itemPath}.value`)
+                    }
                 }
                     break
+                default:
+                    return
             }
+            const itemEncoding: ElementEncoding | undefined = Goose.#elementEncoding(dataElement, encoding)
+            if (itemEncoding) dataItem.encoding = itemEncoding
+            dataItems.push(dataItem)
         })
         return dataItems
     }
@@ -956,39 +1177,58 @@ export class Goose extends BaseHeader {
     }
 
     /**
+     * Decode a FLOATING-POINT (tag 0x87) data item
+     * The first content octet is the exponent width, not part of the number: IEC 61850-8-1 encodes a
+     * FLOAT32 as 08 followed by the 4 octets of an IEEE 754 single. A FLOAT64 (exponent width 11, 8
+     * octets) keeps its value; other forms read as 0. Either way the item re-encodes as captured until
+     * its value changes.
+     * @param value
+     * @param path
+     * @protected
+     */
+    protected decodeFloatingPointItem(value: Buffer, path: string): DataItem {
+        if (value.length === 9 && value[0] === 11) {
+            this.recordError(path, 'FLOAT64 (exponent width 11) decoded as FLOAT32', 'warning')
+        } else if (value.length !== 5 || value[0] !== 8) {
+            this.recordError(path, 'FLOATING-POINT is not a FLOAT32 (exponent width 8, 4 value octets), decoded as 0')
+        }
+        return {dataType: ItemDataType.FLOAT32, value: Goose.#floatingPointValue(value)}
+    }
+
+    /**
      * Encode data TLV items
      * @param dataItems
      * @protected
      */
-    protected encodeDataTLVItem(dataItems: DataItem[]): TLV[] {
+    protected encodeDataTLVItem(dataItems: DataItem[]): Buffer[] {
         return dataItems
-            .map((dataItem: DataItem, index: number): TLV | null => {
+            .map((dataItem: DataItem, index: number): Buffer | null => {
                 const errorNodePath: string = this.instance.goosePdu.allData.getPath(index)
+                const encoding: ElementEncoding = dataItem.encoding && typeof dataItem.encoding === 'object' ? dataItem.encoding : {}
                 switch (dataItem.dataType) {
                     case ItemDataType.Boolean: {
-                        const booleanIntValue: number = dataItem.value ? 1 : 0
-                        return new TLV(0x83, Buffer.from(booleanIntValue.toString(16).padStart(2, '0'), 'hex'))
+                        return EncodeBERElement(0x83, Buffer.from([dataItem.value ? 1 : 0]), encoding.lengthOctets)
                     }
                     case ItemDataType.INT8: {
                         let intValue: number = dataItem.value
                         if (isNaN(intValue)) this.recordError(errorNodePath, 'Invalid INT8 value')
                         intValue = intValue ? intValue : 0
                         if (intValue < -128 || intValue > 127) this.recordError(errorNodePath, 'Invalid INT8 value')
-                        return new TLV(0x85, Buffer.from(Int8ToBERHex(intValue), 'hex'))
+                        return Goose.#encodeIntegerItem(0x85, BigInt(intValue), Int8ToBERHex(intValue), encoding, true)
                     }
                     case ItemDataType.INT16: {
                         let intValue: number = dataItem.value
                         if (isNaN(intValue)) this.recordError(errorNodePath, 'Invalid INT16 value')
                         intValue = intValue ? intValue : 0
                         if (intValue < -32768 || intValue > 32767) this.recordError(errorNodePath, 'Invalid INT16 value')
-                        return new TLV(0x85, Buffer.from(Int16ToBERHex(intValue), 'hex'))
+                        return Goose.#encodeIntegerItem(0x85, BigInt(intValue), Int16ToBERHex(intValue), encoding, true)
                     }
                     case ItemDataType.INT32: {
                         let intValue: number = dataItem.value
                         if (isNaN(intValue)) this.recordError(errorNodePath, 'Invalid INT32 value')
                         intValue = intValue ? intValue : 0
                         if (intValue < -2147483648 || intValue > 2147483647) this.recordError(errorNodePath, 'Invalid INT32 value')
-                        return new TLV(0x85, Buffer.from(Int32ToBERHex(intValue), 'hex'))
+                        return Goose.#encodeIntegerItem(0x85, BigInt(intValue), Int32ToBERHex(intValue), encoding, true)
                     }
                     case ItemDataType.INT64: {
                         let intValue: bigint = 0n
@@ -998,34 +1238,38 @@ export class Goose extends BaseHeader {
                             this.recordError(errorNodePath, 'Invalid INT64 value')
                         }
                         if (intValue < BigInt('-9223372036854775808') || intValue > BigInt('9223372036854775807')) this.recordError(errorNodePath, 'Invalid INT64 value')
-                        return new TLV(0x85, Buffer.from(Int64ToBERHex(intValue), 'hex'))
+                        return Goose.#encodeIntegerItem(0x85, intValue, Int64ToBERHex(intValue), encoding, true)
                     }
                     case ItemDataType.INT8U: {
                         let uintValue: number = dataItem.value
                         if (isNaN(uintValue)) this.recordError(errorNodePath, 'Invalid INT8U value')
                         uintValue = uintValue ? uintValue : 0
                         if (uintValue < 0 || uintValue > 255) this.recordError(errorNodePath, 'Invalid INT8U value')
-                        return new TLV(0x86, Buffer.from(UInt8ToBERHex(uintValue), 'hex'))
+                        return Goose.#encodeIntegerItem(0x86, BigInt(uintValue), UInt8ToBERHex(uintValue), encoding, false)
                     }
                     case ItemDataType.INT16U: {
                         let uintValue: number = dataItem.value
                         if (isNaN(uintValue)) this.recordError(errorNodePath, 'Invalid INT16U value')
                         uintValue = uintValue ? uintValue : 0
                         if (uintValue < 0 || uintValue > 65535) this.recordError(errorNodePath, 'Invalid INT16U value')
-                        return new TLV(0x86, Buffer.from(UInt16ToBERHex(uintValue), 'hex'))
+                        return Goose.#encodeIntegerItem(0x86, BigInt(uintValue), UInt16ToBERHex(uintValue), encoding, false)
                     }
                     case ItemDataType.INT32U: {
                         let uintValue: number = dataItem.value
                         if (isNaN(uintValue)) this.recordError(errorNodePath, 'Invalid INT32U value')
                         uintValue = uintValue ? uintValue : 0
                         if (uintValue < 0 || uintValue > 4294967295) this.recordError(errorNodePath, 'Invalid INT32U value')
-                        return new TLV(0x86, Buffer.from(UInt32ToBERHex(uintValue), 'hex'))
+                        return Goose.#encodeIntegerItem(0x86, BigInt(uintValue), UInt32ToBERHex(uintValue), encoding, false)
                     }
                     case ItemDataType.FLOAT32: {
+                        //A form encode does not write itself goes out as captured while it still holds the value
+                        const captured: Buffer | undefined = encoding.content ? Buffer.from(encoding.content, 'hex') : undefined
+                        if (captured && Object.is(Goose.#floatingPointValue(captured), dataItem.value)) return EncodeBERElement(0x87, captured, encoding.lengthOctets)
                         let float32Value: number = dataItem.value
                         if (isNaN(float32Value)) this.recordError(errorNodePath, 'Invalid FLOAT32 value')
-                        float32Value = float32Value ? float32Value : 0
-                        return new TLV(0x87, Buffer.from(Float32ToBERHex(float32Value), 'hex'))
+                        //Keeps -0 (80000000), which a truthiness check turned into +0
+                        float32Value = typeof float32Value === 'number' && !isNaN(float32Value) ? float32Value : 0
+                        return EncodeBERElement(0x87, Buffer.from(Float32ToBERHex(float32Value), 'hex'), encoding.lengthOctets)
                     }
                     case ItemDataType.CODEDENUM: {
                         let codedEnumValue: number = dataItem.value
@@ -1037,7 +1281,7 @@ export class Goose extends BaseHeader {
                         }
                         //A BIT STRING, not an INTEGER: always 2 octets and never sign-padded, so it
                         //re-decodes as CODED-ENUM (a 1-octet or 00-padded 3-octet form did not).
-                        return new TLV(0x84, Buffer.from(UInt16ToHex(codedEnumValue), 'hex'))
+                        return EncodeBERElement(0x84, Buffer.from(UInt16ToHex(codedEnumValue), 'hex'), encoding.lengthOctets)
                     }
                     case ItemDataType.OCTETSTRING: {
                         const hexText: string = dataItem.value
@@ -1046,7 +1290,7 @@ export class Goose extends BaseHeader {
                             return null
                         }
                         if (hexText.length > 40) this.recordError(errorNodePath, 'OCTET-STRING too long')
-                        return new TLV(0x89, Buffer.from(hexText, 'hex').subarray(0, 20))
+                        return EncodeBERElement(0x89, Buffer.from(hexText, 'hex').subarray(0, 20), encoding.lengthOctets)
                     }
                     case ItemDataType.VISIBLESTRING: {
                         const asciiText: string = dataItem.value
@@ -1059,7 +1303,7 @@ export class Goose extends BaseHeader {
                         //bytes directly. The previous padStart(35*2) used a space fill, so
                         //Buffer.from(<space-prefixed hex>,'hex') stopped at the first space and
                         //produced an empty buffer for any string shorter than 35 chars.
-                        return new TLV(0x8a, Buffer.from(asciiText, 'ascii').subarray(0, 35))
+                        return EncodeBERElement(0x8a, Buffer.from(asciiText, 'ascii').subarray(0, 35), encoding.lengthOctets)
                     }
                     case ItemDataType.TimeStamp: {
                         //Use BigInt + padStart(16,'0') like the top-level goosePdu.t field: a
@@ -1071,7 +1315,7 @@ export class Goose extends BaseHeader {
                         } catch (e) {
                             this.recordError(errorNodePath, 'Invalid TimeStamp value')
                         }
-                        return new TLV(0x91, Buffer.from(timestamp.toString(16).padStart(8 * 2, '0'), 'hex'))
+                        return EncodeBERElement(0x91, Buffer.from(timestamp.toString(16).padStart(8 * 2, '0'), 'hex'), encoding.lengthOctets)
                     }
                     case ItemDataType.Quality: {
                         let bitString: string = `${dataItem.value}`
@@ -1082,13 +1326,13 @@ export class Goose extends BaseHeader {
                         //At least 3 octets; a wider bit string keeps its full width. BigInt + padStart
                         //avoids the odd-length hex that Buffer.from(...,'hex') silently truncated.
                         const octets: number = Math.max(3, Math.ceil(bitString.length / 8))
-                        return new TLV(0x84, Buffer.from(BigInt(`0b${bitString}`).toString(16).padStart(octets * 2, '0'), 'hex'))
+                        return EncodeBERElement(0x84, Buffer.from(BigInt(`0b${bitString}`).toString(16).padStart(octets * 2, '0'), 'hex'), encoding.lengthOctets)
                     }
                     case ItemDataType.Structure: {
                         //A Structure without members (value omitted) is an empty SEQUENCE, not an error.
                         const members: DataItem[] = Array.isArray(dataItem.value) ? dataItem.value : []
                         if (dataItem.value !== undefined && !Array.isArray(dataItem.value)) this.recordError(errorNodePath, 'Invalid Structure value, encoded as empty')
-                        return new TLV(0xa2, Buffer.concat(this.encodeDataTLVItem(members).map((tlv: TLV): Buffer => Buffer.concat([tlv.bTag, tlv.bLength, tlv.bValue]))))
+                        return EncodeBERElement(0xa2, Buffer.concat(this.encodeDataTLVItem(members)), encoding.lengthOctets)
                     }
                     default: {
                         this.recordError(errorNodePath, 'Invalid dataType, ignored')
@@ -1096,7 +1340,7 @@ export class Goose extends BaseHeader {
                     }
                 }
             })
-            .filter((value: TLV | null): value is TLV => !!value)
+            .filter((value: Buffer | null): value is Buffer => !!value)
     }
 
     public readonly id: string = 'goose'
@@ -1110,5 +1354,13 @@ export class Goose extends BaseHeader {
     public match(): boolean {
         if (!this.prevCodecModule) return false
         return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x88b8)
+    }
+
+    public payloadEnd(): number | undefined {
+        //Length counts the octets from APPID on: the 8-octet header plus the goosePdu (IEC 61850-8-1).
+        //Bytes past it (Ethernet padding, a trailer) are not GOOSE. A Length shorter than the header
+        //sets no bound.
+        const length: number = this.instance.length.getValue(0)
+        return length >= 8 ? this.startPos + length : undefined
     }
 }

@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
-import {codec, Layer, AssertRoundTrip} from '../../lib/RoundTrip'
+import {codec, Layer, AssertRoundTrip, AssertLayers} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 
 // This real IEC 61850-9-2 frame carries a savPdu whose BER cannot be parsed.
@@ -37,4 +37,40 @@ test('BUG5 SV smpMod must be decoded from tag 0x88, not smpRate tag 0x86', async
     const asdu: any = (Layer(decoded, 'sv').data as any).svPdu.seqASDU[0]
     assert.strictEqual(asdu.smpRate, 4096, 'smpRate (tag 0x86) sanity')
     assert.strictEqual(asdu.smpMod, 2, 'smpMod must come from tag 0x88 (=2), not mirror smpRate (=4096)')
+})
+
+test('SV: a savPdu cut short by Length stays raw instead of decoding with a shortened field', async (): Promise<void> => {
+    //noASDU 200 takes 2 octets: the savPdu outgrows the Length given and ends past it.
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('sv/smpmod').buffer)
+    const sv: any = Layer(decoded, 'sv').data
+    sv.svPdu.noASDU = 200
+    const encoded: Buffer = (await codec.encode(decoded)).packet
+    const cut: CodecDecodeResult = Layer(await AssertRoundTrip(encoded), 'sv')
+    assert.deepStrictEqual((cut.data as any).svPdu, {raw: encoded.subarray(14 + 8, 14 + sv.length).toString('hex'), seqASDU: []})
+    assert.ok(cut.errors.some((e: any): boolean => e.path === 'svPdu' && e.message.includes('runs past the octets available')), JSON.stringify(cut.errors))
+})
+
+test('SV: bytes past Length are kept whole as a trailer', async (): Promise<void> => {
+    const fixture: Buffer = LoadPacket('sv/trailer').buffer
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(fixture)
+    AssertLayers(decoded, ['eth', 'sv', 'trailer'])
+    const sv: any = Layer(decoded, 'sv')
+    assert.strictEqual(sv.data.length, 243)
+    assert.deepStrictEqual(sv.errors, [])
+    assert.strictEqual(sv.data.svPdu.seqASDU[0].svID, 'ML1101AMU/LLN0.smvcb0')
+    assert.deepStrictEqual(Layer(decoded, 'trailer').data, {data: fixture.subarray(14 + 243).toString('hex')})
+    //A savPdu that outgrows the Length given (noASDU 200 takes 2 octets) stays raw up to Length, and the
+    //octet it spills past Length joins the trailer.
+    const grown: CodecDecodeResult[] = JSON.parse(JSON.stringify(decoded))
+    const grownSv: any = grown[1].data
+    grownSv.svPdu.noASDU = 200
+    const encoded: Buffer = (await codec.encode(grown)).packet
+    const cut: CodecDecodeResult[] = await AssertRoundTrip(encoded)
+    AssertLayers(cut, ['eth', 'sv', 'trailer'])
+    assert.strictEqual((Layer(cut, 'sv').data as any).svPdu.raw, encoded.subarray(14 + 8, 14 + 243).toString('hex'))
+    assert.strictEqual(Layer(cut, 'trailer').data.data, encoded.subarray(14 + 243).toString('hex'))
+    //A Length below the 8-octet header sets no bound.
+    const shortLength: Buffer = Buffer.from(fixture)
+    shortLength.writeUInt16BE(7, 14 + 2)
+    assert.ok(!(await codec.decode(shortLength)).some((layer: CodecDecodeResult): boolean => layer.id === 'trailer'))
 })

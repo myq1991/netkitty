@@ -8,6 +8,7 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToUInt16, BufferToUInt32, BufferToUInt64, BufferToUInt8} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {MalformedBER} from '../lib/BERElement'
 
 type ASDUItem = {
     svID: string
@@ -136,7 +137,13 @@ export class IEC61850SampledValues extends BaseHeader {
                     //non-standard SV PDU whose BER cannot be parsed is recorded as an error.
                     const buffer: Buffer = this.readBytes(8, (this.instance.length.getValue()) - 8)
                     try {
-                        this.TLVInstance = TLV.parse(buffer)
+                        const svPduTLV: TLV = TLV.parse(buffer)
+                        //node-tlv clips an element that runs past the octets available instead of failing,
+                        //so a savPdu truncated by Length decoded with a shortened last field and lost
+                        //octets on re-encode. Only BER that fills Length exactly is parsed into fields.
+                        const malformed: string | undefined = MalformedBER(buffer)
+                        if (malformed) throw new Error(malformed)
+                        this.TLVInstance = svPduTLV
                         this.TLVChild = this.TLVInstance.getChild()
                     } catch (e) {
                         this.TLVChild = []
@@ -403,5 +410,13 @@ export class IEC61850SampledValues extends BaseHeader {
     public match(): boolean {
         if (!this.prevCodecModule) return false
         return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x88ba)
+    }
+
+    public payloadEnd(): number | undefined {
+        //Length counts the octets from APPID on: the 8-octet header plus the savPdu (IEC 61850-9-2).
+        //Bytes past it (Ethernet padding, a trailer) are not SV. A Length shorter than the header sets
+        //no bound.
+        const length: number = this.instance.length.getValue(0)
+        return length >= 8 ? this.startPos + length : undefined
     }
 }

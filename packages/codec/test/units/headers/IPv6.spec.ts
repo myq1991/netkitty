@@ -88,3 +88,12 @@ test('IPv6 Hop-by-Hop truncated at every length: decode never throws', async ():
         await AssertDecodeSurvives(full.subarray(0, n))
     }
 })
+
+test('IPv6 Hop-by-Hop fixed-size option of another size is kept as a Custom item', async (): Promise<void> => {
+    //hopopt-endpoint-id with a 13-octet Endpoint Identification (16 octets is its size) and PadN 5.
+    const full: Buffer = LoadPacket('ipv6/hopopt-endpoint-id').buffer
+    const options: Buffer = Buffer.from('8a0d000102030405060708090a0b0c' + '01050000000000', 'hex')
+    const buffer: Buffer = Buffer.concat([full.subarray(0, 14 + 40 + 2), options])
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(buffer)
+    assert.deepStrictEqual((Layer(decoded, 'ipv6-hopopt').data as any).items, [{type: 0x8A, data: '000102030405060708090a0b0c'}, {type: 'PadN', n: 5}])
+})
