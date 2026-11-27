@@ -477,6 +477,27 @@ test('IEC104 CP56Time2a fields encode where tshark reads them', {skip: !tsharkAv
     })
 })
 
+// An unknown type id has no element layout, so IOA items cannot be written. Its decoded tree carries the
+// unparsed ASDU (raw) and no items. Items added to it are not written, raw still is; without raw nothing
+// after the ASDU header is. Either way an error says so (it used to be "hex.padStart is not a function").
+test('IEC104 unknown type id with IOA items reports the items instead of failing', async (): Promise<void> => {
+    const name: string = 'iec104/i-frame-unknown-typeid'
+    const layers: CodecEncodeInput[] = await fixtureLayers(name)
+    const plain: CodecEncodeResult = await codec.encode(JSON.parse(JSON.stringify(layers)))
+    assert.strictEqual(plain.packet.toString('hex'), LoadPacket(name).buffer.toString('hex'))
+    assert.deepStrictEqual(warnings(plain), [])
+    const withItems: CodecEncodeInput[] = JSON.parse(JSON.stringify(layers))
+    withItems[3].data.IOA = [singlePoint(1, 1)]
+    delete withItems[3].data.numberOfObject
+    const raw: CodecEncodeResult = await codec.encode(withItems)
+    assert.strictEqual(raw.packet.toString('hex'), LoadPacket(name).buffer.toString('hex'), 'the unparsed ASDU is written as before')
+    assert.deepStrictEqual(warnings(raw), ['IOA: Type id 200 has no element layout: the IOA items are not written, the unparsed ASDU (raw) is'])
+    const bare: CodecEncodeResult = await encodeIFrame({messageTypeId: 200, IOA: [singlePoint(1, 1)]})
+    assert.strictEqual(apduOf(bare), '680a00000000c80103000100')
+    assert.deepStrictEqual(warnings(bare), ['IOA: Type id 200 has no element layout: the IOA items are not written'])
+    assert.ok(bare.errors.every((error: any): boolean => !error.message.startsWith('Encode error')))
+})
+
 // C_RD_NA_1 (read command) has no information element after the address (IEC 60870-5-101; Wireshark's
 // asdu_length is 0), but decode reads a READ octet after it and encode writes one.
 test('known bug: a C_RD_NA_1 read command carries no element after the address', {todo: true}, async (): Promise<void> => {

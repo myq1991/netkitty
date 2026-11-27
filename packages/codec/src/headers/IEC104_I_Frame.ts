@@ -7563,8 +7563,11 @@ export class IEC104_I_Frame extends BaseHeader {
                             }
                                 break
                             default: {
-                                const Data: string = this.instance.IOA.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                                this.writeBytes(6, HexToBuffer(Data))
+                                //No element layout for this type id, so the IOA items cannot be written. The
+                                //unparsed ASDU (raw), when given, is written instead, as with no items.
+                                const raw: string = `${this.instance.raw.getValue('')}`
+                                if (raw) this.writeBytes(6, HexToBuffer(raw))
+                                this.recordError(this.instance.IOA.getPath(), `Type id ${typeId} has no element layout: the IOA items are not written${raw ? ', the unparsed ASDU (raw) is' : ''}`, 'error')
                                 break Loop
                             }
                         }
