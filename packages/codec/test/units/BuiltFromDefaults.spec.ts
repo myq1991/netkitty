@@ -71,7 +71,19 @@ const NOT_REBUILT_FROM_DEFAULTS: {[id: string]: string} = {
     'socks5': 'an empty message writes the version octet only; every SOCKS5 message has at least 2',
     'ssh': 'a binary packet has no signature; match() needs at least 4 octets of padding, which an empty packet lacks',
     //The demux hint for tcp → smb1 is port 139, where NBSS claims the bytes first; on port 445 it re-decodes.
-    'smb1': 'childDiscriminator hints tcp port 139, where NBSS claims the session header first'
+    'smb1': 'childDiscriminator hints tcp port 139, where NBSS claims the session header first',
+    //Decode places a trailer only after a length field that ends before the bytes do; a trailer built
+    //from {} carries no bytes.
+    'trailer': 'no bytes to carry'
+}
+
+/**
+ * Parent stacks for headers no fixture carries, where the shortest demux route is not one they run on.
+ * Keyed by layer id; each entry gives the stack and why.
+ */
+const PARENT_STACKS: {[id: string]: {stack: Stack, reason: string}} = {
+    //ipproto 89 is shared by IPv4 and IPv6, so the demux graph lists ospfv3 under ipv4 too.
+    'ospfv3': {stack: ['eth', 'ipv6', 'ospfv3'], reason: 'OSPFv3 runs over IPv6 only, and no capture carries it'}
 }
 
 // The shortest parent stack each header appears under in the fixture corpus.
@@ -122,7 +134,7 @@ test('every header built from {} under its usual parent stack re-decodes as itse
     const failures: string[] = []
     const excepted: Set<string> = new Set()
     for (const id of codec.CODEC_SCHEMAS.map((codecSchema: CodecSchema): string => codecSchema.id)) {
-        const stack: Stack | undefined = fromFixtures.get(id) ?? fromDemux.get(id)
+        const stack: Stack | undefined = fromFixtures.get(id) ?? PARENT_STACKS[id]?.stack ?? fromDemux.get(id)
         if (!stack) {
             failures.push(`${id}: no parent stack in the fixtures or the demux graph`)
             continue
@@ -135,4 +147,6 @@ test('every header built from {} under its usual parent stack re-decodes as itse
     const stale: string[] = Object.keys(NOT_REBUILT_FROM_DEFAULTS).filter((id: string): boolean => !excepted.has(id)).sort()
     assert.deepStrictEqual(failures, [], `header(s) built from {} do not re-decode as themselves — give the signature fields match() checks a default:\n  ${failures.join('\n  ')}`)
     assert.deepStrictEqual(stale, [], `NOT_REBUILT_FROM_DEFAULTS entries that now re-decode — remove them:\n  ${stale.join('\n  ')}`)
+    const covered: string[] = Object.keys(PARENT_STACKS).filter((id: string): boolean => fromFixtures.has(id)).sort()
+    assert.deepStrictEqual(covered, [], `PARENT_STACKS entries a fixture now covers — remove them:\n  ${covered.join('\n  ')}`)
 })

@@ -481,7 +481,8 @@
       "trailer"
     ],
     "ospfv3": [
-      "raw"
+      "raw",
+      "trailer"
     ],
     "modbus": [
       "raw",
@@ -2435,7 +2436,8 @@
       "trailer": null
     },
     "ospfv3": {
-      "raw": null
+      "raw": null,
+      "trailer": null
     },
     "modbus": {
       "raw": null,
