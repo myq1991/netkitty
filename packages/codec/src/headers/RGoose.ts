@@ -106,7 +106,8 @@ export class RGoose extends BaseHeader {
             type: 'object',
             summary: 'R-GOOSE/R-SV spdu=${spduNumber} si=${si}',
             properties: {
-                si: this.fieldUInt('si', 0, 1, 'Session Identifier'),
+                //Default 0xA1 (non-tunnelled GOOSE): one of the Session Identifiers match() requires.
+                si: {...this.fieldUInt('si', 0, 1, 'Session Identifier'), default: 0xa1},
                 li: {
                     autoCalculated: true,
                     type: 'integer', label: 'Session Header Length', minimum: 0, maximum: 255,

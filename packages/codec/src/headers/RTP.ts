@@ -99,8 +99,9 @@ export class RTP extends BaseHeader {
             type: 'object',
             summary: 'RTP pt=${payloadType} seq=${sequenceNumber} ssrc=${ssrc}',
             properties: {
-                //Byte 0 (MSB first): Version(0-1) Padding(2) Extension(3) CSRC Count(4-7).
-                version: this.#uintBits('version', 0, 0, 2, 'Version'),
+                //Byte 0 (MSB first): Version(0-1) Padding(2) Extension(3) CSRC Count(4-7). Default version
+                //2: the signature match() requires.
+                version: {...this.#uintBits('version', 0, 0, 2, 'Version'), default: 2},
                 padding: this.#flagBit('padding', 0, 2, 'Padding'),
                 extension: this.#flagBit('extension', 0, 3, 'Extension'),
                 //CSRC Count: the number of 4-byte CSRC identifiers. Honored when supplied (a crafted

@@ -47,8 +47,9 @@ export class RIPng extends BaseHeader {
             summary: 'RIPng cmd=${command} ${rtes.length} RTEs',
             properties: {
                 //Fixed 4-byte header: Command (1 Request / 2 Response), Version (= 1), 2-byte reserved.
-                command: this.fieldUInt('command', 0, 1, 'Command'),
-                version: this.fieldUInt('version', 1, 1, 'Version'),
+                //Defaults command 1 (Request) and version 1: the signature match() requires.
+                command: {...this.fieldUInt('command', 0, 1, 'Command'), default: 1},
+                version: {...this.fieldUInt('version', 1, 1, 'Version'), default: 1},
                 //Reserved (2 bytes, must be zero per RFC 2080 but kept verbatim so a non-zero value in a
                 //crafted/non-conformant message still round-trips byte-for-byte).
                 reserved: this.fieldUInt('reserved', 2, 2, 'Reserved'),

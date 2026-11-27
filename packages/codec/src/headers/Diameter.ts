@@ -66,7 +66,8 @@ export class Diameter extends BaseHeader {
             type: 'object',
             summary: 'Diameter cmd=${commandCode}',
             properties: {
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //Default 1: the only Diameter version (RFC 6733 §3), and what match() requires.
+                version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 1},
                 messageLength: {
                     type: 'integer',
                     autoCalculated: true,

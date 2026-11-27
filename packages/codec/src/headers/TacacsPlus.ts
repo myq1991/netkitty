@@ -39,13 +39,15 @@ export class TacacsPlus extends BaseHeader {
                     type: 'object',
                     label: 'Version',
                     properties: {
+                        //Default 0xc: the TACACS+ major version (RFC 8907 §4.1), and what match() requires.
                         major: {
                             type: 'integer',
                             label: 'Major Version',
                             minimum: 0,
                             maximum: 15,
+                            default: 0xc,
                             decode: function (this: TacacsPlus): void { this.instance.version.major.setValue(this.readBits(0, 1, 0, 4)) },
-                            encode: function (this: TacacsPlus): void { this.writeBits(0, 1, 0, 4, this.instance.version.major.getValue(0)) }
+                            encode: function (this: TacacsPlus): void { this.writeBits(0, 1, 0, 4, this.instance.version.major.getValue(0xc)) }
                         },
                         minor: {
                             type: 'integer',

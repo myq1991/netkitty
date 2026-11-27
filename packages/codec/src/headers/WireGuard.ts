@@ -130,8 +130,9 @@ export class WireGuard extends BaseHeader {
             type: 'object',
             summary: 'WireGuard type=${messageType}',
             properties: {
-                //Message Type first: every other field's presence/offset is branched on it.
-                messageType: this.fieldUInt('messageType', 0, 1, 'Message Type'),
+                //Message Type first: every other field's presence/offset is branched on it. Default 1
+                //(Handshake Initiation): match() requires a type in 1..4.
+                messageType: {...this.fieldUInt('messageType', 0, 1, 'Message Type'), default: 1},
                 //3 Reserved bytes, spec-fixed at zero. Kept as a field (not asserted) so it is visible/editable;
                 //match() requires them zero as part of the content signature, so a non-zero-reserved datagram
                 //is not claimed as WireGuard (it falls to raw) rather than round-tripping through this codec.

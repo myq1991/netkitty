@@ -61,16 +61,20 @@ export class QUIC extends BaseHeader {
         return 7 + this.instance.dcidLength.getValue(0) + this.instance.scidLength.getValue(0)
     }
 
-    /** A single flag bit within the first byte (bit 0 = MSB). */
+    /**
+     * A single flag bit within the first byte (bit 0 = MSB). Default set: the Header Form and Fixed Bit
+     * are both 1 in the long header match() requires.
+     */
     static #flagBit(name: string, bitOffset: number, label: string): ProtocolFieldJSONSchema {
         return {
             type: 'boolean',
             label: label,
+            default: true,
             decode: function (this: QUIC): void {
                 (this.instance.firstByte as any)[name].setValue(!!this.readBits(0, 1, bitOffset, 1))
             },
             encode: function (this: QUIC): void {
-                const value: boolean = !!(this.instance.firstByte as any)[name].getValue()
+                const value: boolean = !!(this.instance.firstByte as any)[name].getValue(true)
                 ;(this.instance.firstByte as any)[name].setValue(value)
                 this.writeBits(0, 1, bitOffset, 1, value ? 1 : 0)
             }
@@ -121,7 +125,8 @@ export class QUIC extends BaseHeader {
                 //Version — 0x00000001 = QUIC v1 (RFC 9000), 0x6b3343cf = v2 (RFC 9369), 0xff0000xx = IETF
                 //drafts, 0x00000000 = Version Negotiation. Kept as a lower-case hex string so any value
                 //round-trips verbatim and the field is unbounded (the match gate restricts real selection).
-                version: this.fieldHex('version', 1, 4, 'Version'),
+                //Default QUIC v1, a version match() accepts.
+                version: {...this.fieldHex('version', 1, 4, 'Version'), default: '00000001'},
                 //Destination Connection ID length (0..20 per RFC 9000, but any 0..255 round-trips). Honored
                 //when supplied, else derived from the DCID bytes.
                 dcidLength: {

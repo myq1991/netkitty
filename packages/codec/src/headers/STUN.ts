@@ -75,7 +75,8 @@ export class STUN extends BaseHeader {
                         }
                     }
                 },
-                magicCookie: this.fieldHex('magicCookie', 4, 4, 'Magic Cookie'),
+                //Default 0x2112A442: the fixed Magic Cookie (RFC 5389 §6), and what match() requires.
+                magicCookie: {...this.fieldHex('magicCookie', 4, 4, 'Magic Cookie'), default: '2112a442'},
                 transactionId: this.fieldHex('transactionId', 8, 12, 'Transaction ID'),
                 attributes: {
                     type: 'array',

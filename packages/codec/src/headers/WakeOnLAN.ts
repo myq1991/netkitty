@@ -37,7 +37,8 @@ export class WakeOnLAN extends BaseHeader {
             properties: {
                 //The 6-byte synchronization stream. In a well-formed magic packet it is all ones
                 //(0xFF ×6); kept verbatim as hex so a crafted stream still round-trips byte-for-byte.
-                syncStream: this.fieldHex('syncStream', 0, 6, 'Sync Stream'),
+                //Default all ones: what match() requires.
+                syncStream: {...this.fieldHex('syncStream', 0, 6, 'Sync Stream'), default: 'ff'.repeat(6)},
                 //The target adapter's MAC address, decoded from the first of the 16 identical repetitions
                 //(offset 6). On encode it is written back 16 times over offsets 6..101 (96 bytes) — the
                 //defining property of a magic packet, so a well-formed packet reproduces exactly.

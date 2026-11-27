@@ -41,7 +41,8 @@ export class LACP extends BaseHeader {
             type: 'object',
             summary: 'LACP v${version} ${tlvs.length} TLVs',
             properties: {
-                subtype: this.fieldUInt('subtype', 0, 1, 'Subtype'),
+                //Default 1: the Slow Protocols subtype of LACP, and what match() requires.
+                subtype: {...this.fieldUInt('subtype', 0, 1, 'Subtype'), default: 1},
                 version: this.fieldUInt('version', 1, 1, 'Version'),
                 tlvs: {
                     type: 'array',

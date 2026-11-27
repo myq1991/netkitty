@@ -77,8 +77,9 @@ export class RIP extends BaseHeader {
             type: 'object',
             summary: 'RIPv2 command ${command}',
             properties: {
-                command: this.fieldUInt('command', 0, 1, 'Command'),
-                version: this.fieldUInt('version', 1, 1, 'Version'),
+                //Defaults command 1 (Request) and version 2 (RIPv2): the signature match() requires.
+                command: {...this.fieldUInt('command', 0, 1, 'Command'), default: 1},
+                version: {...this.fieldUInt('version', 1, 1, 'Version'), default: 2},
                 reserved: this.fieldUInt('reserved', 2, 2, 'Reserved'),
                 entries: {
                     type: 'array',

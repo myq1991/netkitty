@@ -103,7 +103,8 @@ export class NetFlowV5 extends BaseHeader {
             type: 'object',
             summary: 'NetFlow v5 ${count} flows',
             properties: {
-                version: this.fieldUInt('version', 0, 2, 'Version'),
+                //Default 5: the NetFlow v5 version, and what match() requires.
+                version: {...this.fieldUInt('version', 0, 2, 'Version'), default: 5},
                 count: {
                     type: 'integer',
                     autoCalculated: true,

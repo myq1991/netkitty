@@ -41,8 +41,9 @@ export class Codesys extends BaseHeader {
             summary: 'CODESYS len=${length}',
             properties: {
                 //The 4-byte block-driver magic (00 01 17 e8). Kept verbatim (not enum-constrained) so any
-                //observed frame round-trips even if a variant carries a different signature.
-                magic: this.fieldHex('magic', 0, 4, 'Block Driver Magic'),
+                //observed frame round-trips even if a variant carries a different signature. Default
+                //000117e8: what match() requires.
+                magic: {...this.fieldHex('magic', 0, 4, 'Block Driver Magic'), default: Codesys.#MAGIC},
                 //Block-driver payload byte count that follows the 8-byte header. LITTLE-ENDIAN 32-bit.
                 //Honored when supplied (a crafted frame may lie); else derived from the payload bytes.
                 length: {

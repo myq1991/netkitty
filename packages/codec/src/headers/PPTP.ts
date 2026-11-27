@@ -73,8 +73,8 @@ export class PPTP extends BaseHeader {
                 //messages, the only PDU type carried on the TCP control connection.
                 pduType: this.fieldUInt('pduType', 2, 2, 'PDU Type'),
                 //The Magic Cookie constant 0x1A2B3C4D. Kept verbatim (honored, not re-derived) so a
-                //crafted/desynced cookie still round-trips.
-                magicCookie: this.fieldHex('magicCookie', 4, 4, 'Magic Cookie'),
+                //crafted/desynced cookie still round-trips. Default 0x1A2B3C4D: what match() requires.
+                magicCookie: {...this.fieldHex('magicCookie', 4, 4, 'Magic Cookie'), default: '1a2b3c4d'},
                 controlMessageType: this.fieldUInt('controlMessageType', 8, 2, 'Control Message Type'),
                 //Reserved (MUST be 0 per RFC 2637); preserved and re-emitted untouched.
                 reserved0: this.fieldHex('reserved0', 10, 2, 'Reserved0'),

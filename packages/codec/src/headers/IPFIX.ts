@@ -41,7 +41,8 @@ export class IPFIX extends BaseHeader {
             properties: {
                 //Version Number (RFC 7011 §3.1): always 10 for IPFIX. Kept as a plain uint16 (clamped in
                 //the closure, no hard enum) so a crafted non-10 value still round-trips byte-for-byte.
-                version: this.fieldUInt('version', 0, 2, 'Version'),
+                //Default 10: what match() requires.
+                version: {...this.fieldUInt('version', 0, 2, 'Version'), default: 10},
                 length: {
                     type: 'integer',
                     autoCalculated: true,

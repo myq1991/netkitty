@@ -71,8 +71,8 @@ export class Zabbix extends BaseHeader {
             summary: 'Zabbix flags=${flags} len=${dataLength}',
             properties: {
                 //The 4-byte protocol Magic — always "ZBXD" (0x5A425844) on the wire; kept verbatim so any
-                //non-standard magic still round-trips.
-                magic: this.fieldHex('magic', 0, 4, 'Magic'),
+                //non-standard magic still round-trips. Default "ZBXD": what match() requires.
+                magic: {...this.fieldHex('magic', 0, 4, 'Magic'), default: '5a425844'},
                 //Flags bitfield: 0x01 ZBX_TCP_PROTOCOL (uncompressed), 0x02 ZBX_TCP_COMPRESS, 0x04
                 //ZBX_TCP_LARGE. Kept as a plain uint8 (byte-perfect and editable); the bit split is UI
                 //enrichment for later.

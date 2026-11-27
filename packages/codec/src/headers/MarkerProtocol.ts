@@ -42,7 +42,8 @@ export class MarkerProtocol extends BaseHeader {
             type: 'object',
             summary: 'Marker v${version} ${tlvs.length} TLVs',
             properties: {
-                subtype: this.fieldUInt('subtype', 0, 1, 'Subtype'),
+                //Default 2: the Slow Protocols subtype of the Marker Protocol, and what match() requires.
+                subtype: {...this.fieldUInt('subtype', 0, 1, 'Subtype'), default: 2},
                 version: this.fieldUInt('version', 1, 1, 'Version'),
                 tlvs: {
                     type: 'array',

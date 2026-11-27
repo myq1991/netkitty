@@ -137,8 +137,9 @@ export class SMB1 extends BaseHeader {
                 },
                 //The 4-byte Protocol magic — 0xFF 'S' 'M' 'B' (ff534d42). Kept verbatim so a crafted magic
                 //round-trips; the match() gate enforces the real signature for selection (and separates
-                //SMB1 from SMB2's 0xFE 'S' 'M' 'B' in the same 445/139 buckets).
-                protocolId: this.fieldHex('protocolId', 4, 4, 'Protocol Id'),
+                //SMB1 from SMB2's 0xFE 'S' 'M' 'B' in the same 445/139 buckets). Default ff534d42: what
+                //match() requires.
+                protocolId: {...this.fieldHex('protocolId', 4, 4, 'Protocol Id'), default: 'ff534d42'},
                 //Command (MS-CIFS §2.2.2.1): 0x72 NEGOTIATE, 0x73 SESSION_SETUP_ANDX, 0x75 TREE_CONNECT_ANDX,
                 //… (kept as a plain honored uint — no enum, so an unknown/crafted opcode still round-trips).
                 command: this.fieldUInt('command', 8, 1, 'Command'),

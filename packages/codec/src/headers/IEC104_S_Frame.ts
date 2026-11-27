@@ -68,14 +68,16 @@ export class IEC104_S_Frame extends BaseHeader {
                     })
                 }
             },
+            //Default 01000000: the S-format bits match() requires, acknowledging N(R) 0.
             controlField: {
                 type: 'string',
                 label: 'Control Field',
+                default: '01000000',
                 decode: (): void => {
                     this.instance.controlField.setValue(BufferToHex(this.readBytes(2, 4)))
                 },
                 encode: (): void => {
-                    this.writeBytes(2, HexToBuffer(this.instance.controlField.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
+                    this.writeBytes(2, HexToBuffer(this.instance.controlField.getValue('01000000', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))))
                 }
             },
             //Receive sequence number N(R): a 15-bit value in control octets 3-4, stored
@@ -92,8 +94,6 @@ export class IEC104_S_Frame extends BaseHeader {
             apciType: {
                 type: 'string',
                 label: 'APCI Type',
-                minimum: 0,
-                maximum: 3,
                 decode: (): void => {
                     const controlType: number = this.readBits(2, 1, 7, 1)
                     switch (controlType) {

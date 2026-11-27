@@ -135,8 +135,9 @@ export class SMB2 extends BaseHeader {
                     }
                 },
                 //The 4-byte ProtocolId magic — 0xFE 'S' 'M' 'B' (fe534d42). Kept verbatim so a crafted
-                //magic round-trips; the match() gate enforces the real signature for selection.
-                protocolId: this.fieldHex('protocolId', 4, 4, 'Protocol Id'),
+                //magic round-trips; the match() gate enforces the real signature for selection. Default
+                //fe534d42: what match() requires.
+                protocolId: {...this.fieldHex('protocolId', 4, 4, 'Protocol Id'), default: 'fe534d42'},
                 //StructureSize is always 64 on the wire (MS-SMB2 §2.2.1.1); kept as an honored LE uint so a
                 //crafted value round-trips (no hard constraint that would reject a lying value on re-encode).
                 structureSize: this.#fieldUInt16LE('structureSize', 8, 'Structure Size'),

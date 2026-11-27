@@ -47,9 +47,11 @@ export class OPCUA extends BaseHeader {
                 //3-byte ASCII message type (HEL/ACK/ERR/OPN/MSG/CLO/RHE/RHF). Kept as a string; encode
                 //writes exactly 3 bytes (a decoded value is always 3 chars; a crafted value is truncated
                 //or zero-padded to 3) so a well-formed message round-trips byte-for-byte.
+                //Default HEL (Hello, the first message of a connection): match() requires a known type.
                 messageType: {
                     type: 'string',
                     label: 'Message Type',
+                    default: 'HEL',
                     minLength: 3,
                     maxLength: 3,
                     contentEncoding: StringContentEncodingEnum.ASCII,
@@ -67,9 +69,11 @@ export class OPCUA extends BaseHeader {
                 },
                 //1-byte ASCII chunk / IsFinal indicator (F/C/A). Kept as a string; encode writes exactly
                 //1 byte.
+                //Default F (final chunk): match() requires a known chunk type.
                 chunk: {
                     type: 'string',
                     label: 'Chunk',
+                    default: 'F',
                     minLength: 1,
                     maxLength: 1,
                     contentEncoding: StringContentEncodingEnum.ASCII,

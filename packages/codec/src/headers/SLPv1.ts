@@ -47,7 +47,8 @@ export class SLPv1 extends BaseHeader {
             type: 'object',
             summary: 'SLPv1 func=${functionId} xid=${xid}',
             properties: {
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //Default 1: the SLPv1 version, and what match() requires.
+                version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 1},
                 functionId: this.fieldUInt('functionId', 1, 1, 'Function'),
                 length: {
                     type: 'integer',

@@ -55,11 +55,13 @@ export class DTLS extends BaseHeader {
             summary: 'DTLS type=${contentType} len=${length}',
             properties: {
                 //ContentType (20 change_cipher_spec, 21 alert, 22 handshake, 23 application_data,
-                //24 heartbeat). Kept as an integer — the record header is otherwise opaque here.
-                contentType: this.fieldUInt('contentType', 0, 1, 'Content Type'),
+                //24 heartbeat). Kept as an integer — the record header is otherwise opaque here. Default
+                //22 (handshake): match() requires a type in 20..25.
+                contentType: {...this.fieldUInt('contentType', 0, 1, 'Content Type'), default: 22},
                 //Version — 0xfeff DTLS 1.0 / 0xfefd DTLS 1.2. Stored as a lower-case hex string so any
                 //value round-trips verbatim (the match gate restricts real selection to feff/fefd).
-                version: this.fieldHex('version', 1, 2, 'Version'),
+                //Default fefd (DTLS 1.2).
+                version: {...this.fieldHex('version', 1, 2, 'Version'), default: 'fefd'},
                 epoch: this.fieldUInt('epoch', 3, 2, 'Epoch'),
                 //48-bit per-epoch sequence number, kept verbatim as hex (exceeds the 32-bit fieldUInt path).
                 sequenceNumber: this.fieldHex('sequenceNumber', 5, 6, 'Sequence Number'),
