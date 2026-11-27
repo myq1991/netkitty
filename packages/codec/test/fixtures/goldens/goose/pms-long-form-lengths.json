@@ -1,0 +1,112 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "01:0c:cd:01:20:10",
+      "smac": "24:64:ef:39:6d:d2",
+      "etherType": "88b8"
+    },
+    "errors": []
+  },
+  {
+    "id": "goose",
+    "data": {
+      "appid": 8208,
+      "length": 190,
+      "reserved1": {
+        "simulated": false,
+        "reserved": 0
+      },
+      "reserved2": {
+        "reserved": 0
+      },
+      "goosePdu": {
+        "gocbRef": "XK1003PIGO/LLN0$GO$gocb6",
+        "timeAllowedtoLive": 10000,
+        "datSet": "XK1003PIGO/LLN0$dsGOOSE6",
+        "goID": "XK1003PIGO/LLN0$GO$gocb6",
+        "t": "7487588827104141450",
+        "stNum": 3,
+        "sqNum": 258087,
+        "simulation": false,
+        "confRev": 1,
+        "ndsCom": false,
+        "numDatSetEntries": 8,
+        "allData": [
+          {
+            "dataType": "INT32",
+            "value": 2,
+            "encoding": {
+              "width": 4
+            }
+          },
+          {
+            "dataType": "INT32",
+            "value": 0,
+            "encoding": {
+              "width": 4
+            }
+          },
+          {
+            "dataType": "INT32",
+            "value": 0,
+            "encoding": {
+              "width": 4
+            }
+          },
+          {
+            "dataType": "INT32",
+            "value": 0,
+            "encoding": {
+              "width": 4
+            }
+          },
+          {
+            "dataType": "INT32",
+            "value": 0,
+            "encoding": {
+              "width": 4
+            }
+          },
+          {
+            "dataType": "INT32",
+            "value": 1,
+            "encoding": {
+              "width": 4
+            }
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          },
+          {
+            "dataType": "FLOAT32",
+            "value": 0
+          }
+        ],
+        "encoding": {
+          "lengthOctets": 3,
+          "timeAllowedtoLive": {
+            "width": 4
+          },
+          "stNum": {
+            "width": 4
+          },
+          "sqNum": {
+            "width": 4
+          },
+          "confRev": {
+            "width": 4
+          },
+          "numDatSetEntries": {
+            "width": 4
+          },
+          "allData": {
+            "lengthOctets": 3
+          }
+        }
+      }
+    },
+    "errors": []
+  }
+]
