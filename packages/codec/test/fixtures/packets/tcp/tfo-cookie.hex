@@ -1,0 +1,4 @@
+# TCP SYN+ACK with a TCP Fast Open cookie (kind 34, length 10, RFC 7413) and an experimental option
+# (kind 254, length 8, ExID 0xf989, RFC 6994), both decoded as {kind, data}. Built via the codec;
+# tshark 4.6.9 reads the same options with good checksums.
+0200000000020200000000010800450000440000400040063cfcc0a8010acb00710501bbc73800001388000003e9c012ffffb3930000020405b40402220a01020304050607080101fe08f989aabbccdd0000

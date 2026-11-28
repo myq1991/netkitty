@@ -1,0 +1,4 @@
+# TCP SYN from an MPTCP client: MSS, SACK-Permitted, Timestamp, NOP, Window Scale and MP_CAPABLE
+# (kind 30, length 4, RFC 8684), which has no named item and decodes as {kind, data}. Built via the
+# codec; tshark 4.6.9 reads the same options with good checksums.
+0200000000020200000000010800450000400000400040063d00c0a8010acb007105c73801bb000003e800000000b002faf010730000020405b40402080aadc794b700000000010303071e040181

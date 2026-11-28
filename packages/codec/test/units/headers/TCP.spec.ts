@@ -68,3 +68,59 @@ test('TCP User Timeout option (RFC 5482): Length=4, G+15-bit timeout, round-trip
     assert.strictEqual(uto.granularity, 1)
     assert.strictEqual(uto.timeout, 100)
 })
+
+// Options of a kind without a named item (MPTCP 30, TCP Fast Open 34, experimental 254) are walked
+// by their length octet like any TLV: data is the length − 2 value octets. Decode used to start data at
+// the length octet and stop one short, so the last octet was read as the next option's kind.
+test('TCP options with no named item (MPTCP, TCP Fast Open, experimental) decode as {kind, data} and round-trip', async (): Promise<void> => {
+    const mptcp: any = Layer(await AssertRoundTrip(LoadPacket('tcp/mptcp-syn').buffer), 'tcp')
+    assert.deepStrictEqual(mptcp.data.options, [
+        {option: 'MSS', mss: 1460}, {option: 'SACK-Permitted'}, {option: 'TS', tsval: 2915538103, tsecr: 0},
+        {option: 'NOP'}, {option: 'Window-Scale', shift: 7}, {kind: 30, data: '0181'}
+    ])
+    assert.deepStrictEqual(mptcp.errors, [])
+    const tfo: any = Layer(await AssertRoundTrip(LoadPacket('tcp/tfo-cookie').buffer), 'tcp')
+    assert.deepStrictEqual(tfo.data.options, [
+        {option: 'MSS', mss: 1460}, {option: 'SACK-Permitted'}, {kind: 34, data: '0102030405060708'},
+        {option: 'NOP'}, {option: 'NOP'}, {kind: 254, data: 'f989aabbccdd'}, {option: 'EOL'}, {option: 'EOL'}
+    ])
+    assert.deepStrictEqual(tfo.errors, [])
+    //A cookie request carries no data: kind and length only.
+    const {packet}: {packet: Buffer} = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}}, {id: 'tcp', data: {options: [{option: 'MSS', mss: 1460}, {kind: 34, data: ''}]}}])
+    const request: any = Layer(await AssertRoundTrip(packet), 'tcp')
+    assert.deepStrictEqual(request.data.options, [{option: 'MSS', mss: 1460}, {kind: 34, data: ''}, {option: 'EOL'}, {option: 'EOL'}])
+})
+
+// A named kind whose length octet is not its own (MSS 6, Timestamp 8) is kept as {kind, data} with an
+// error, and an option that cannot be walked (no length octet, a length below 2, or one past the end
+// of the header) ends the walk: the rest of the area is optionsTrailing. Either way every octet
+// re-encodes as captured, and nothing is read past the header into the payload.
+test('TCP options whose length does not fit keep their octets, with an error, and the payload stays the payload', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('tcp/malformed-option-lengths').buffer)
+    AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'raw'])
+    const tcp: any = Layer(decoded, 'tcp')
+    assert.deepStrictEqual(tcp.data.options, [{kind: 2, data: '05b40000'}, {kind: 8, data: '000000010000'}])
+    assert.strictEqual(tcp.data.optionsTrailing, 'fe09aabb0000')
+    assert.deepStrictEqual(tcp.errors.map((error: {path: string, message: string}): string => `${error.path}: ${error.message}`), [
+        'options[0]: MSS option TLV length should be 4',
+        'options[1]: Timestamp option TLV length should be 10',
+        'optionsTrailing: Option kind 254 has TLV length 9, past the end of the options area (6 octets left): the remaining 6 octets kept as trailing octets'
+    ])
+    assert.strictEqual(Layer(decoded, 'raw').data.data, 'deadbeef')
+    const stack: (data: any) => any[] = (data: any): any[] => [{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}}, {id: 'tcp', data: data}]
+    const cases: [any, any[], string, string][] = [
+        [{options: [{option: 'NOP'}, {option: 'NOP'}, {option: 'NOP'}], optionsTrailing: '63'}, [{option: 'NOP'}, {option: 'NOP'}, {option: 'NOP'}], '63', 'Option kind 99 has no length octet: the remaining 1 octet kept as trailing octets'],
+        [{optionsTrailing: 'fe010000'}, [], 'fe010000', 'Option kind 254 has TLV length 1, less than 2: the remaining 4 octets kept as trailing octets'],
+        [{optionsTrailing: '0501aabb'}, [], '0501aabb', 'Option kind 5 has TLV length 1, less than 2: the remaining 4 octets kept as trailing octets']
+    ]
+    for (const [data, options, trailing, message] of cases) {
+        const {packet}: {packet: Buffer} = await codec.encode(stack(data))
+        const layer: any = Layer(await AssertRoundTrip(packet), 'tcp')
+        assert.deepStrictEqual([layer.data.options, layer.data.optionsTrailing, layer.errors.map((error: {message: string}): string => error.message)], [options, trailing, [message]])
+    }
+    //Window Scale above 14 (RFC 7323) decodes with an error and re-encodes as captured.
+    const {packet}: {packet: Buffer} = await codec.encode(stack({options: [{option: 'Window-Scale', shift: 200}]}))
+    const scale: any = Layer(await AssertRoundTrip(packet), 'tcp')
+    assert.deepStrictEqual(scale.data.options[0], {option: 'Window-Scale', shift: 200})
+    assert.deepStrictEqual(scale.errors.map((error: {message: string}): string => error.message), ['Window Scale option TLV value should between 0 and 14'])
+})

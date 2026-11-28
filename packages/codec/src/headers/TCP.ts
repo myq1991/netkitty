@@ -1,13 +1,13 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {DemuxProducer} from '../types/DemuxProducer'
-import {BufferToUInt16, BufferToUInt32, BufferToUInt64, BufferToUInt8} from '../helper/BufferToNumber'
+import {BufferToUInt16, BufferToUInt32, BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt32ToBuffer, UInt64ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {InternetChecksum} from '../helper/Checksum'
 import {CodecModule} from '../types/CodecModule'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
-import {UInt64ToHex} from '../helper/NumberToHex'
 import {HexToUInt64} from '../helper/HexToNumber'
+import {BufferToHex} from '../helper/BufferToHex'
 
 enum TCPOption {
     End_of_Option_List = 'EOL',
@@ -98,6 +98,68 @@ export class TCP extends BaseHeader {
             return 0
         }
         return InternetChecksum(pseudoHeader, tcpHeaderBuffer)
+    }
+
+    /**
+     * Why a named option's TLV length is not its own (MSS 4, Window Scale 3, SACK-Permitted 2, SACK 2
+     * plus 8 per block, Timestamp 10, UTO 4), or undefined when it is or the kind has no fixed size.
+     */
+    static #optionLengthError(kind: number, length: number): string | undefined {
+        switch (kind) {
+            case 2:
+                return length === 4 ? undefined : 'MSS option TLV length should be 4'
+            case 3:
+                return length === 3 ? undefined : 'Window Scale option TLV length should be 3'
+            case 4:
+                return length === 2 ? undefined : 'SACK-Permitted option TLV length should be 2'
+            case 5:
+                return (length - 2) % 8 === 0 ? undefined : 'SACK option TLV length should be 2 plus 8 per block'
+            case 8:
+                return length === 10 ? undefined : 'Timestamp option TLV length should be 10'
+            case 28:
+                return length === 4 ? undefined : 'UTO option TLV length should be 4'
+        }
+        return undefined
+    }
+
+    /**
+     * The item for one complete option TLV: `kind` 2 or above, `length` its length octet (2 or more,
+     * within the options area) and `value` its length − 2 value octets. A kind without a named item,
+     * or a named kind whose length is not its own (MSS 6, Timestamp 8…), is a {kind, data} item, which
+     * encode writes back as kind, length and data; the latter also records an error.
+     */
+    protected decodeOption(kind: number, length: number, value: Buffer, index: number): OptionItem {
+        const lengthError: string | undefined = TCP.#optionLengthError(kind, length)
+        if (lengthError) {
+            this.recordError(this.instance.options.getPath(index), lengthError)
+            return {kind: kind, data: BufferToHex(value)}
+        }
+        switch (kind) {
+            case 2:
+                return {option: TCPOption.Maximum_Segment_Size, mss: BufferToUInt16(value)}
+            case 3: {
+                const shift: number = BufferToUInt8(value)
+                if (shift > 14) this.recordError(this.instance.options.getPath(index), 'Window Scale option TLV value should between 0 and 14')
+                return {option: TCPOption.Window_Scale, shift: shift}
+            }
+            case 4:
+                return {option: TCPOption.Selective_Acknowledgment_Permitted}
+            case 5: {
+                const blocks: string[] = []
+                for (let blockOffset: number = 0; blockOffset < value.length; blockOffset += 8) blocks.push(BufferToHex(value.subarray(blockOffset, blockOffset + 8)))
+                return {option: TCPOption.Selective_Acknowledgment, blocks: blocks}
+            }
+            case 8:
+                return {option: TCPOption.Timestamp, tsval: BufferToUInt32(value.subarray(0, 4)), tsecr: BufferToUInt32(value.subarray(4, 8))}
+            case 28: {
+                //RFC 5482: a single 16-bit value whose top bit is Granularity (G) and low 15 bits the User Timeout.
+                const uto: number = BufferToUInt16(value)
+                return {option: TCPOption.User_Timeout, granularity: (uto >> 15) & 0x01, timeout: uto & 0x7fff}
+            }
+            case 29:
+                return {option: TCPOption.TCP_Authentication_Option, data: BufferToHex(value)}
+        }
+        return {kind: kind, data: BufferToHex(value)}
     }
 
     static #schemaCache: ProtocolJSONSchema | undefined
@@ -616,169 +678,44 @@ export class TCP extends BaseHeader {
                     const hdrLen: number = this.instance.hdrLen.getValue()
                     const optionsLength: number = hdrLen - this.length
                     if (!optionsLength) return
-                    let optionOffset: number = this.length
+                    //The options area as captured: to the header length, or to the end of the bytes when
+                    //the segment is cut short. Each option is walked by its own length octet (RFC 9293
+                    //§3.1), so no read goes past the area into the payload.
+                    const area: Buffer = optionsLength > 0 ? this.readBytes(this.length, optionsLength) : Buffer.alloc(0)
                     const options: OptionItem[] = []
-                    let index: number = 0
-                    while (optionOffset < hdrLen) {
-                        const kind: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                        optionOffset += 1
-                        switch (kind) {
-                            //Kind = 0 (End of Option List, EOL)
-                            case 0: {
-                                options.push({
-                                    option: TCPOption.End_of_Option_List
-                                })
-                            }
-                                break
-                            //Kind = 1 (No-Operation, NOP)
-                            case 1: {
-                                options.push({
-                                    option: TCPOption.No_Operation
-                                })
-                            }
-                                break
-                            //Kind = 2 (Maximum Segment Size, MSS)
-                            case 2: {
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                if (length !== 4) this.recordError(this.instance.options.getPath(index), 'MSS option TLV length should be 4')
-                                optionOffset += 1
-                                const value: number = BufferToUInt16(this.readBytes(optionOffset, 2))
-                                optionOffset += 2
-                                options.push({
-                                    option: TCPOption.Maximum_Segment_Size,
-                                    mss: value
-                                })
-                            }
-                                break
-                            //Kind = 3 (Window Scale)
-                            case 3: {
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                if (length !== 3) this.recordError(this.instance.options.getPath(index), 'Window Scale option TLV length should be 3')
-                                optionOffset += 1
-                                const value: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                optionOffset += 1
-                                if (value < 0 || value > 14) this.recordError(this.instance.options.getPath(index), 'Window Scale option TLV value should between 0 and 14')
-                                options.push({
-                                    option: TCPOption.Window_Scale,
-                                    shift: value
-                                })
-                            }
-                                break
-                            //Kind = 4 (Selective Acknowledgment Permitted, SACK-Permitted)
-                            case 4: {
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                optionOffset += 1
-                                if (length !== 2) this.recordError(this.instance.options.getPath(index), 'SACK-Permitted option TLV length should be 2')
-                                options.push({
-                                    option: TCPOption.Selective_Acknowledgment_Permitted
-                                })
-                            }
-                                break
-                            //Kind = 5 (Selective Acknowledgment, SACK)
-                            case 5: {
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                optionOffset += 1
-                                let sackBlockTotalLength: number = length - 2
-                                if (sackBlockTotalLength < 0) {
-                                    this.recordError(this.instance.options.getPath(index), 'SACK option block count should not less than 0')
-                                    sackBlockTotalLength = 0
-                                }
-                                let sackBlockCount: number = sackBlockTotalLength ? Math.floor(sackBlockTotalLength / 8) : 0
-                                const sackBlocks: string[] = []
-                                while (sackBlockCount > 0) {
-                                    sackBlocks.push(UInt64ToHex(BigInt(`0x${BufferToUInt64(this.readBytes(optionOffset, 8)).toString(16)}`)))
-                                    optionOffset += 8
-                                    sackBlockCount -= 1
-                                }
-                                options.push({
-                                    option: TCPOption.Selective_Acknowledgment,
-                                    blocks: sackBlocks
-                                })
-                            }
-                                break
-                            //Kind = 8 (Timestamp, TS)
-                            case 8: {
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                optionOffset += 1
-                                if (length !== 10) this.recordError(this.instance.options.getPath(index), 'Timestamp option TLV length should be 10')
-                                const tsval: number = BufferToUInt32(this.readBytes(optionOffset, 4))
-                                optionOffset += 4
-                                const tsecr: number = BufferToUInt32(this.readBytes(optionOffset, 4))
-                                optionOffset += 4
-                                options.push({
-                                    option: TCPOption.Timestamp,
-                                    tsval: tsval,
-                                    tsecr: tsecr
-                                })
-                            }
-                                break
-                            //Kind = 28 (User Timeout, UTO)
-                            case 28: {
-                                //RFC 5482: Kind=28, Length=4, then a single 16-bit value whose top
-                                //bit is Granularity (G) and low 15 bits are the User Timeout.
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                optionOffset += 1
-                                if (length !== 4) this.recordError(this.instance.options.getPath(index), 'UTO option TLV length should be 4')
-                                const value: number = BufferToUInt16(this.readBytes(optionOffset, 2))
-                                optionOffset += 2
-                                options.push({
-                                    option: TCPOption.User_Timeout,
-                                    granularity: (value >> 15) & 0x01,
-                                    timeout: value & 0x7fff
-                                })
-                            }
-                                break
-                            //Kind = 29 (TCP Authentication Option, TCP-AO)
-                            case 29: {
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                optionOffset += 1
-                                let dataLength: number = length - 2
-                                if (dataLength < 0) {
-                                    this.recordError(this.instance.options.getPath(index), 'TCP Authentication Option TLV length should not less than 2')
-                                    dataLength = 0
-                                }
-                                let data: Buffer
-                                if (dataLength) {
-                                    data = this.readBytes(optionOffset, dataLength)
-                                    optionOffset += dataLength
-                                } else {
-                                    data = Buffer.from([])
-                                }
-                                options.push({
-                                    option: TCPOption.TCP_Authentication_Option,
-                                    data: data.toString('hex')
-                                })
-                            }
-                                break
-                            default: {
-                                const length: number = BufferToUInt8(this.readBytes(optionOffset, 1))
-                                let dataLength: number = length - 2
-                                if (dataLength < 0) {
-                                    this.recordError(this.instance.options.getPath(index), 'Option TLV length should not less than 2')
-                                    dataLength = 0
-                                }
-                                let data: Buffer
-                                if (dataLength) {
-                                    data = this.readBytes(optionOffset, dataLength)
-                                    optionOffset += dataLength
-                                } else {
-                                    data = Buffer.from([])
-                                }
-                                options.push({
-                                    kind: kind,
-                                    data: data.toString('hex')
-                                })
-                            }
+                    let offset: number = 0
+                    while (offset < area.length) {
+                        const kind: number = area[offset]
+                        //Kinds 0 (EOL) and 1 (NOP) are a single octet with no length or value.
+                        if (kind === 0 || kind === 1) {
+                            options.push({option: kind === 0 ? TCPOption.End_of_Option_List : TCPOption.No_Operation})
+                            offset += 1
+                            continue
                         }
-                        index += 1
+                        //An option that cannot be walked ends the walk: its octets and the rest of the area
+                        //are kept as optionsTrailing, which encode writes back as captured.
+                        const left: number = area.length - offset
+                        const length: number = left >= 2 ? area[offset + 1] : -1
+                        if (length < 2 || length > left) {
+                            const reason: string = left < 2
+                                ? 'has no length octet'
+                                : length < 2 ? `has TLV length ${length}, less than 2` : `has TLV length ${length}, past the end of the options area (${left} octets left)`
+                            this.recordError(this.instance.optionsTrailing.getPath(), `Option kind ${kind} ${reason}: the remaining ${left} octet${left === 1 ? '' : 's'} kept as trailing octets`)
+                            break
+                        }
+                        options.push(this.decodeOption(kind, length, area.subarray(offset + 2, offset + length), options.length))
+                        offset += length
                     }
                     this.instance.options.setValue(options)
+                    if (offset < area.length) this.instance.optionsTrailing.setValue(BufferToHex(area.subarray(offset)))
                 },
                 encode: function (this: TCP): void {
                     const options: (OptionItem[]) | undefined = this.instance.options.getValue()
-                    if (!options) return
+                    const trailing: string = this.instance.optionsTrailing.getValue('')
+                    if (!options && !trailing) return
+                    const optionItems: OptionItem[] = options ? options : []
                     let optionOffset: number = this.length
-                    options.forEach((optionItem: OptionItem): void => {
+                    optionItems.forEach((optionItem: OptionItem): void => {
                         const namedOptionItem: OPTION_EOL | OPTION_NOP | OPTION_MSS | OPTION_WINDOW_SCALE | OPTION_SACK_PERMITTED | OPTION_SACK | OPTION_TS | OPTION_UTO | OPTION_TCP_AO = optionItem as any
                         switch (namedOptionItem.option) {
                             case TCPOption.End_of_Option_List: {
@@ -895,6 +832,8 @@ export class TCP extends BaseHeader {
                             }
                         }
                     })
+                    //The octets decode could not walk as options, after the options as captured.
+                    if (trailing) this.writeBytes(optionOffset, Buffer.from(trailing, 'hex'))
                     if (this.length > 60) return this.recordError(this.instance.options.getPath(), 'Options too large')
                     const padLength: number = (4 - this.length % 4) % 4
                     if (padLength) {
@@ -902,6 +841,15 @@ export class TCP extends BaseHeader {
                         this.writeBytes(this.length, Buffer.alloc(padLength, 0))
                     }
                 }
+            },
+            //The options area's octets from the first option decode could not walk (no length octet, a
+            //length below 2, or one past the end of the header) to the end of the area, kept verbatim so
+            //the header re-encodes as captured. No codec of its own: the `options` field reads it on
+            //decode and writes it, after the options, on encode.
+            optionsTrailing: {
+                type: 'string',
+                label: 'Trailing Option Octets',
+                contentEncoding: StringContentEncodingEnum.HEX
             }
         }
     }

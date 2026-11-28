@@ -1,0 +1,5 @@
+# TCP segment whose options have lengths that do not fit their kind: MSS with length 6, Timestamp with
+# length 8 (both decoded as {kind, data} with an error), then kind 254 with length 9, past the end of the
+# options area (kept as optionsTrailing with an error), and a 4-octet payload. Built via the codec;
+# tshark 4.6.9 reports the same three option-length problems.
+0200000000020200000000010800450000400000400040063d00c0a8010acb007105c7381f90000003e900001389a01801f60ba50000020605b400000808000000010000fe09aabb0000deadbeef
