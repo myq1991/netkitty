@@ -3,6 +3,108 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.10.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.9.0...@netkitty/codec@2.10.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **codec:** apply a form's default message only to that form ([e205d1d](https://github.com/myq1991/netkitty/commit/e205d1d187348e56b5aa396d02f58ad23aaf082f))
+* **codec:** build every layer the editor offers from defaults that re-decode ([a63e45f](https://github.com/myq1991/netkitty/commit/a63e45f4435c681118e7947b2d28ed31754e30d1))
+* **codec:** match EtherType payloads under every parent that carries one ([4286457](https://github.com/myq1991/netkitty/commit/42864579478ca45b31241a26a08bf712123a80b1))
+* **codec:** reject IPv6 Hop-by-Hop options beyond a 2048-octet header ([9c2e4fc](https://github.com/myq1991/netkitty/commit/9c2e4fc71020df09866a284b9128f72d9bd9fe44))
+
+
+### Upgrade note
+
+- **Decode changes where a header selected by an EtherType sits under a parent other than Ethernet:**
+  802.1Q, HSR, SNAP, GRE or GENEVE. Such frames used to end in `raw`; they now decode as the header they
+  carry, for example PROFINET or EtherCAT behind a VLAN tag, or ARP and GOOSE inside GRE.
+  None of the fixtures or the local captures (2.68 million frames) has such a frame, and they all decode
+  exactly as before.
+- **Encode changes only for input that leaves fields out.** Decode → encode is unchanged.
+  - A layer built from defaults is now a minimal valid message.
+  - Input that names a message form keeps that form. For example, a PostgreSQL Sync, a LISP
+    Map-Register type, an SSH binary packet or a SOCKS5 message with `data` encode exactly as before.
+  - Input that gives only part of a message now gets the rest from its default:
+    - Teredo with only an indication header gets a bubble as its IPv6 payload;
+    - DHCP failover with only a `type` gets the rest of its header (payload offset, time, transaction
+      id), and with only a `payload` gets `type` 11 (CONTACT);
+    - collectd with only a `trailer` gets a Host part;
+    - GELF with `form: 'uncompressed'` and no `message` gets a message;
+    - LISP with `type` 1 and no `message` gets a Map-Request.
+  - Several messages that used to default to `''` now default to a message: Telnet, Memcached, STOMP,
+    Finger, WHOIS, Ident, Gopher and rlogin. SOCKS5 `nMethods` and `methods` now default to 1 and
+    `00`.
+- **IPv6 Hop-by-Hop options that do not fit a 2048-octet header now fail validation.**
+
+### Behaviour changes (check before upgrading)
+
+#### EtherType payloads match under every parent that carries an EtherType
+- **Before,** most headers selected by an EtherType matched only directly on Ethernet (an explicit
+  `eth` parent check) or read the parent's `etherType` field, which GRE and GENEVE name `protocolType`.
+  Under any other parent they fell to `raw`, although decode had dispatched to them and the editor's
+  layer graph offers them there.
+- **Affected headers:** PROFINET RT, EtherCAT, EAPOL, LACP, Marker, LLDP, MACsec, FCoE, Sercos III,
+  Wake-on-LAN, MPLS, PTP, POWERLINK, PPPoE, HSR, 802.1Q, ARP, GOOSE, Sampled Values, IPv4 and IPv6.
+- **Now** `BaseHeader.prevEtherType()` reads the field the parent declares for the `ethertype` demux
+  namespace. That is the declaration decode dispatches by, and every one of these headers matches with
+  it. IPv4's special case for GRE/GENEVE is folded in.
+
+#### Every layer the editor offers re-decodes when built from defaults
+- **Before,** 116 of the 363 parent → child edges that `allowedNextLayers` offers did not come back as
+  the same layer when the child was built from defaults alone. 63 of them were the EtherType cases above.
+  (One more, AH → OSPFv3, failed only because it was listed without the stack above: OSPFv3 runs over
+  IPv6.)
+- **LLDP** now defaults to the mandatory IEEE 802.1AB TLVs: Chassis ID, Port ID, TTL 120 and End.
+  **MPLS** now defaults to one bottom-of-stack entry (label 16, TTL 64). Both used to write no bytes.
+  An MPLS stack with nothing after it is still incomplete; tshark reads it as malformed until a payload
+  layer follows.
+- **39 application headers** whose verbatim message or payload was empty now default to a minimal
+  valid message that their decoder recognizes. tshark 4.6.9 reads every one with no malformed-packet or
+  error-level expert info (GELF, StatsD and BSAP-IP, which it does not dissect on those ports, as data):
+  - HTTP `GET / HTTP/1.1` with a Host header; RTSP and SIP `OPTIONS` (SIP with the headers RFC 3261
+    requires); SSDP `M-SEARCH`.
+  - FTP `USER anonymous`, SMTP `EHLO localhost`, POP3 `CAPA`, IMAP `a001 CAPABILITY`, NNTP
+    `CAPABILITIES`, IRC `NICK`.
+  - Redis `PING`, NATS `PING`, Memcached `version`, STOMP 1.2 `CONNECT`, XMPP stream header.
+  - Telnet `IAC DO SUPPRESS-GO-AHEAD`; RFB `RFB 003.008`; rsync `@RSYNCD: 31.0`; a Git
+    `git-upload-pack` pkt-line.
+  - Finger, Gopher, WHOIS, Ident, LPD and rlogin queries.
+  - StatsD counter, GELF 1.1 message, collectd Host part, MGCP `AUEP`, Megaco `AuditValue`,
+    WS-Discovery `Probe`.
+  - Teredo bubble, a LISP Map-Request, a DHCP failover `CONTACT`, a PostgreSQL 3.0 startup message,
+    the SSH identification line, the SOCKS5 no-authentication greeting.
+  - Syslog: `<13>1 - localhost netkitty - - - netkitty`, written when both `pri` and `message` are left
+    out. It is not a schema default, because a datagram decoded without a PRI has no `pri`.
+  - SSH and SOCKS5: the identification line and the greeting, when the form (`isIdentification`,
+    `messageType`) is left out and no field of the other form (`data`, `packetLength`) is given.
+  - PostgreSQL: the startup body, for a startup message only. LISP: the Map-Request bytes, when
+    `type` is 1 or left out.
+  - BSAP-IP: one zero octet, since its layout is not public.
+- **`allowedNextLayers` now hints a child keyed several times in a namespace with the key the child
+  lists first.**
+  - SMB1 is now offered on TCP 445 instead of 139, where NBSS claims the bytes first.
+  - RTCP is now offered on UDP 5005 instead of 5007.
+  - No other hint changed.
+- **`allowedNextLayers` used with the stack above (`ancestors`), as an editor uses it:** every edge now
+  decodes back as the same layer, and the default-built packet re-encodes byte for byte.
+
+#### Rules a schema cannot state
+- **`BaseHeader.inputIssues()` is new.** A header can use it to state a rule that its schema cannot
+  express, such as a total over items. `validate()` runs it after the schema passes and reports a
+  failure as a `CodecSchemaValidateError` at the field's path. `keyword` and `params` name the rule in
+  place of Ajv's.
+- **IPv6 Hop-by-Hop uses it.** Its 8-bit Hdr Ext Len counts 8-octet units less one, so the header is at
+  most 2048 octets.
+  - Options that make it longer now fail at `items`, with keyword `maxHeaderLength` and the message
+    `must fit a header of at most 2048 octets (these options make N)`.
+  - Before, the length wrapped and the bytes were wrong; the error `Options too large…` was recorded
+    and is no longer produced.
+
+
+
+
+
 # [2.9.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.8.0...@netkitty/codec@2.9.0) (2026-11-28)
 
 

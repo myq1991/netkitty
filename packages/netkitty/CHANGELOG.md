@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.10.0](https://github.com/myq1991/netkitty/compare/netkitty@2.9.0...netkitty@2.10.0) (2026-11-28)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.10.0 and @netkitty/analysis 2.10.0.
+  - `netkitty/codec` decodes headers selected by an EtherType under every parent that carries one
+    (802.1Q, HSR, SNAP, GRE, GENEVE), where they used to end in `raw`.
+  - Every layer the editor's layer graph offers, built from defaults, is now a minimal message that
+    decodes back as that layer.
+  - IPv6 Hop-by-Hop options beyond a 2048-octet header fail validation.
+
+  See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.9.0](https://github.com/myq1991/netkitty/compare/netkitty@2.8.0...netkitty@2.9.0) (2026-11-28)
 
 ### Dependencies

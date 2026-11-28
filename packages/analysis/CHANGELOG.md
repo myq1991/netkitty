@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.10.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.9.0...@netkitty/analysis@2.10.0) (2026-11-28)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.10.0. The analysis API is unchanged. Decoded `Frame.layers` change in one
+  case: a header selected by an EtherType under 802.1Q, HSR, SNAP, GRE or GENEVE used to end in `raw`,
+  and is now the header it carries (PROFINET behind a VLAN tag, ARP or GOOSE in GRE, …). Every local
+  capture decodes as before. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.9.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.8.0...@netkitty/analysis@2.9.0) (2026-11-28)
 
 ### Dependencies
