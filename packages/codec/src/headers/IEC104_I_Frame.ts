@@ -70,6 +70,34 @@ export class IEC104_I_Frame extends BaseHeader {
         120: 6, 121: 7, 122: 4, 123: 5, 124: 4, 126: 13, 127: 16
     }
 
+    //The messageTypeId of each information object variant, in the order of IOA.items.anyOf: the i-th
+    //variant is the information object of type IOA_VARIANT_TYPES[i].
+    static readonly #IOA_VARIANT_TYPES: number[] = [
+        1, 3, 5, 7, 9, 11, 13, 15, 20, 21,
+        30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+        45, 46, 47, 48, 49, 50, 51,
+        58, 59, 60, 61, 62, 63, 64,
+        70,
+        100, 101, 102, 103, 104, 105, 107,
+        110, 111, 112, 113,
+        120, 121, 122, 123, 124, 125, 126, 127
+    ]
+
+    /**
+     * One standard (draft-07) if/then per type with a variant: a frame's information objects must match
+     * the variant of its messageTypeId. Their items carry no discriminator, so without it an object that
+     * failed its own type's variant was accepted by any other variant it fitted, and written wrong
+     * (M_ST_TB_1 VTI 500 as 116). `type` in the `if` lets Ajv coerce a messageTypeId given as a string
+     * before comparing (the `allOf` is evaluated before `properties`); `required` keeps a frame without
+     * one from taking every condition. A type without a variant is checked against the anyOf only.
+     */
+    static #objectsOfType(): ProtocolFieldJSONSchema[] {
+        return IEC104_I_Frame.#IOA_VARIANT_TYPES.map((typeId: number, variant: number): ProtocolFieldJSONSchema => ({
+            if: {properties: {messageTypeId: {type: 'integer', const: typeId}}, required: ['messageTypeId']},
+            then: {properties: {IOA: {items: {$ref: `#/properties/IOA/items/anyOf/${variant}`}}}}
+        }))
+    }
+
     /** VTI's value (IEC 60870-5-101 7.2.6.5): a 7-bit two's complement integer, −64 to 63. */
     static #signed7(value: number): number {
         return value >= 64 ? value - 128 : value
@@ -707,7 +735,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //标量化测量值 M_ME_NB_1 : SVA + QDS
                         {
                             type: 'object',
-                            label: 'Measured Value, Normalized Value Without Time Tag',
+                            label: 'Measured Value, Scaled Value Without Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1023,7 +1051,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的双点信息 M_DP_TB_1 : DIQ + CP56Time2a
                         {
                             type: 'object',
-                            label: 'Single-point Information With CP56Time2a Time Tag',
+                            label: 'Double-point Information With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1127,7 +1155,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的步位置信息 M_ST_TB_1 : VTI + QDS + CP56Time2a
                         {
                             type: 'object',
-                            label: 'Single-point Information With CP56Time2a Time Tag',
+                            label: 'Step Position Information With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1243,7 +1271,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的32比特串 M_BO_TB_1 : BSI + QDS + CP56Time2a
                         {
                             type: 'object',
-                            label: 'Single-point Information With CP56Time2a Time Tag',
+                            label: 'Bitstring Of 32 Bits With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1353,7 +1381,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的归一化测量值 M_ME_TD_1 = NVA + QDS +CP56Time2a
                         {
                             type: 'object',
-                            label: 'Single-point Information With CP56Time2a Time Tag',
+                            label: 'Measured Value, Normalized Value With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1463,7 +1491,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的标量化测量值 M_ME_TE_1 = SVA + QDS +CP56Time2a
                         {
                             type: 'object',
-                            label: 'Single-point Information With CP56Time2a Time Tag',
+                            label: 'Measured Value, Scaled Value With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1573,7 +1601,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的浮点型测量值 M_ME_TF_1 = IEEE STD 754 + QDS +CP56Time2a
                         {
                             type: 'object',
-                            label: 'Single-point Information With CP56Time2a Time Tag',
+                            label: 'Measured Value, Short Floating Point Value With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1681,7 +1709,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的累计值 M_IT_TB_1 = BCR + CP56Time2a
                         {
                             type: 'object',
-                            label: 'Single-point Information With CP56Time2a Time Tag',
+                            label: 'Integrated Total With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -1797,7 +1825,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Event State',
                                     minimum: 0,
-                                    maximum: 4
+                                    maximum: 3
                                 },
                                 EI: {
                                     type: 'number',
@@ -1913,7 +1941,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'General Start',
                                     minimum: 0,
-                                    maximum: 4
+                                    maximum: 1
                                 },
                                 SL1: {
                                     type: 'number',
@@ -2057,9 +2085,9 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 GC: {
                                     type: 'number',
-                                    label: 'General Start',
+                                    label: 'General Command To Output Circuit',
                                     minimum: 0,
-                                    maximum: 4
+                                    maximum: 1
                                 },
                                 CL1: {
                                     type: 'number',
@@ -2225,7 +2253,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Double Command State',
                                     minimum: 0,
-                                    maximum: 4
+                                    maximum: 3
                                 },
                                 QU: {
                                     type: 'number',
@@ -2257,7 +2285,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Status Information Of The Step Command',
                                     minimum: 0,
-                                    maximum: 4
+                                    maximum: 3
                                 },
                                 QU: {
                                     type: 'number',
@@ -2295,7 +2323,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Qualifier Of Set-point Command',
                                     minimum: 0,
-                                    maximum: 63
+                                    maximum: 127
                                 },
                                 S_OR_E: {
                                     type: 'integer',
@@ -2327,7 +2355,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Qualifier Of Set-point Command',
                                     minimum: 0,
-                                    maximum: 63
+                                    maximum: 127
                                 },
                                 S_OR_E: {
                                     type: 'integer',
@@ -2357,7 +2385,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'integer',
                                     label: 'Qualifier Of Set-point Command',
                                     minimum: 0,
-                                    maximum: 63
+                                    maximum: 127
                                 },
                                 S_OR_E: {
                                     type: 'integer',
@@ -2371,7 +2399,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //32比特串 C_BO_NA_1 = BSI
                         {
                             type: 'object',
-                            label: 'Bitstring Of 32 Bits Without Time Tag',
+                            label: 'Bitstring Of 32 Bits Command Without Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -2495,7 +2523,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Double Command State',
                                     minimum: 0,
-                                    maximum: 4
+                                    maximum: 3
                                 },
                                 QU: {
                                     type: 'number',
@@ -2587,7 +2615,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Status Information Of The Step Command',
                                     minimum: 0,
-                                    maximum: 4
+                                    maximum: 3
                                 },
                                 QU: {
                                     type: 'number',
@@ -2685,7 +2713,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Qualifier Of Set-point Command',
                                     minimum: 0,
-                                    maximum: 63
+                                    maximum: 127
                                 },
                                 S_OR_E: {
                                     type: 'integer',
@@ -2777,7 +2805,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Qualifier Of Set-point Command',
                                     minimum: 0,
-                                    maximum: 63
+                                    maximum: 127
                                 },
                                 S_OR_E: {
                                     type: 'integer',
@@ -2867,7 +2895,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                     type: 'number',
                                     label: 'Qualifier Of Set-point Command',
                                     minimum: 0,
-                                    maximum: 63
+                                    maximum: 127
                                 },
                                 S_OR_E: {
                                     type: 'integer',
@@ -2941,7 +2969,7 @@ export class IEC104_I_Frame extends BaseHeader {
                         //带时标CP56time2a的32比特串 C_BO_TA_1 = BSI + CP56Time2a
                         {
                             type: 'object',
-                            label: 'Bitstring Of 32 Bits With CP56Time2a Time Tag',
+                            label: 'Bitstring Of 32 Bits Command With CP56Time2a Time Tag',
                             properties: {
                                 address: {
                                     type: 'integer',
@@ -7663,7 +7691,8 @@ export class IEC104_I_Frame extends BaseHeader {
                 label: 'Trailing Octets'
             }
 
-        }
+        },
+        allOf: IEC104_I_Frame.#objectsOfType()
     }
     public id: string = 'IEC104_I_Frame'
     //IEC 104 rides tcp:2404 (IEC 60870-5-104). Fast-path bucket + heuristicFallback (its match() also

@@ -132,8 +132,10 @@ declaration plays four parts at once:
    and `anyOf` + `const` discriminators describe how a form should render each field. An item variant
    requires its discriminator (`option` of a TCP option, `dataType` of a GOOSE `allData` item, `type` of
    a Hop-by-Hop option), so an item is validated against the variant it names and no other; a TCP
-   option without a named variant is `{kind, data}` and has no `option`. (IEC 104 information objects
-   take their variant from the frame's `messageTypeId` and are not yet checked against it.) Three optional
+   option without a named variant is `{kind, data}` and has no `option`. IEC 104 information objects
+   carry no discriminator: the frame's `messageTypeId` selects their variant through one standard
+   (draft-07) `if`/`then` per type in the frame schema's `allOf`, so each object is checked against its
+   own type's variant (`IOA[i].VTI`, say), and a `messageTypeId` given as a string still selects it. Three optional
    annotations tell an editor how `encode` treats a field (annotation only — Ajv ignores them):
    - `readOnly: true` — encode ignores the value, so editing it never changes the bytes (display-only
      projections such as HTTP `method`/`statusCode` or CMS `serviceDataDecoded`, decoded from a

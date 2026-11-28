@@ -11,7 +11,7 @@ import {LoadPacket} from '../lib/Fixtures'
 type VariantSite = {layerId: string, keys: string[], node: any, root: any}
 
 //The layers whose item variants are chosen by a field outside the item (IEC 104 information objects,
-//by messageTypeId): an item there is not checked against one variant, see the todo test below.
+//by messageTypeId): checked frame by frame in the IEC 104 test below.
 const SELECTED_OUTSIDE_THE_ITEM: string[] = ['IEC104_I_Frame']
 
 function Resolve(root: any, node: any): any {
@@ -211,15 +211,60 @@ test('TCP options: the reported path and keyword are those of the offending fiel
     }
 })
 
-// IEC 104 information objects carry no discriminator: messageTypeId, a field of the frame, decides the
-// variant, and an item that fails its type's variant is accepted by any other variant it fits (M_ST_TB_1
-// VTI 500 is written as 116). Remove the todo once the objects are validated by messageTypeId.
-test('known gap: an IEC 104 information object is validated against the variant of its messageTypeId', {todo: true}, async (): Promise<void> => {
+//The typeId → variant conditions IEC104_I_Frame publishes: [typeId, variant index].
+function TypedVariants(schema: any): [number, number][] {
+    return (schema.allOf as any[]).map((condition: any): [number, number] => [condition.if.properties.messageTypeId.const, Number(condition.then.properties.IOA.items.$ref.split('/').pop())])
+}
+
+// IEC 104 information objects carry no discriminator: the frame's messageTypeId selects the variant,
+// through one standard if/then per type at the frame. Each type's object is checked against its own
+// variant only (an object that fails it used to be accepted by any other variant it fitted, so M_ST_TB_1
+// VTI 500 was written as 116), and the variant is the one decode produces for that type.
+test('every IEC 104 information object is validated against the variant of its messageTypeId, at its field', async (): Promise<void> => {
     const codec: Codec = new Codec()
-    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('iec104/i-frame-st-tb-cp56').buffer)
-    const index: number = decoded.findIndex((layer: CodecDecodeResult): boolean => layer.id === 'IEC104_I_Frame' && layer.data.messageTypeId === 32)
-    const inputs: CodecEncodeInput[] = decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: structuredClone(layer.data)}))
-    inputs[index].data.IOA[0].VTI = 500
-    const error: CodecSchemaValidateError | undefined = await Rejection(codec, inputs)
-    assert.deepStrictEqual([error?.layerIndex, error?.path], [index, 'IOA[0].VTI'])
+    const schema: any = codec.CODEC_SCHEMAS.find((codecSchema: {id: string}): boolean => codecSchema.id === 'IEC104_I_Frame')!.schema
+    const variants: any[] = schema.properties.IOA.items.anyOf
+    const typed: [number, number][] = TypedVariants(schema)
+    assert.deepStrictEqual(typed.map(([, variant]: [number, number]): number => variant), variants.map((_: any, index: number): number => index), 'one condition per variant, in order')
+    const labels: string[] = variants.map((variant: any): string => variant.label)
+    assert.deepStrictEqual(labels.filter((label: string, index: number): boolean => labels.indexOf(label) !== index), [], 'variant labels are unique')
+    const tcp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {protocol: 6}}, {id: 'tcp', data: {dstport: 2404}}]
+    const frame: (typeId: number, item: any) => CodecEncodeInput[] = (typeId: number, item: any): CodecEncodeInput[] => [...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: typeId, causeOfTransmission: 6, asduAddressField: 1, IOA: [item]}}]
+    const failures: string[] = []
+    let checked: number = 0
+    for (const [typeId, index] of typed) {
+        const variant: any = variants[index]
+        const item: any = Valid(schema, variant)
+        for (const [field, node] of Object.entries(variant.properties as Record<string, any>)) if (node.hidden) delete item[field]
+        if (item.Segment !== undefined) item.LOS = item.Segment.length / 2
+        const name: string = `type ${typeId} (${variant.label})`
+        try {
+            const {packet}: {packet: Buffer} = await codec.encode(frame(typeId, item))
+            const decoded: CodecDecodeResult | undefined = (await codec.decode(packet)).find((layer: CodecDecodeResult): boolean => layer.id === 'IEC104_I_Frame')
+            const fields: string = Object.keys(decoded?.data.IOA?.[0] ?? {}).sort().join(',')
+            if (fields !== Object.keys(item).sort().join(',')) failures.push(`${name}: decode gives {${fields}}, the variant has {${Object.keys(item).sort().join(',')}}`)
+        } catch (e) {
+            failures.push(`${name}: a valid object is rejected: ${(e as Error).message}`)
+            continue
+        }
+        for (const [field, node] of Object.entries(variant.properties as Record<string, any>)) {
+            if (node.readOnly || node.const !== undefined) continue
+            for (const [what, value] of Breaks(schema, node)) {
+                checked++
+                const error: CodecSchemaValidateError | undefined = await Rejection(codec, frame(typeId, {...structuredClone(item), [field]: value}))
+                if (!error) failures.push(`${name}.${field} ${what}: accepted`)
+                else if (error.layerIndex !== 3 || !error.path.startsWith(`IOA[0].${field}`)) failures.push(`${name}.${field} ${what}: reported at ${error.layerIndex}/${error.path}`)
+            }
+        }
+    }
+    assert.ok(checked > 1500, `only ${checked} field values checked`)
+    assert.deepStrictEqual(failures, [])
+    //A messageTypeId given as a string is converted before the type's variant is chosen.
+    const step: any = {address: 1, VTI: 500, T: 0, OV: 0, BL: 0, SB: 0, NT: 0, IV: 0}
+    const asString: CodecSchemaValidateError | undefined = await Rejection(codec, [...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: '5', causeOfTransmission: 6, asduAddressField: 1, IOA: [step]}}])
+    assert.deepStrictEqual([asString?.path, asString?.message], ['IOA[0].VTI', 'must be <= 63'])
+    //An object of another type's variant is rejected; a type without a variant is checked by the anyOf only.
+    const doublePoint: CodecSchemaValidateError | undefined = await Rejection(codec, frame(1, {address: 1, DPI: 2, BL: 0, SB: 0, NT: 0, IV: 0}))
+    assert.deepStrictEqual([doublePoint?.path, doublePoint?.message], ['IOA[0].SPI', 'must have required property \'SPI\''])
+    assert.strictEqual(await Rejection(codec, frame(200, {address: 1, SPI: 1, BL: 0, SB: 0, NT: 0, IV: 0})), undefined)
 })
