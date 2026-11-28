@@ -3,6 +3,93 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.8.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.7.0...@netkitty/codec@2.8.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **codec:** decode IEC 104 VTI as a signed value ([7efed8c](https://github.com/myq1991/netkitty/commit/7efed8c3812597fe9382b8a78cc0ceabb50216e0))
+* **codec:** validate IEC 104 information objects by messageTypeId ([9b19271](https://github.com/myq1991/netkitty/commit/9b192716f049b31fa2bd1311693ad27c7e6fb7f4))
+* **codec:** write Hop-by-Hop options with a one-octet length ([26650e1](https://github.com/myq1991/netkitty/commit/26650e14e3b340048f7bf3e8fbb40e3bd70f8d3c))
+
+
+### Upgrade note
+
+- **Encode now validates each IEC 104 information object against the variant of its frame's
+  `messageTypeId`.** Every object decode produces passes:
+  - the fixtures;
+  - the local capture;
+  - random object octets of all 55 types.
+- **One decoded value changes.** VTI (M_ST_NA_1, M_ST_TB_1) is signed, as the standard and Wireshark
+  have it: `0x40`–`0x7f` now decode as −64…−1 instead of 64…127. A template saved with a VTI of 64–127
+  now fails validation (`must be <= 63`). Give the signed value (value − 128), or import it again.
+- **Hop-by-Hop options with a value of 128 octets or more are now written correctly.**
+
+### Behaviour changes (check before upgrading)
+
+#### IEC 104 information objects are validated by `messageTypeId`
+- **How it works:** the `IEC104_I_Frame` schema has a root `allOf` with one standard (draft-07)
+  `if`/`then` per type. When `messageTypeId` is N, every `IOA` item must match N's variant (a `$ref` to
+  `IOA.items.anyOf[i]`).
+  - A consumer that compiles the published schema with its own Ajv (draft-07, Ajv 6 included) gets the
+    check without registering anything.
+  - The `if` declares `type: 'integer'`, so a `messageTypeId` given as a string is converted before it
+    is compared.
+- **Before:** the objects carry no discriminator, so an object that failed its own type's variant was
+  accepted by any other variant it fitted. Encode then wrote it wrong, with no error. About 240 fields of
+  23 types were affected, for example:
+  - M_ST_TB_1: VTI 500 was written as 116, T 3 as 1, OV 2 as 0, Minutes 99 as 35;
+  - M_BO_NA_1: BSI 2^33 was written as 0.
+
+  These now fail validation at `IOA[i].<field>`.
+- **An object shaped for another type** (a double-point object in a single-point frame, say) now fails
+  on the field it lacks (`must have required property 'SPI'`). Before, encode wrote that field as 0, with
+  no error.
+- **A `messageTypeId` with no variant** is still checked against the `anyOf` only.
+- **The check needs the whole frame.** Validating the `IOA` array on its own, against
+  `IOA.items`, still accepts an object through any variant it fits, as before.
+
+#### IEC 104 ranges match the bits
+- DCS (C_DC_NA_1, C_DC_TA_1), RCS (C_RC_NA_1, C_RC_TA_1) and ES (M_EP_TD_1) are two bits. Their
+  maximum is now 3 instead of 4; a 4 used to be written as 0.
+- GS (M_EP_TE_1) and GC (M_EP_TF_1) are one bit. Their maximum is now 1 instead of 4; 2 to 4 used to be
+  written as 0 or 1.
+- QL (C_SE_NA_1/NB_1/NC_1, C_SE_TA_1/TB_1/TC_1) is seven bits. Its maximum is now 127 instead of 63.
+  Decode produced 64–127. For C_SE_NB_1 and C_SE_NC_1 that failed to re-encode; the other four types
+  were accepted only through the gap closed above.
+
+#### IEC 104 VTI decodes signed
+- VTI is a 7-bit two's complement value from −64 to 63 (IEC 60870-5-101 7.2.6.5). That is what the
+  schema always declared and what Wireshark shows: `0x7f` is −1.
+- Before, decode read it unsigned (`0x7f` as 127), a value its own schema did not allow. Encode
+  already wrote −64…−1 as `0x40`…`0x7f`, and still does.
+
+#### IEC 104 labels
+- These variant labels were copies of another variant's and are now their own:
+  - M_ME_NB_1: Scaled Value;
+  - M_DP_TB_1, M_ST_TB_1, M_BO_TB_1, M_ME_TD_1, M_ME_TE_1, M_ME_TF_1 and M_IT_TB_1: they were all
+    labelled "Single-point Information With CP56Time2a Time Tag";
+  - C_BO_NA_1 and C_BO_TA_1: now labelled as commands.
+- GC's label is now "General Command To Output Circuit"; it read "General Start".
+- All 55 variant labels are distinct.
+
+#### Hop-by-Hop options
+- **Each option is now written as type, one length octet, then the value** (RFC 8200 §4.2).
+  - Before, a BER TLV writer gave a value of 128 octets or more a multi-octet length, with no error:
+    PadN n 128 was written as `01 81 80 …`.
+  - A long option decoded from a packet therefore did not re-encode.
+- **Value limits.** A value can now be at most 255 octets:
+  - PadN `n` is 0–255;
+  - MPL `value`, DFF `message`, SMF_DPD `hash` and Custom `data` are at most 510 hex digits.
+- **SMF_DPD `hash` is declared hex.** Decode emits it as hex and encode reads it as hex, but it was
+  declared utf8, so a value that was not hex was written wrong with no error.
+- **Oversized headers are reported.** Options that make the header longer than 2048 octets now record
+  `Options too large…`. The 8-bit Hdr Ext Len still wraps.
+
+
+
+
+
 # [2.7.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.6.0...@netkitty/codec@2.7.0) (2026-11-28)
 
 

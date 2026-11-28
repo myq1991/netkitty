@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.8.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.7.0...@netkitty/analysis@2.8.0) (2026-11-28)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.8.0. The analysis API is unchanged.
+  - In decoded `Frame.layers`, one value changes: IEC 104 VTI (M_ST_NA_1, M_ST_TB_1) now decodes
+    signed, so `0x40`–`0x7f` are −64…−1 instead of 64…127.
+  - Every other decoded value of the local captures is as before.
+
+  See the @netkitty/codec changelog for the encode-side checks.
+
+
+
+
+
 # [2.7.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.6.0...@netkitty/analysis@2.7.0) (2026-11-28)
 
 ### Dependencies

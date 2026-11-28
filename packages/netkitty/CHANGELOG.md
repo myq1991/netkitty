@@ -3,6 +3,24 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.8.0](https://github.com/myq1991/netkitty/compare/netkitty@2.7.0...netkitty@2.8.0) (2026-11-28)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.8.0 and @netkitty/analysis 2.8.0.
+  - `netkitty/codec` validates each IEC 104 information object against the variant of its frame's
+    `messageTypeId`, through a standard `if`/`then` in the published schema. A value its type does not
+    allow now fails at `IOA[i].<field>` instead of being written wrong.
+  - IEC 104 VTI now decodes signed (−64…63).
+  - IEC 104 DCS/RCS/ES/GS/GC/QL ranges now match their bits.
+  - Hop-by-Hop options with values of 128 octets or more are now written with a one-octet length.
+
+  See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.7.0](https://github.com/myq1991/netkitty/compare/netkitty@2.6.0...netkitty@2.7.0) (2026-11-28)
 
 ### Dependencies
