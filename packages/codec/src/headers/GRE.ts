@@ -105,6 +105,20 @@ export class GRE extends BaseHeader {
                     type: 'string', label: 'Protocol Type', contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: GRE): void { this.instance.protocolType.setValue(BufferToHex(this.readBytes(2, 2))) },
                     encode: function (this: GRE): void {
+                        if (this.instance.protocolType.isUndefined()) {
+                            //Left out with nothing to infer from: 0x6558 (Transparent Ethernet Bridging) when an
+                            //Ethernet frame follows, else 0x88B5, the IEEE 802 Local Experimental EtherType, so a
+                            //GRE header with no inner packet does not announce one.
+                            this.writeBytes(2, HexToBuffer('6558'))
+                            this.addPostPacketEncodeHandler((): void => {
+                                const index: number = this.codecModules.indexOf(this)
+                                const next: string | undefined = index >= 0 ? this.codecModules[index + 1]?.id : undefined
+                                const hex: string = next === 'eth' ? '6558' : '88b5'
+                                this.instance.protocolType.setValue(hex)
+                                this.writeBytes(2, HexToBuffer(hex))
+                            })
+                            return
+                        }
                         const hex: string = this.instance.protocolType.getValue('0800')
                         this.writeBytes(2, HexToBuffer(hex.padStart(4, '0').slice(-4)))
                     }
@@ -123,16 +137,30 @@ export class GRE extends BaseHeader {
                         const hasKey: boolean = !!this.instance.flags.key.getValue()
                         const hasSeq: boolean = !!this.instance.flags.sequence.getValue()
                         let offset: number = 4
-                        if (hasChecksum && offset + 4 <= available) {
+                        //Encode writes every field the flags announce, so one missing from the bytes cannot
+                        //come back as captured.
+                        if (hasChecksum && offset + 4 > available) {
+                            this.recordError(this.instance.checksum.getPath(), `The C flag announces a 4-octet checksum and reserved field, ${available - offset} present`)
+                            return
+                        }
+                        if (hasChecksum) {
                             this.instance.checksum.setValue(BufferToUInt16(this.readBytes(offset, 2)))
                             this.instance.reserved1.setValue(BufferToHex(this.readBytes(offset + 2, 2)))
                             offset += 4
                         }
-                        if (hasKey && offset + 4 <= available) {
+                        if (hasKey && offset + 4 > available) {
+                            this.recordError(this.instance.keyValue.getPath(), `The K flag announces a 4-octet key, ${available - offset} present`)
+                            return
+                        }
+                        if (hasKey) {
                             this.instance.keyValue.setValue(BufferToHex(this.readBytes(offset, 4)))
                             offset += 4
                         }
-                        if (hasSeq && offset + 4 <= available) {
+                        if (hasSeq && offset + 4 > available) {
+                            this.recordError(this.instance.sequenceNumber.getPath(), `The S flag announces a 4-octet sequence number, ${available - offset} present`)
+                            return
+                        }
+                        if (hasSeq) {
                             this.instance.sequenceNumber.setValue(BufferToUInt32(this.readBytes(offset, 4)))
                             offset += 4
                         }

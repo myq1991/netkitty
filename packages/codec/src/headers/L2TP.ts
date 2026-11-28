@@ -149,13 +149,23 @@ export class L2TP extends BaseHeader {
                             //L2TP Length counts the whole message from the flags byte; bound the AVP walk.
                             if (length >= 6 && length <= available) msgEnd = length
                         }
-                        if (offset + 2 <= available) { this.instance.tunnelId.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2 }
-                        if (offset + 2 <= available) { this.instance.sessionId.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2 }
-                        if (hasSeq) {
-                            if (offset + 2 <= available) { this.instance.ns.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2 }
-                            if (offset + 2 <= available) { this.instance.nr.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2 }
+                        //Encode writes the Tunnel and Session IDs and every field the flags announce, so one
+                        //missing from the bytes cannot come back as captured.
+                        const missing: (node: any, label: string) => void = (node: any, label: string): void => {
+                            this.recordError(node.getPath(), `${label} needs 2 octets, ${Math.max(0, available - offset)} present`)
                         }
-                        if (hasOffset && offset + 2 <= available) {
+                        if (offset + 2 > available) return missing(this.instance.tunnelId, 'Tunnel ID')
+                        this.instance.tunnelId.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2
+                        if (offset + 2 > available) return missing(this.instance.sessionId, 'Session ID')
+                        this.instance.sessionId.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2
+                        if (hasSeq) {
+                            if (offset + 2 > available) return missing(this.instance.ns, 'Ns')
+                            this.instance.ns.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2
+                            if (offset + 2 > available) return missing(this.instance.nr, 'Nr')
+                            this.instance.nr.setValue(BufferToUInt16(this.readBytes(offset, 2))); offset += 2
+                        }
+                        if (hasOffset && offset + 2 > available) return missing(this.instance.offsetSize, 'Offset Size')
+                        if (hasOffset) {
                             const offsetSize: number = BufferToUInt16(this.readBytes(offset, 2))
                             this.instance.offsetSize.setValue(offsetSize)
                             offset += 2

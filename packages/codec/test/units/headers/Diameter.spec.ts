@@ -125,3 +125,17 @@ test('Diameter AVP without the V flag omits Vendor-Id and round-trips exactly', 
     assert.strictEqual(diameter.avps[0].padding, '', 'no padding needed (12 % 4 == 0)')
     assert.strictEqual((await codec.encode(decoded)).packet.toString('hex'), packet.toString('hex'))
 })
+
+// An AVP with no data and no padding (8 octets, or 12 with a Vendor-Id) is part of the message, also as
+// the last one: nothing of it is left to a raw layer after the message.
+test('Diameter AVPs without data, last included, re-decode inside the message', async (): Promise<void> => {
+    const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {srcport: 40000, dstport: 3868}}, {id: 'diameter', data: {
+        version: 1, commandFlags: 0x80, commandCode: 257, applicationId: 0, hopByHopId: 1, endToEndId: 1,
+        avps: [{code: 264, flags: 0x40, data: Buffer.from('a.example').toString('hex')}, {code: 1, flags: 0x80, vendorId: 10415, data: ''}, {code: 2, flags: 0, data: ''}]
+    }}])
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(packet)
+    AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'diameter'])
+    const diameter: any = Layer(decoded, 'diameter').data
+    assert.deepStrictEqual(diameter.avps.map((avp: any): number => avp.length), [17, 12, 8])
+    assert.strictEqual(diameter.messageLength, 20 + 20 + 12 + 8)
+})

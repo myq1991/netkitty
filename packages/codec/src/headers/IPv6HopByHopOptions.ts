@@ -167,6 +167,8 @@ export class IPv6HopByHopOptions extends BaseHeader {
         //with another size is kept as a Custom item: the typed item's schema would reject its value.
         const fixedLength: number | undefined = FIXED_OPTION_LENGTHS[type]
         if (fixedLength !== undefined && valueHex.length !== fixedLength * 2) return {type: type, data: valueHex}
+        //PadN with non-zero padding is kept as a Custom item too: a PadN item writes zeros.
+        if (type === 0x01 && /[^0]/.test(valueHex)) return {type: type, data: valueHex}
         switch (type) {
             case 0x01: return {type: Type.PadN, n: length}
             case 0x04: return {type: Type.Tunnel_Encapsulation_Limit, limit: HexToUInt8(valueHex)}
@@ -210,7 +212,8 @@ export class IPv6HopByHopOptions extends BaseHeader {
                     this.instance.nxt.setValue(BufferToUInt8(this.readBytes(0, 1)))
                 },
                 encode: (): void => {
-                    const nxt: number = this.instance.nxt.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //Left out with nothing after it to infer from: 59, No Next Header (RFC 8200 4.7)
+                    const nxt: number = this.instance.nxt.getValue(59, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.instance.nxt.setValue(nxt)
                     this.writeBytes(0, UInt8ToBuffer(nxt))
                 }
@@ -531,9 +534,17 @@ export class IPv6HopByHopOptions extends BaseHeader {
                             p += 1
                             continue
                         }
-                        if (p + 2 > buffer.length) break
+                        //An option that cannot be walked ends the walk; encode pads the octets it leaves
+                        //with PadN, so they cannot come back as captured.
+                        if (p + 2 > buffer.length) {
+                            this.recordError(this.instance.items.getPath(), `Option type ${type} has no length octet`)
+                            break
+                        }
                         const optionLength: number = buffer[p + 1]
-                        if (p + 2 + optionLength > buffer.length) break
+                        if (p + 2 + optionLength > buffer.length) {
+                            this.recordError(this.instance.items.getPath(), `Option type ${type} length ${optionLength} runs past the end of the options area (${buffer.length - p - 2} octets left)`)
+                            break
+                        }
                         const valueHex: string = buffer.subarray(p + 2, p + 2 + optionLength).toString('hex')
                         this.items.push(this.decodeHbhOption(type, optionLength, valueHex))
                         p += 2 + optionLength

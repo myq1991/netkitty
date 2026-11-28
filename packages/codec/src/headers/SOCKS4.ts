@@ -26,9 +26,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * could not resolve the host and appends a second null-terminated string — the destination domain —
  * after the user-id. The codec structures that trailing string as `domain` whenever bytes remain
  * after the user-id's terminator, so both plain SOCKS4 and SOCKS4a requests round-trip byte-for-byte.
- * (A request whose user-id lacks its RFC-mandated null terminator is malformed: it decodes
- * best-effort but re-emits with the terminator, so the byte-perfect guarantee is for conformant
- * SOCKS4 only.)
+ * A request these fields cannot hold (a user-id or domain missing its null terminator, a SOCKS4a
+ * domain that is only its terminator) decodes best-effort and records an error at the field, so the
+ * codec keeps its bytes as raw instead.
  *
  * Matching rationale (NO heuristicFallback): SOCKS4 is claimed ONLY on the tcp:1080 bucket. Its only
  * content signature is a single leading octet of 0x04 (request) or 0x00 (reply) — a signature that
@@ -63,9 +63,10 @@ export class SOCKS4 extends BaseHeader {
 
     /**
      * Read a null-terminated latin1 string at `offset` (bounded by the captured length); returns its
-     * value plus the offset one past the terminator (or the end of buffer if never terminated).
+     * value, the offset one past the terminator (or the end of buffer if never terminated), and whether
+     * the terminator was there.
      */
-    #readCString(offset: number, available: number): {value: string, next: number} {
+    #readCString(offset: number, available: number): {value: string, next: number, terminated: boolean} {
         let p: number = offset
         while (p < available && this.readBytes(p, 1, true)[0] !== 0) p++
         const value: string = p > offset ? this.readBytes(offset, p - offset).toString('latin1') : ''
@@ -74,7 +75,7 @@ export class SOCKS4 extends BaseHeader {
             this.readBytes(p, 1) //consume the null terminator (extends headerLength)
             next = p + 1
         }
-        return {value: value, next: next}
+        return {value: value, next: next, terminated: p < available}
     }
 
     /** Write a latin1 string plus its null terminator at `offset`; returns the offset past the terminator. */
@@ -244,7 +245,9 @@ export class SOCKS4 extends BaseHeader {
                             return
                         }
                         const available: number = this.#payloadLength()
-                        this.instance.userId.setValue(this.#readCString(8, available).value)
+                        const userId: {value: string, next: number, terminated: boolean} = this.#readCString(8, available)
+                        this.instance.userId.setValue(userId.value)
+                        if (!userId.terminated) this.recordError(this.instance.userId.getPath(), 'User ID has no null terminator')
                     },
                     encode: function (this: SOCKS4): void {
                         if (!this.#isRequest()) return
@@ -266,7 +269,15 @@ export class SOCKS4 extends BaseHeader {
                         }
                         const available: number = this.#payloadLength()
                         const afterUser: number = this.#readCString(8, available).next
-                        this.instance.domain.setValue(afterUser < available ? this.#readCString(afterUser, available).value : '')
+                        if (afterUser >= available) {
+                            this.instance.domain.setValue('')
+                            return
+                        }
+                        const domain: {value: string, next: number, terminated: boolean} = this.#readCString(afterUser, available)
+                        this.instance.domain.setValue(domain.value)
+                        //Encode writes no domain for an empty one, so a domain that is only its terminator cannot come back.
+                        if (!domain.terminated) this.recordError(this.instance.domain.getPath(), 'Domain has no null terminator')
+                        else if (domain.value === '') this.recordError(this.instance.domain.getPath(), 'Empty domain: only its null terminator')
                     },
                     encode: function (this: SOCKS4): void {
                         if (!this.#isRequest()) return

@@ -62,3 +62,12 @@ test('GTP-U truncated mid inner-IP: decode survives without throwing', async ():
     const full: Buffer = LoadPacket('gtpu/gpdu-inner-icmp').buffer
     await AssertDecodeSurvives(full.subarray(0, 44))
 })
+
+// The spare flag bit (0 in TS 29.281) is kept when set, so such a frame re-encodes as captured.
+test('GTP-U keeps a set spare flag bit', async (): Promise<void> => {
+    const frame: Buffer = Buffer.from(LoadPacket('gtpu/gpdu-inner-icmp').buffer)
+    frame[42] |= 0x08
+    const gtp: any = Layer(await AssertRoundTrip(frame), 'gtp').data
+    assert.strictEqual(gtp.flags.reserved, 1)
+    assert.strictEqual((Layer(await codec.decode(LoadPacket('gtpu/gpdu-inner-icmp').buffer), 'gtp').data as any).flags.reserved, undefined, 'unset when clear')
+})

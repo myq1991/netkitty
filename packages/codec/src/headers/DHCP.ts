@@ -95,8 +95,10 @@ export class DHCP extends BaseHeader {
                                 options.push({code: 255})
                                 break
                             }
-                            //Need a length byte; if the buffer ends here, stop.
+                            //Need a length byte; if the buffer ends here, stop. Encode writes a length octet
+                            //for every option but Pad and End, so this one cannot come back as captured.
                             if (offset >= available) {
+                                this.recordError(this.instance.options.getPath(options.length), `Option ${code} has no length octet`)
                                 options.push({code: code})
                                 break
                             }

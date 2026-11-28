@@ -222,7 +222,11 @@ export class GTPv2C extends BaseHeader {
                             const length: number = BufferToUInt16(this.readBytes(offset + 1, 2))
                             const instByte: number = BufferToUInt8(this.readBytes(offset + 3, 1))
                             const valueStart: number = offset + 4
-                            if (valueStart + length > end) break
+                            if (valueStart + length > end) {
+                                //Its header octets are consumed but no IE holds them, so they cannot come back as captured.
+                                this.recordError(this.instance.ies.getPath(), `IE type ${type} length ${length} runs past the end of the message (${end - valueStart} octets left)`)
+                                break
+                            }
                             const value: string = length > 0 ? BufferToHex(this.readBytes(valueStart, length)) : ''
                             ies.push({type: type, spare: instByte >> 4, instance: instByte & 0x0f, value: value})
                             offset = valueStart + length

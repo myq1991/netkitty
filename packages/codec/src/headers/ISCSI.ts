@@ -30,7 +30,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * length) so a lying length never reads past the datagram; the data segment's alignment padding is
  * consumed on decode and re-emitted as zeros on encode. This layer consumes exactly one PDU (BHS + AHS +
  * data + pad); trailing bytes — a header/data digest (negotiated, so not modelled) or a pipelined PDU —
- * are left to the codec's recursion / RawData. A well-formed PDU round-trips byte-for-byte.
+ * are left to the codec's recursion / RawData. A well-formed PDU round-trips byte-for-byte; a PDU these
+ * fields cannot hold (AHS or data shorter than announced, padding missing or not zero) records an error at
+ * the field, so the codec keeps its bytes as raw instead.
  */
 export class ISCSI extends BaseHeader {
 
@@ -220,6 +222,7 @@ export class ISCSI extends BaseHeader {
                         const available: number = this.#available()
                         const length: number = Math.min(ahsLength, Math.max(0, available - 48))
                         if (length > 0) this.instance.ahs.setValue(BufferToHex(this.readBytes(48, length)))
+                        if (length < ahsLength) this.recordError(this.instance.ahs.getPath(), `TotalAHSLength announces ${ahsLength} octets of AHS, ${length} present`)
                     },
                     encode: function (this: ISCSI): void {
                         if (this.instance.ahs.isUndefined()) return
@@ -232,7 +235,8 @@ export class ISCSI extends BaseHeader {
                 //data is stored unpadded; the padding is consumed on decode and re-emitted as zeros on
                 //encode (well-formed PDUs pad with zeros) so this layer consumes exactly one PDU's header +
                 //data + pad and leaves any digest / pipelined PDU to the codec's recursion. Bounded by the
-                //TCP payload so a lying DataSegmentLength can't read past the datagram.
+                //TCP payload so a lying DataSegmentLength can't read past the datagram; data or padding
+                //missing from the bytes, or a non-zero pad octet, records an error.
                 dataSegment: {
                     type: 'string',
                     byteAlignment: 4,
@@ -251,12 +255,24 @@ export class ISCSI extends BaseHeader {
                         const padded: number = dataSegmentLength + ((4 - (dataSegmentLength % 4)) % 4)
                         const consume: number = Math.min(padded, room)
                         if (consume > realLength) this.readBytes(start, consume)
+                        //Encode writes the data, then zero padding to a 4-octet boundary, so data or padding
+                        //missing from the bytes, or padding that is not zero, cannot come back as captured.
+                        if (realLength < dataSegmentLength) {
+                            this.recordError(this.instance.dataSegment.getPath(), `DataSegmentLength announces ${dataSegmentLength} octets, ${realLength} present`)
+                        } else if (consume < padded) {
+                            this.recordError(this.instance.dataSegment.getPath(), `Data segment padding needs ${padded - dataSegmentLength} octets, ${consume - dataSegmentLength} present`)
+                        } else if (consume > realLength && this.readBytes(start + realLength, consume - realLength).some((octet: number): boolean => octet !== 0)) {
+                            this.recordError(this.instance.dataSegment.getPath(), 'Data segment padding is not zero')
+                        }
                     },
                     encode: function (this: ISCSI): void {
                         const body: Buffer = HexToBuffer(this.instance.dataSegment.getValue(''))
                         const start: number = this.#dataStart()
                         if (body.length) this.writeBytes(start, body)
-                        //Pad the data segment to a 4-byte boundary with zeros (RFC 7143 §11.5).
+                        //Pad the data segment to a 4-byte boundary with zeros (RFC 7143 §11.5) once it is whole:
+                        //a segment shorter than its DataSegmentLength continues in the next TCP segment (decode
+                        //records it), so only the octets captured are written and the PDU re-encodes as captured.
+                        if (body.length < this.instance.dataSegmentLength.getValue(body.length)) return
                         const pad: number = (4 - (body.length % 4)) % 4
                         if (pad > 0) this.writeBytes(start + body.length, Buffer.alloc(pad, 0))
                     }

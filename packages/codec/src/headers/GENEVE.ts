@@ -85,6 +85,20 @@ export class GENEVE extends BaseHeader {
                     type: 'string', label: 'Protocol Type', contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: GENEVE): void { this.instance.protocolType.setValue(BufferToHex(this.readBytes(2, 2))) },
                     encode: function (this: GENEVE): void {
+                        if (this.instance.protocolType.isUndefined()) {
+                            //Left out with nothing to infer from: 0x6558 (Transparent Ethernet Bridging) when an
+                            //Ethernet frame follows, else 0x88B5, the IEEE 802 Local Experimental EtherType, so a
+                            //GENEVE header with no inner frame does not announce one.
+                            this.writeBytes(2, HexToBuffer('6558'))
+                            this.addPostPacketEncodeHandler((): void => {
+                                const index: number = this.codecModules.indexOf(this)
+                                const next: string | undefined = index >= 0 ? this.codecModules[index + 1]?.id : undefined
+                                const hex: string = next === 'eth' ? '6558' : '88b5'
+                                this.instance.protocolType.setValue(hex)
+                                this.writeBytes(2, HexToBuffer(hex))
+                            })
+                            return
+                        }
                         const hex: string = this.instance.protocolType.getValue('6558')
                         this.writeBytes(2, HexToBuffer(hex.padStart(4, '0').slice(-4)))
                     }
@@ -130,6 +144,9 @@ export class GENEVE extends BaseHeader {
                         const available: number = this.#available()
                         const optLen: number = this.readBits(0, 1, 2, 6)
                         this.instance.optLen.setValue(optLen)
+                        //Encode writes Opt Len from the options it writes, so a region running past the bytes
+                        //present cannot come back: recorded, and the codec keeps the frame as raw.
+                        if (8 + optLen * 4 > available) this.recordError(this.instance.optLen.getPath(), `Option region of ${optLen * 4} octets runs past the ${Math.max(available - 8, 0)} present`)
                         const end: number = Math.min(8 + optLen * 4, available)
                         let offset: number = 8
                         const options: GeneveOption[] = []

@@ -234,7 +234,7 @@ export class TLS_Handshake extends BaseHeader {
                     const nameType: number = buffer.readUInt8(q); q += 1
                     const nameLength: number = buffer.readUInt16BE(q); q += 2
                     if (q + nameLength > buffer.length) throw new Error('server_name overrun')
-                    serverNames.push({nameType: nameType === 0 ? 'host_name' : `${nameType}`, hostName: buffer.subarray(q, q + nameLength).toString('ascii')}); q += nameLength
+                    serverNames.push({nameType: nameType === 0 ? 'host_name' : `${nameType}`, hostName: buffer.subarray(q, q + nameLength).toString('latin1')}); q += nameLength
                 }
                 return {serverNames: serverNames}
             }
@@ -267,7 +267,7 @@ export class TLS_Handshake extends BaseHeader {
                 while (q < buffer.length) {
                     const protocolLength: number = buffer.readUInt8(q); q += 1
                     if (q + protocolLength > buffer.length) throw new Error('alpn protocol overrun')
-                    protocols.push(buffer.subarray(q, q + protocolLength).toString('ascii')); q += protocolLength
+                    protocols.push(buffer.subarray(q, q + protocolLength).toString('latin1')); q += protocolLength
                 }
                 return {protocols: protocols}
             }
@@ -330,7 +330,7 @@ export class TLS_Handshake extends BaseHeader {
         switch (extension.type.toLowerCase()) {
             case '0000': { //server_name
                 const entries: Buffer = Buffer.concat(((extension.serverNames ?? []) as {nameType: string, hostName: string}[]).map((serverName: {nameType: string, hostName: string}): Buffer => {
-                    const host: Buffer = Buffer.from(serverName.hostName ?? '', 'ascii')
+                    const host: Buffer = Buffer.from(serverName.hostName ?? '', 'latin1')
                     const nameType: number = serverName.nameType === undefined || serverName.nameType === 'host_name' ? 0 : parseInt(serverName.nameType) || 0
                     return Buffer.concat([UInt8ToBuffer(nameType), UInt16ToBuffer(host.length), host])
                 }))
@@ -351,7 +351,7 @@ export class TLS_Handshake extends BaseHeader {
             }
             case '0010': {
                 const entries: Buffer = Buffer.concat(((extension.protocols ?? []) as string[]).map((protocol: string): Buffer => {
-                    const bytes: Buffer = Buffer.from(protocol ?? '', 'ascii')
+                    const bytes: Buffer = Buffer.from(protocol ?? '', 'latin1')
                     return Buffer.concat([UInt8ToBuffer(bytes.length), bytes])
                 }))
                 return Buffer.concat([UInt16ToBuffer(entries.length), entries])

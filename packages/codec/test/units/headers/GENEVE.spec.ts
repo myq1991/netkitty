@@ -73,3 +73,14 @@ test('GENEVE truncated mid-header: decode survives without throwing', async (): 
     const full: Buffer = LoadPacket('geneve/eth-inner-icmp').buffer
     await AssertDecodeSurvives(full.subarray(0, 44))
 })
+
+// Encode writes Opt Len from the options it writes, so an Opt Len running past the bytes present cannot
+// come back: the datagram is kept as raw, which says why, and re-encodes as captured.
+test('GENEVE Opt Len past the datagram is kept as raw with the reason', async (): Promise<void> => {
+    const frame: Buffer = Buffer.from(LoadPacket('geneve/ipv4-inner-icmp').buffer)
+    frame[42] = (frame[42] & 0xc0) | 0x3f
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(frame)
+    AssertLayers(decoded, ['eth', 'ipv4', 'udp', 'raw'])
+    const reason: string = Layer(decoded, 'raw').errors.map((error): string => error.message).join('; ')
+    assert.ok(reason.includes('could not hold these bytes') && reason.includes('Option region of 252 octets'), reason)
+})

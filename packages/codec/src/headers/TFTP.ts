@@ -21,9 +21,10 @@ type TFTPOption = {name: string, value: string}
  * the reassembly/conversation layer, not this single-packet, port-69 codec. The codec decodes every
  * opcode structurally (so a DATA/ACK reached by other means still parses), but demux only claims
  * port-69 traffic. Strings are kept verbatim (latin1) and re-emitted with their null terminator; DATA
- * payload is kept as raw hex — so a well-formed message round-trips byte-for-byte. (A truncated string
- * missing its RFC-mandated null terminator is malformed: it decodes best-effort but re-emits with the
- * terminator, so it is not byte-perfect — the byte-perfect guarantee is for standard-conformant TFTP.)
+ * payload is kept as raw hex — so a well-formed message round-trips byte-for-byte. A message these fields
+ * cannot hold (a string missing its RFC-mandated null terminator, a block number or error code cut short,
+ * a lone null after the mode) decodes best-effort and records an error at the field, so the codec keeps
+ * its bytes as raw instead.
  */
 export class TFTP extends BaseHeader {
 
@@ -43,8 +44,11 @@ export class TFTP extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
-    /** Read a null-terminated string at `offset` (bounded by `available`); returns it plus the offset past the terminator. */
-    #readCString(offset: number, available: number): {value: string, next: number} {
+    /**
+     * Read a null-terminated string at `offset` (bounded by `available`); returns it, the offset past the
+     * terminator, and whether the terminator was there (a string cut short has none).
+     */
+    #readCString(offset: number, available: number): {value: string, next: number, terminated: boolean} {
         let p: number = offset
         while (p < available && this.readBytes(p, 1, true)[0] !== 0) p++
         const value: string = p > offset ? this.readBytes(offset, p - offset).toString('latin1') : ''
@@ -53,17 +57,26 @@ export class TFTP extends BaseHeader {
             this.readBytes(p, 1) //consume the null terminator (extends headerLength)
             next = p + 1
         }
-        return {value: value, next: next}
+        return {value: value, next: next, terminated: p < available}
     }
 
-    /** Read a run of null-terminated name/value option pairs from `offset` to `available`. */
+    /**
+     * Read a run of null-terminated name/value option pairs from `offset` to `available`. A name or value
+     * cut short (no terminator, encode would add one) or a lone null octet after the last pair (encode
+     * would drop it) records an error.
+     */
     #readOptions(offset: number, available: number): {options: TFTPOption[], next: number} {
         const options: TFTPOption[] = []
         let o: number = offset
         while (o < available) {
-            const name: {value: string, next: number} = this.#readCString(o, available)
-            if (name.next >= available && name.value === '') break
-            const value: {value: string, next: number} = this.#readCString(name.next, available)
+            const name: {value: string, next: number, terminated: boolean} = this.#readCString(o, available)
+            if (name.next >= available && name.value === '') {
+                this.recordError(this.instance.options.getPath(), 'A lone null octet ends the options, not an option name and value')
+                break
+            }
+            const value: {value: string, next: number, terminated: boolean} = this.#readCString(name.next, available)
+            if (!name.terminated) this.recordError(`${this.instance.options.getPath(options.length)}.name`, 'Option name has no null terminator')
+            else if (!value.terminated) this.recordError(`${this.instance.options.getPath(options.length)}.value`, 'Option value has no null terminator')
             options.push({name: name.value, value: value.value})
             o = value.next
         }
@@ -89,6 +102,8 @@ export class TFTP extends BaseHeader {
                     label: 'Opcode',
                     minimum: 0,
                     maximum: 65535,
+                    //Default 1, a read request (RRQ): see the encode-time filename and mode defaults below.
+                    default: 1,
                     decode: function (this: TFTP): void {
                         const available: number = this.#payloadLength()
                         if (available < 2) {
@@ -104,27 +119,38 @@ export class TFTP extends BaseHeader {
                         switch (opcode) {
                             case 1:
                             case 2: {
-                                const filename: {value: string, next: number} = this.#readCString(offset, available)
-                                const mode: {value: string, next: number} = this.#readCString(filename.next, available)
+                                const filename: {value: string, next: number, terminated: boolean} = this.#readCString(offset, available)
+                                const mode: {value: string, next: number, terminated: boolean} = this.#readCString(filename.next, available)
                                 this.instance.filename.setValue(filename.value)
                                 this.instance.mode.setValue(mode.value)
+                                if (!filename.terminated) this.recordError(this.instance.filename.getPath(), 'File name has no null terminator')
+                                else if (!mode.terminated) this.recordError(this.instance.mode.getPath(), 'Mode has no null terminator')
                                 this.instance.options.setValue(this.#readOptions(mode.next, available).options)
                                 break
                             }
                             case 3: {
                                 this.instance.block.setValue(available >= 4 ? BufferToUInt16(this.readBytes(offset, 2)) : 0)
+                                if (available < 4) this.recordError(this.instance.block.getPath(), `Block number needs 2 octets, ${available - 2} present`)
                                 offset += 2
                                 this.instance.data.setValue(offset < available ? BufferToHex(this.readBytes(offset, available - offset)) : '')
                                 break
                             }
                             case 4: {
                                 this.instance.block.setValue(available >= 4 ? BufferToUInt16(this.readBytes(offset, 2)) : 0)
+                                if (available < 4) this.recordError(this.instance.block.getPath(), `Block number needs 2 octets, ${available - 2} present`)
                                 break
                             }
                             case 5: {
                                 this.instance.errorCode.setValue(available >= 4 ? BufferToUInt16(this.readBytes(offset, 2)) : 0)
+                                if (available < 4) {
+                                    this.recordError(this.instance.errorCode.getPath(), `Error code needs 2 octets, ${available - 2} present`)
+                                    this.instance.errorMessage.setValue('')
+                                    break
+                                }
                                 offset += 2
-                                this.instance.errorMessage.setValue(this.#readCString(offset, available).value)
+                                const errorMessage: {value: string, next: number, terminated: boolean} = this.#readCString(offset, available)
+                                this.instance.errorMessage.setValue(errorMessage.value)
+                                if (!errorMessage.terminated) this.recordError(this.instance.errorMessage.getPath(), 'Error message has no null terminator')
                                 break
                             }
                             case 6: {
@@ -138,14 +164,16 @@ export class TFTP extends BaseHeader {
                         }
                     },
                     encode: function (this: TFTP): void {
-                        const opcode: number = this.instance.opcode.getValue(0)
+                        const opcode: number = this.instance.opcode.getValue(1)
                         this.writeBytes(0, UInt16ToBuffer(opcode))
                         let offset: number = 2
                         switch (opcode) {
                             case 1:
                             case 2: {
-                                offset = this.#writeCString(offset, this.instance.filename.getValue(''))
-                                offset = this.#writeCString(offset, this.instance.mode.getValue(''))
+                                //Left out: a request for some file in octet (binary) mode. Encode-time rather than
+                                //schema defaults, which would leak into the DATA/ACK/ERROR forms.
+                                offset = this.#writeCString(offset, this.instance.filename.getValue('file.bin'))
+                                offset = this.#writeCString(offset, this.instance.mode.getValue('octet'))
                                 const options: TFTPOption[] = this.instance.options.getValue([])
                                 if (options) for (const option of options) {
                                     offset = this.#writeCString(offset, option.name ? option.name : '')

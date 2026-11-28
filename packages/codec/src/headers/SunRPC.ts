@@ -78,7 +78,12 @@ export class SunRPC extends BaseHeader {
             decode: function (this: SunRPC): void {
                 if (this.instance.msgType.getValue(0) !== 0) return
                 const offset: number = this.#messageOffset() + wordOffset
-                if (this.#payloadEnd() < offset + 4) return
+                const end: number = this.#payloadEnd()
+                if (end < offset + 4) {
+                    //Encode writes all four CALL words, so a CALL cut short of one cannot come back as captured.
+                    this.recordError((this.instance as any)[name].getPath(), `${label} needs 4 octets, ${Math.max(0, end - offset)} present`)
+                    return
+                }
                 (this.instance as any)[name].setValue(BufferToUInt32(this.readBytes(offset, 4)))
             },
             encode: function (this: SunRPC): void {

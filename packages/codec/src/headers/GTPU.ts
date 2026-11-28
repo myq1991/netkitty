@@ -73,6 +73,19 @@ export class GTPU extends BaseHeader {
                             encode: function (this: GTPU): void { this.writeBits(0, 1, 0, 3, this.instance.flags.version.getValue(0)) }
                         },
                         pt: this.#flagBit('pt', 3, 'Protocol Type'),
+                        //The spare bit (0 in TS 29.281), kept when set so such a frame re-encodes as captured
+                        reserved: {
+                            type: 'integer',
+                            label: 'Reserved',
+                            minimum: 0,
+                            maximum: 1,
+                            hidden: true,
+                            decode: function (this: GTPU): void {
+                                const reserved: number = this.readBits(0, 1, 4, 1)
+                                if (reserved) this.instance.flags.reserved.setValue(reserved)
+                            },
+                            encode: function (this: GTPU): void { this.writeBits(0, 1, 4, 1, this.instance.flags.reserved.getValue(0) & 1) }
+                        },
                         e: this.#flagBit('e', 5, 'Extension Header Present'),
                         s: this.#flagBit('s', 6, 'Sequence Number Present'),
                         pn: this.#flagBit('pn', 7, 'N-PDU Number Present')

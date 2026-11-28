@@ -170,6 +170,9 @@ export class Diameter extends BaseHeader {
                             avps.push(avp)
                             offset += avpLength + padAvailable
                         }
+                        //The walk reads AVP headers as a dry run, so an AVP with no data and no padding (an
+                        //empty one, last) would be left outside the header: take in every AVP walked.
+                        if (offset > 20) this.readBytes(20, offset - 20)
                         this.instance.avps.setValue(avps)
                     },
                     encode: function (this: Diameter): void {

@@ -76,7 +76,9 @@ export class HSR extends BaseHeader {
                     this.instance.etherType.setValue(BufferToHex(this.readBytes(4, 2)))
                 },
                 encode: (): void => {
-                    const etherType: string = this.instance.etherType.getValue(UInt16ToHex(0x0000), (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //Left out with nothing to infer from: 0x88B5, the IEEE 802 Local Experimental EtherType (0x0000 reads
+                    //as an 802.3 length followed by LLC).
+                    const etherType: string = this.instance.etherType.getValue('88b5', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     const typeBuffer: Buffer = Buffer.from(etherType, 'hex')
                     if (typeBuffer.length < 2) typeBuffer.fill(0, 0, 1)
                     this.writeBytes(4, typeBuffer.subarray(0, 2))
