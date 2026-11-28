@@ -111,6 +111,10 @@ export class MQTT extends BaseHeader {
                         const result: {value: number, byteLength: number} = this.#readRemainingLength(1)
                         this.#varintLength = result.byteLength
                         this.instance.remainingLength.setValue(result.value)
+                        //MQTT (3.1.1 2.2.3, 5.0 1.5.5) requires the minimum number of bytes, which is what encode writes:
+                        //a longer varint cannot come back, so it is recorded and the codec keeps the packet as raw.
+                        const minimal: number = this.#writeRemainingLength(result.value).length
+                        if (result.byteLength !== minimal) this.recordError(this.instance.remainingLength.getPath(), `Remaining Length takes ${result.byteLength} octets where ${minimal} do`)
                     },
                     encode: function (this: MQTT): void {
                         //Honored when supplied (a crafted packet may carry any value); else derived from the

@@ -223,17 +223,19 @@ export class SNMP extends BaseHeader {
         const content: Buffer = buf.subarray(tlv.contentStart, tlv.next)
         this.#recordProblem(path, SNMP.#tlvProblem(buf, tlv, pos, end, what, 0x02))
         this.#recordProblem(path, SNMP.#intProblem(content, what))
-        SNMP.#noteLengthForm(forms, element, tlv, pos)
+        this.#noteLengthForm(forms, element, tlv, pos)
         return {value: SNMP.#berInt(content), next: tlv.next}
     }
 
     /**
      * Note how many length octets the TLV at `pos` used when that is not the minimal count: a long-form
-     * length where the short form would do is legal BER (RFC 3417), and encode writes it back.
+     * length where the short form would do is legal BER (RFC 3417), and encode writes it back, up to 5
+     * octets (a longer length field is recorded: it cannot come back)
      */
-    static #noteLengthForm(forms: LengthForms, element: string, tlv: BerTLV, pos: number): void {
+    #noteLengthForm(forms: LengthForms, element: string, tlv: BerTLV, pos: number): void {
         const octets: number = tlv.contentStart - pos - 1
-        if (octets > 0 && octets <= 5 && octets !== MinimalBERLengthOctets(tlv.contentLen)) forms[element] = octets
+        if (octets > 5) return this.#recordProblem('', `The ${element} length takes ${octets} octets, more than encode writes (5)`)
+        if (octets > 0 && octets !== MinimalBERLengthOctets(tlv.contentLen)) forms[element] = octets
     }
 
     /** The hidden length-octet counts of `elements`, by element (see #noteLengthForm). */
@@ -271,7 +273,7 @@ export class SNMP extends BaseHeader {
                         const buf: Buffer = this.readBytes(0, total)
                         const message: BerTLV = SNMP.#readTLV(buf, 0)
                         const forms: LengthForms = {}
-                        SNMP.#noteLengthForm(forms, 'message', message, 0)
+                        this.#noteLengthForm(forms, 'message', message, 0)
                         const keepForms: () => void = (): void => {
                             if (Object.keys(forms).length) this.instance.encoding.setValue(forms)
                         }
@@ -287,12 +289,12 @@ export class SNMP extends BaseHeader {
                         }
                         const communityTLV: BerTLV = SNMP.#readTLV(buf, p)
                         this.#recordProblem(this.instance.community.getPath(), SNMP.#tlvProblem(buf, communityTLV, p, message.next, 'community', 0x04))
-                        SNMP.#noteLengthForm(forms, 'community', communityTLV, p)
+                        this.#noteLengthForm(forms, 'community', communityTLV, p)
                         this.instance.community.setValue(buf.subarray(communityTLV.contentStart, communityTLV.next).toString('latin1'))
                         p = communityTLV.next
                         const pduTLV: BerTLV = SNMP.#readTLV(buf, p)
                         this.#recordProblem(this.instance.pduType.getPath(), SNMP.#tlvProblem(buf, pduTLV, p, message.next, 'PDU'))
-                        SNMP.#noteLengthForm(forms, 'pdu', pduTLV, p)
+                        this.#noteLengthForm(forms, 'pdu', pduTLV, p)
                         this.instance.pduType.setValue(pduTLV.tag)
                         if (!SNMP.#RFC3416_PDU_TAGS.has(pduTLV.tag)) {
                             //Non-RFC-3416 PDU (SNMPv1 Trap 0xa4, or an unknown tag): keep the body bytes
@@ -316,7 +318,7 @@ export class SNMP extends BaseHeader {
                         pp = errorIndex.next
                         const bindingsTLV: BerTLV = SNMP.#readTLV(buf, pp)
                         this.#recordProblem(this.instance.variableBindings.getPath(), SNMP.#tlvProblem(buf, bindingsTLV, pp, pduTLV.next, 'variable-bindings', 0x30))
-                        SNMP.#noteLengthForm(forms, 'variableBindings', bindingsTLV, pp)
+                        this.#noteLengthForm(forms, 'variableBindings', bindingsTLV, pp)
                         const varbinds: SnmpVarBind[] = []
                         let vp: number = bindingsTLV.contentStart
                         while (vp < bindingsTLV.next && vp < buf.length) {
@@ -336,9 +338,9 @@ export class SNMP extends BaseHeader {
                             if (!valueTLV.tag) this.#recordProblem(`${bindPath}.valueType`, 'Invalid value tag 0x00')
                             this.#recordProblem(bindPath, SNMP.#trailingProblem(valueTLV.next, bindTLV.next, 'value'))
                             const bindForms: LengthForms = {}
-                            SNMP.#noteLengthForm(bindForms, 'binding', bindTLV, vp)
-                            SNMP.#noteLengthForm(bindForms, 'oid', oidTLV, bindTLV.contentStart)
-                            SNMP.#noteLengthForm(bindForms, 'value', valueTLV, oidTLV.next)
+                            this.#noteLengthForm(bindForms, 'binding', bindTLV, vp)
+                            this.#noteLengthForm(bindForms, 'oid', oidTLV, bindTLV.contentStart)
+                            this.#noteLengthForm(bindForms, 'value', valueTLV, oidTLV.next)
                             varbinds.push({
                                 oid: oid,
                                 valueType: valueTLV.tag,
