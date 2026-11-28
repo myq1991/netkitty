@@ -194,7 +194,7 @@ BER 长度形式和 INTEGER 宽度记在隐藏的 `encoding` 节点里(`goosePdu
 只要值还放得下就沿用,放不下就退回最简形式;不带这些节点的树按最简形式编码。编码器本来会写成别的样子的内容
 ——写成 FF 的 BOOLEAN TRUE(BER 允许任意非 0 字节,`simulation`、`ndsCom` 和数据项都一样)、空的 INTEGER 或
 BIT STRING、1 字节的 CODED-ENUM、不是 8 字节的 TimeStamp——也记在这里,值没变就原样写回;字符串按给定的写出,
-为空或超过 IEC 61850-8-1 表 8 的长度也照写(记一条 warning)。LDAP 和 SNMP 同样保留长形式长度(Active Directory
+为空或超过 IEC 61850-8-1 表 8 的长度也照写(记一条 warning)。LDAP、SNMP 和 SV 同样保留长形式长度(Active Directory
 的每条 LDAP 消息都是 `30 84 …`),SNMPv3 把 `msgVersion` 之后的全部内容原样保留在 `v3Message`,GTP-U 的备用标志位、
 IEC 104 的保留位这类字段只在置位时出现(隐藏)。BER 无法严格解析的 GOOSE / SV
 PDU 整体保留为 `raw`(并记一条错误),不再解一半。GOOSE 不按字段解码的 `allData` 项类型(binary-time、bcd、

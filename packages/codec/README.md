@@ -212,7 +212,7 @@ fits and falls back to the minimal form otherwise, and a tree without them encod
 would write otherwise — a BOOLEAN TRUE as FF (BER allows any non-zero octet; `simulation`, `ndsCom` and
 items alike), an empty INTEGER or BIT STRING, a 1-octet CODED-ENUM, a TimeStamp not 8 octets long — is
 kept there too and written back while it still holds the value; strings are written as given, empty or
-longer than IEC 61850-8-1 Table 8 says (flagged with a warning). LDAP and SNMP keep long-form lengths the
+longer than IEC 61850-8-1 Table 8 says (flagged with a warning). LDAP, SNMP and SV keep long-form lengths the
 same way (Active Directory writes every LDAP message as `30 84 …`), SNMPv3 keeps everything after
 `msgVersion` verbatim (`v3Message`), and fields such as the GTP-U spare flag bit or IEC 104 reserved bits
 appear, hidden, only when set. A GOOSE or SV
