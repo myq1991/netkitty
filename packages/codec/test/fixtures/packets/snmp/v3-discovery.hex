@@ -1,0 +1,3 @@
+# SNMPv3 engine-ID discovery get-request (RFC 3414 4: noAuthNoPriv, reportable, empty USM parameters and ScopedPDU) over UDP/161
+# Synthetically constructed; valid Ethernet/IPv4/UDP framing, correct lengths and checksums.
+000c29aabbcc000c2911223308004500005c000040004011b672c000020ac0000214c28900a1004874eb303e0201033011020422e7a3b0020300ffe30401040201030410300e0400020100020100040004000400301404000400a00e02041df0e2c90201000201003000

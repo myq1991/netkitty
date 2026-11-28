@@ -1,0 +1,3 @@
+# SNMPv2c get-request (sysName.0) over UDP/161 with every length in the 2-octet long form (81 xx), which RFC 3417 permits
+# Synthetically constructed; valid Ethernet/IPv4/UDP framing, correct lengths and checksums.
+000c29aabbcc000c2911223308004500004f000040004011b67fc000020ac0000214c28900a1003b5b72308130028101010481067075626c6963a0812002810101028101000281010030811130810e0681082b06010201010500058100

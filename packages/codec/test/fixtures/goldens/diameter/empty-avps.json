@@ -1,0 +1,106 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "00:0c:29:aa:bb:cc",
+      "smac": "00:0c:29:11:22:33",
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 4,
+      "hdrLen": 20,
+      "dsfield": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "length": 116,
+      "id": 0,
+      "flags": {
+        "rb": 0,
+        "df": 1,
+        "mf": 0
+      },
+      "fragOffset": 0,
+      "ttl": 64,
+      "protocol": 6,
+      "checksum": 46693,
+      "sip": "192.0.2.10",
+      "dip": "192.0.2.20"
+    },
+    "errors": []
+  },
+  {
+    "id": "tcp",
+    "data": {
+      "srcport": 49802,
+      "dstport": 3868,
+      "seq": 1,
+      "ack": 1,
+      "hdrLen": 20,
+      "flags": {
+        "res": 0,
+        "ae": false,
+        "cwr": false,
+        "ece": false,
+        "urg": false,
+        "ack": true,
+        "push": false,
+        "rst": false,
+        "syn": false,
+        "fin": false
+      },
+      "window": 65535,
+      "checksum": 42954,
+      "urgPtr": 0
+    },
+    "errors": []
+  },
+  {
+    "id": "diameter",
+    "data": {
+      "version": 1,
+      "messageLength": 76,
+      "commandFlags": 128,
+      "commandCode": 257,
+      "applicationId": 0,
+      "hopByHopId": 4660,
+      "endToEndId": 22136,
+      "avps": [
+        {
+          "code": 264,
+          "flags": 64,
+          "length": 17,
+          "data": "612e6578616d706c65",
+          "padding": "000000"
+        },
+        {
+          "code": 296,
+          "flags": 64,
+          "length": 15,
+          "data": "6578616d706c65",
+          "padding": "00"
+        },
+        {
+          "code": 266,
+          "flags": 128,
+          "length": 12,
+          "data": "",
+          "padding": "",
+          "vendorId": 10415
+        },
+        {
+          "code": 267,
+          "flags": 0,
+          "length": 8,
+          "data": "",
+          "padding": ""
+        }
+      ]
+    },
+    "errors": []
+  }
+]

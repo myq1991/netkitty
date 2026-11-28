@@ -1,0 +1,107 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "01:a0:f4:08:2f:77",
+      "smac": "00:a0:f4:08:2f:77",
+      "etherType": "88b8"
+    },
+    "errors": []
+  },
+  {
+    "id": "goose",
+    "data": {
+      "appid": 1,
+      "length": 247,
+      "reserved1": {
+        "simulated": false,
+        "reserved": 0
+      },
+      "reserved2": {
+        "reserved": 0
+      },
+      "goosePdu": {
+        "gocbRef": "GEDeviceF650/LLN0$GO$gcb01",
+        "timeAllowedtoLive": 40000,
+        "datSet": "GEDeviceF650/LLN0$GOOSE1",
+        "goID": "F650_GOOSE1",
+        "t": "4066394167022397450",
+        "stNum": 1,
+        "sqNum": 10,
+        "simulation": false,
+        "confRev": 1,
+        "ndsCom": false,
+        "numDatSetEntries": 8,
+        "allData": [
+          {
+            "dataType": "OCTET-STRING",
+            "value": "abababababababababababababababababababababababababababababab"
+          },
+          {
+            "dataType": "VISIBLE-STRING",
+            "value": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+          },
+          {
+            "dataType": "OCTET-STRING",
+            "value": ""
+          },
+          {
+            "dataType": "VISIBLE-STRING",
+            "value": ""
+          },
+          {
+            "dataType": "INT8",
+            "value": 0,
+            "encoding": {
+              "content": ""
+            }
+          },
+          {
+            "dataType": "CODED-ENUM",
+            "value": 3,
+            "encoding": {
+              "content": "03"
+            }
+          },
+          {
+            "dataType": "TimeStamp",
+            "value": "200",
+            "encoding": {
+              "content": "000000c8"
+            }
+          },
+          {
+            "dataType": "Boolean",
+            "value": true,
+            "encoding": {
+              "content": "ff"
+            }
+          }
+        ],
+        "encoding": {
+          "lengthOctets": 3
+        }
+      }
+    },
+    "errors": [
+      {
+        "id": "goose",
+        "path": "goosePdu.allData[4]",
+        "message": "Empty INTEGER content, decoded as 0",
+        "severity": "error"
+      },
+      {
+        "id": "goose",
+        "path": "goosePdu.allData[5]",
+        "message": "BIT STRING of 1 octet (no bits) decoded as a CODED-ENUM",
+        "severity": "error"
+      },
+      {
+        "id": "goose",
+        "path": "goosePdu.allData[6]",
+        "message": "TimeStamp content shall be 8 octets",
+        "severity": "error"
+      }
+    ]
+  }
+]

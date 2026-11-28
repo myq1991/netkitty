@@ -1,0 +1,80 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "00:0c:29:aa:bb:cc",
+      "smac": "00:0c:29:11:22:33",
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 4,
+      "hdrLen": 20,
+      "dsfield": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "length": 79,
+      "id": 0,
+      "flags": {
+        "rb": 0,
+        "df": 1,
+        "mf": 0
+      },
+      "fragOffset": 0,
+      "ttl": 64,
+      "protocol": 17,
+      "checksum": 46719,
+      "sip": "192.0.2.10",
+      "dip": "192.0.2.20"
+    },
+    "errors": []
+  },
+  {
+    "id": "udp",
+    "data": {
+      "srcport": 49801,
+      "dstport": 161,
+      "length": 59,
+      "checksum": 23410
+    },
+    "errors": []
+  },
+  {
+    "id": "snmp",
+    "data": {
+      "version": 1,
+      "community": "public",
+      "pduType": 160,
+      "requestId": 1,
+      "errorStatus": 0,
+      "errorIndex": 0,
+      "variableBindings": [
+        {
+          "oid": "1.3.6.1.2.1.1.5.0",
+          "valueType": 5,
+          "value": "",
+          "encoding": {
+            "binding": 2,
+            "oid": 2,
+            "value": 2
+          }
+        }
+      ],
+      "encoding": {
+        "message": 2,
+        "version": 2,
+        "community": 2,
+        "pdu": 2,
+        "requestId": 2,
+        "errorStatus": 2,
+        "errorIndex": 2,
+        "variableBindings": 2
+      }
+    },
+    "errors": []
+  }
+]

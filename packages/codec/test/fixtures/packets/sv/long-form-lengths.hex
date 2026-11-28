@@ -1,0 +1,3 @@
+# Sampled Values (sv/smpmod) with the savPdu length in the 2-octet long form (60 81 27), legal BER where the short form would do
+# Synthetically derived from sv/smpmod.
+010ccd04000100112233445588ba4000003200000000608127800101a22230208003535631820200018304000000018501028602100087041234567888020002

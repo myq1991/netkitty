@@ -1,0 +1,3 @@
+# LDAP bindRequest over TCP/389 with 4-octet long-form lengths (30 84 ..., 02 84 ...), as Active Directory writes them
+# Synthetically constructed; valid Ethernet/IPv4/TCP framing, correct lengths and checksums.
+000c29aabbcc000c2911223308004500005d000040004006b67cc000020ac0000214c288018500000001000000015010ffff9be0000030840000002f028400000001016026020103041a636e3d61646d696e2c64633d6578616d706c652c64633d6f7267800561646d696e
