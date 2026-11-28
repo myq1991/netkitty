@@ -403,6 +403,16 @@ export class IEC104_I_Frame extends BaseHeader {
                     this.instance.messageTypeId.setValue(id)
                 },
                 encode: (): void => {
+                    //A frame with neither a type id nor objects (nor an unparsed ASDU) is a general
+                    //interrogation: C_IC_NA_1, cause activation, common address 1 unless given, one object
+                    //at IOA 0 with QOI 20 (station interrogation), so a layer added with defaults is a whole
+                    //ASDU. A frame that names its type keeps its own objects, as before.
+                    if (this.isLeftOut(this.instance.messageTypeId) && this.isLeftOut(this.instance.IOA) && this.isLeftOut(this.instance.raw)) {
+                        this.instance.messageTypeId.setValue(100)
+                        this.instance.IOA.setValue([{address: 0, QOI: 20}])
+                        if (this.isLeftOut(this.instance.causeOfTransmission)) this.instance.causeOfTransmission.setValue(6)
+                        if (this.isLeftOut(this.instance.asduAddressField)) this.instance.asduAddressField.setValue(1)
+                    }
                     const typeId: number = this.instance.messageTypeId.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.writeBytes(6, UInt8ToBuffer(typeId))
                 }

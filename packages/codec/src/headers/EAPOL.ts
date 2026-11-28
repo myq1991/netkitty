@@ -37,15 +37,18 @@ export class EAPOL extends BaseHeader {
             type: 'object',
             summary: 'EAPOL type=${packetType} len=${bodyLength}',
             properties: {
-                //Protocol Version — 1 (802.1X-2001), 2 (802.1X-2004), 3 (802.1X-2010).
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //Protocol Version — 1 (802.1X-2001), 2 (802.1X-2004), 3 (802.1X-2010). Default 2.
+                version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 2},
                 //Packet Type selects the body kind. Constrained to the defined types for the editor; an
                 //unknown type still decodes best-effort (decode never validates) but is out of enum on encode.
+                //Default 1: an EAPOL-Start, whose body is empty, so a layer added with defaults is a whole
+                //EAPOL frame.
                 packetType: {
                     type: 'integer',
                     label: 'Packet Type',
                     minimum: 0,
                     maximum: 255,
+                    default: 1,
                     decode: function (this: EAPOL): void {
                         this.instance.packetType.setValue(this.readBytes(1, 1)[0])
                     },

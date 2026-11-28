@@ -39,7 +39,9 @@ export class OpenFlow extends BaseHeader {
             properties: {
                 //Protocol version (0x01 OF 1.0, 0x04 OF 1.3, 0x05 OF 1.4, 0x06 OF 1.5). Kept as a plain
                 //uint8 — an unknown/experimental version must still decode and round-trip, so no enum.
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //Default 0x04 (OF 1.3): with type 0 and no body a layer added with defaults is an
+                //OFPT_HELLO, which needs no hello elements.
+                version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 0x04},
                 //Message type (0 Hello, 1 Error, 2 Echo Request, 3 Echo Reply, 5 Features Request,
                 //6 Features Reply, …). Plain uint8 — versions differ in the type table, so no hard enum.
                 type: this.fieldUInt('type', 1, 1, 'Type'),

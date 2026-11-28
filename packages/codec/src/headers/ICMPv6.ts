@@ -45,15 +45,22 @@ export class ICMPv6 extends BaseHeader {
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
+            //Default 128: an Echo Request, whose body the encode below fills in when left out.
             type: {
                 type: 'integer',
                 label: 'Type',
                 minimum: 0,
                 maximum: 255,
+                default: 128,
                 decode: (): void => {
                     this.instance.type.setValue(BufferToUInt8(this.readBytes(0, 1)))
                 },
                 encode: (): void => {
+                    //An Echo Request with no message body at all (absent, not empty — decode always sets it)
+                    //carries Identifier 1 and Sequence Number 1, so a layer added with defaults is a ping.
+                    if ([undefined, null].includes(this.instance.message.getValue()) && this.instance.type.getValue() === 128) {
+                        this.instance.message.setValue('00010001')
+                    }
                     const type: number = this.instance.type.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.instance.type.setValue(type)
                     this.writeBytes(0, UInt8ToBuffer(type))

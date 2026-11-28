@@ -135,16 +135,19 @@ export class IPv6 extends BaseHeader {
                     this.instance.nxt.setValue(BufferToUInt8(this.readBytes(6, 1)))
                 },
                 encode: (): void => {
-                    const nxt: number = this.instance.nxt.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    //Left out with nothing after it to infer from: 59, No Next Header (RFC 8200 4.7)
+                    const nxt: number = this.instance.nxt.getValue(59, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.instance.nxt.setValue(nxt)
                     this.writeBytes(6, UInt8ToBuffer(nxt))
                 }
             },
+            //Default 64, the usual initial hop limit (0 is discarded by the first router).
             hllm: {
                 type: 'integer',
                 label: 'Hop Limit',
                 minimum: 0,
                 maximum: 255,
+                default: 64,
                 decode: (): void => {
                     this.instance.hllm.setValue(BufferToUInt8(this.readBytes(7, 1)))
                 },

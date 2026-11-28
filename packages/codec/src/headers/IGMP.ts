@@ -5,8 +5,8 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
-import {BufferToUInt16} from '../helper/BufferToNumber'
-import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {BufferToUInt8, BufferToUInt16} from '../helper/BufferToNumber'
+import {UInt8ToBuffer, UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {InternetChecksum} from '../helper/Checksum'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
@@ -86,8 +86,36 @@ export class IGMP extends BaseHeader {
             summary: 'IGMP type=${type} group=${groupAddress}',
             properties: {
                 //==== Fixed 4-byte header (RFC 2236 §2, RFC 3376 §4) ====
-                type: this.fieldUInt('type', 0, 1, 'Type'),
-                maxRespCode: this.fieldUInt('maxRespCode', 1, 1, 'Max Resp Code'),
+                //Default 0x11: a Membership Query (a v2 general query when no v3 field is given).
+                type: {...this.fieldUInt('type', 0, 1, 'Type'), default: 0x11},
+                maxRespCode: {
+                    type: 'integer',
+                    label: 'Max Resp Code',
+                    minimum: 0,
+                    maximum: 255,
+                    decode: function (this: IGMP): void {
+                        this.instance.maxRespCode.setValue(BufferToUInt8(this.readBytes(1, 1)))
+                    },
+                    encode: function (this: IGMP): void {
+                        //A Membership Query left without its Max Resp Code waits 100 (10 s, the RFC 2236 /
+                        //RFC 3376 Query Response Interval default); another type keeps 0.
+                        if ([undefined, null].includes(this.instance.maxRespCode.getValue()) && this.instance.type.getValue() === 0x11) {
+                            this.instance.maxRespCode.setValue(100)
+                        }
+                        const node: any = this.instance.maxRespCode
+                        let value: number = node.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                        if (value > 255) {
+                            this.recordError(node.getPath(), 'Maximum value is 255')
+                            value = 255
+                        }
+                        if (value < 0) {
+                            this.recordError(node.getPath(), 'Minimum value is 0')
+                            value = 0
+                        }
+                        node.setValue(value)
+                        this.writeBytes(1, UInt8ToBuffer(value))
+                    }
+                },
                 //Internet checksum over the whole IGMP message (RFC 2236 §2.3, RFC 3376 §4.1.2), computed
                 //once every field is written when left out; a given value is written as given.
                 checksum: {

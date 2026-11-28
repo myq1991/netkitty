@@ -110,7 +110,8 @@ export class RSVP extends BaseHeader {
                         this.writeBits(0, 1, 4, 4, value)
                     }
                 },
-                msgType: this.fieldUInt('msgType', 1, 1, 'Message Type'),
+                //Default 1: a Path message, whose objects `objects` fills in when left out.
+                msgType: {...this.fieldUInt('msgType', 1, 1, 'Message Type'), default: 1},
                 //Internet checksum over the whole RSVP message (RFC 2205 §3.1.1), computed after the Length
                 //once every object is written when left out. A given value is written as given; 0 means no
                 //checksum was transmitted.
@@ -139,7 +140,8 @@ export class RSVP extends BaseHeader {
                         }, 2)
                     }
                 },
-                sendTTL: this.fieldUInt('sendTTL', 4, 1, 'Send TTL'),
+                //Default 64: the TTL the IPv4 / IPv6 layer beneath is sent with by default.
+                sendTTL: {...this.fieldUInt('sendTTL', 4, 1, 'Send TTL'), default: 64},
                 //Reserved byte — kept verbatim and re-emitted for byte-perfect.
                 reserved: this.fieldUInt('reserved', 5, 1, 'Reserved'),
                 length: {
@@ -224,6 +226,18 @@ export class RSVP extends BaseHeader {
                         this.instance.objects.setValue(objects)
                     },
                     encode: function (this: RSVP): void {
+                        //A Path message with no objects at all (absent, not empty — decode always sets them)
+                        //carries the ones RFC 2205 §3.1.3 requires: SESSION (IPv4/UDP, destination
+                        //192.0.2.2, port 5000), RSVP_HOP (IPv4, previous hop 192.0.2.1, LIH 0) and
+                        //TIME_VALUES (refresh period 30 s) — so a layer added with defaults is a Path
+                        //message Wireshark reads as RSVP.
+                        if ([undefined, null].includes(this.instance.objects.getValue()) && this.instance.msgType.getValue() === 1) {
+                            this.instance.objects.setValue([
+                                {classNum: 1, cType: 1, data: 'c000020211001388'},
+                                {classNum: 3, cType: 1, data: 'c000020100000000'},
+                                {classNum: 5, cType: 1, data: '00007530'}
+                            ])
+                        }
                         const objects: any[] | undefined = this.instance.objects.getValue()
                         if (!Array.isArray(objects)) return
                         let offset: number = 8

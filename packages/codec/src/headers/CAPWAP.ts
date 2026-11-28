@@ -29,7 +29,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * `payload` hex (bounded by the UDP datagram so a retained trailer is not absorbed). Sub-decoding the
  * Control Header / message elements or the tunneled frame is deferred, so CAPWAP is effectively a leaf.
  * HLEN is honored verbatim when supplied (a crafted header may lie) else derived from the header bytes;
- * a well-formed message round-trips byte-for-byte.
+ * a message with neither a type nor any bytes is a Discovery Request. A well-formed message round-trips
+ * byte-for-byte.
  */
 export class CAPWAP extends BaseHeader {
 
@@ -80,6 +81,16 @@ export class CAPWAP extends BaseHeader {
                         this.instance.version.setValue(this.readBits(0, 1, 0, 4))
                     },
                     encode: function (this: CAPWAP): void {
+                        //A message with neither a type nor any header/payload bytes is a control-channel
+                        //Discovery Request: RID 1 and WBID 1 (IEEE 802.11) unless given, then the Control
+                        //Header (message type 1, sequence 0, element length 8, flags 0) and a Discovery
+                        //Type element (type 20, length 1, value 0) — so a layer added with defaults is a
+                        //whole CAPWAP message. A message that names its type keeps its own bytes, as before.
+                        if (this.isLeftOut(this.instance.type) && this.isLeftOut(this.instance.headerRemainder) && this.isLeftOut(this.instance.payload)) {
+                            if (this.isLeftOut(this.instance.rid)) this.instance.rid.setValue(1)
+                            if (this.isLeftOut(this.instance.wbid)) this.instance.wbid.setValue(1)
+                            this.instance.payload.setValue('00000001000008000014000100')
+                        }
                         this.writeBits(0, 1, 0, 4, this.instance.version.getValue(0))
                     }
                 },

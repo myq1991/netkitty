@@ -1,5 +1,6 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
@@ -18,8 +19,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * This codec decodes the BVLC header structurally and keeps the NPDU + APDU verbatim as `payload` hex,
  * bounded by the BVLC Length (so a trailing/coalesced datagram is left to RawData). The NPDU's
  * conditional routing fields are intricate enough that structuring them belongs to a later slice. The
- * Length is honored when supplied, else derived from the payload; a well-formed message round-trips
- * byte-for-byte.
+ * Length is honored when supplied, else derived from the payload; a message with neither a function
+ * nor a payload is a Who-Is broadcast. A well-formed message round-trips byte-for-byte.
  */
 export class BACnetIP extends BaseHeader {
 
@@ -29,6 +30,26 @@ export class BACnetIP extends BaseHeader {
         return (BACnetIP.#schemaCache ??= BACnetIP.#buildSchema())
     }
 
+    /**
+     * The BVLC Function. A message with neither a function nor a payload is a Who-Is broadcast to every
+     * network: Original-Broadcast-NPDU (0x0B) carrying NPDU version 1, control 0x20 (destination
+     * present), DNET 0xFFFF (global broadcast), DLEN 0, hop count 255, then the unconfirmed-request APDU
+     * Who-Is (0x10 0x08), so a layer added with defaults is a whole BACnet message. A message that names
+     * its function keeps its own payload, as before.
+     */
+    static #functionField(): ProtocolFieldJSONSchema {
+        const field: ProtocolFieldJSONSchema = this.fieldUInt('function', 1, 1, 'Function')
+        const encode: (this: BACnetIP) => void = field.encode as (this: BACnetIP) => void
+        field.encode = function (this: BACnetIP): void {
+            if (this.isLeftOut(this.instance.function) && this.isLeftOut(this.instance.payload)) {
+                this.instance.function.setValue(0x0b)
+                this.instance.payload.setValue('0120ffff00ff1008')
+            }
+            encode.call(this)
+        }
+        return field
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -36,7 +57,7 @@ export class BACnetIP extends BaseHeader {
             properties: {
                 //Default 0x81: the BVLC type of BACnet/IP, and what match() requires.
                 type: {...this.fieldHex('type', 0, 1, 'Type'), default: '81'},
-                'function': this.fieldUInt('function', 1, 1, 'Function'),
+                'function': this.#functionField(),
                 length: {
                     type: 'integer',
                     autoCalculated: true,

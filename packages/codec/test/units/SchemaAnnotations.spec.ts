@@ -473,7 +473,12 @@ const NOT_AUTO_CALCULATED: {[field: string]: string} = {
     //type id octet, so re-emitting raw writes these octets back. Encode computes none of them.
     'IEC104_I_Frame.messageTypeId': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
     'IEC104_I_Frame.causeOfTransmission': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
-    'IEC104_I_Frame.asduAddressField': 'rewritten by the unparsed ASDU (raw) of an unknown type id'
+    'IEC104_I_Frame.asduAddressField': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
+    //Defaults by message type, not values computed from the packet: a Membership Query left without it
+    //waits 100 (10 s, the Query Response Interval default); a Request left without its header remainder
+    //gets the default one (X=1, Sequence Number 1, Service Code 0).
+    'igmp.maxRespCode': 'the default of a Membership Query (100), not computed',
+    'dccp.headerOptions': 'the default remainder of a Request, not computed'
 }
 
 /**
@@ -591,6 +596,12 @@ test('autoCalculated: deleting the field re-encodes to bytes that re-decode to a
                 const exception: string | undefined = AUTO_CALCULATED_EXCEPTIONS[`${packet.name} · ${field}`]
                 const layers: Layers = clone(packet.layers)
                 setPath(layers[i].data, node.path, undefined)
+                //Computing the field can change this layer's size (a DNS name no longer compressed): let encode
+                //compute the outer layers' lengths and checksums too, or the packet would cut this layer short
+                //and decode would leave it to raw.
+                for (let j: number = 0; j < i; j++) {
+                    for (const [name, property] of Object.entries((SCHEMAS[layers[j].id]?.properties || {}) as Record<string, any>)) if (property.autoCalculated) delete layers[j].data[name]
+                }
                 let redecoded: unknown
                 try {
                     const layer: CodecEncodeInput | undefined = (await decodeLayers((await codec.encode(layers)).packet))[i]

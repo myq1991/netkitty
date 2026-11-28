@@ -58,6 +58,14 @@ export class Kafka extends BaseHeader {
                         this.instance.messageSize.setValue(BufferToUInt32(this.readBytes(0, 4)))
                     },
                     encode: function (this: Kafka): void {
+                        //A request with its apiKey, apiVersion, payload and size left out is an ApiVersions v0
+                        //request (apiKey 18) with a null clientId and no body, so a layer added with defaults is
+                        //a request tshark reads; a request given any of them keeps its own fields.
+                        if (this.isLeftOut(this.instance.messageSize) && this.isLeftOut(this.instance.apiKey) && this.isLeftOut(this.instance.apiVersion) && this.isLeftOut(this.instance.payload)) {
+                            this.instance.apiKey.setValue(18)
+                            this.instance.apiVersion.setValue(0)
+                            this.instance.payload.setValue('ffff')
+                        }
                         const provided: number | undefined = this.instance.messageSize.getValue()
                         let value: number = (provided !== undefined && provided !== null)
                             ? provided

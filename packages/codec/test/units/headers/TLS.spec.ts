@@ -216,11 +216,12 @@ test('TLS writes explicit lengths as given, zero included', async (): Promise<vo
 
 // A TLS record added with nothing filled in (content type and TLS 1.2 version default) re-opens as the
 // same record type with its computed length. Left-out bodies are empty, except the one-octet
-// ChangeCipherSpec message (default 0x01).
+// ChangeCipherSpec message (default 0x01) and the 28-octet application data (an AES-GCM record: explicit
+// nonce, ciphertext, tag).
 test('TLS records built from defaults re-decode as themselves', async (): Promise<void> => {
     const expected: [string, {[field: string]: number}][] = [
         ['tls-alert', {length: 2}],
-        ['tls-appdata', {length: 0}],
+        ['tls-appdata', {length: 28}],
         ['tls-ccsp', {length: 1}],
         ['tls-handshake', {length: 4, handshakeLength: 0}],
         ['tls-heartbeat', {length: 3, payloadLength: 0}]
@@ -233,4 +234,15 @@ test('TLS records built from defaults re-decode as themselves', async (): Promis
         assert.strictEqual(record.version, 'TLS1.2', id)
         for (const [field, value] of Object.entries(lengths)) assert.strictEqual(record[field], value, `${id}.${field}`)
     }
+})
+
+// A host name / ALPN protocol octet above 0x7f is kept (latin1), not stripped of its top bit.
+test('TLS server name with a non-ASCII octet re-encodes as captured', async (): Promise<void> => {
+    const frame: Buffer = Buffer.from(LoadPacket('tls/clienthello').buffer)
+    const at: number = frame.indexOf(Buffer.from('example'))
+    assert.ok(at > 0)
+    frame[at] = 0xe5
+    const handshake: any = Layer(await AssertRoundTrip(frame), 'tls-handshake').data
+    const serverName: any = handshake.messagedata.extensions.find((extension: any): boolean => extension.name === 'server_name')
+    assert.strictEqual(serverName.serverNames[0].hostName, 'åxample.com')
 })

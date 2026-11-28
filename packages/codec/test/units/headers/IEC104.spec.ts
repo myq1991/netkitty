@@ -252,7 +252,9 @@ test('IEC104 I-frame built from defaults re-decodes as an I-frame', async (): Pr
     assert.deepStrictEqual(decoded.map((layer: CodecDecodeResult): string => layer.id), ['eth', 'ipv4', 'tcp', 'IEC104_I_Frame'])
     const frame: any = Layer(decoded, 'IEC104_I_Frame').data
     assert.strictEqual(frame.startByte, 104)
-    assert.strictEqual(frame.apduLength, 10)
+    //A general interrogation (C_IC_NA_1, activation, QOI 20): control field 4 + ASDU header 6 + IOA 3 + QOI 1
+    assert.strictEqual(frame.apduLength, 14)
+    assert.strictEqual(frame.messageTypeId, 100)
 })
 
 // A U-frame or S-frame added with nothing filled in must re-open as that frame. The U-frame defaults to

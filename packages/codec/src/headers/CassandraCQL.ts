@@ -1,5 +1,6 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
@@ -30,6 +31,21 @@ export class CassandraCQL extends BaseHeader {
         return (CassandraCQL.#schemaCache ??= CassandraCQL.#buildSchema())
     }
 
+    /**
+     * The Opcode. A frame with its opcode, body and length left out is an OPTIONS request (0x05, no body),
+     * so a layer added with defaults is a frame tshark reads; a frame given any of them keeps its own, as
+     * before.
+     */
+    static #opcodeField(): ProtocolFieldJSONSchema {
+        const field: ProtocolFieldJSONSchema = this.fieldUInt('opcode', 4, 1, 'Opcode')
+        const encode: (this: CassandraCQL) => void = field.encode as (this: CassandraCQL) => void
+        field.encode = function (this: CassandraCQL): void {
+            if (this.isLeftOut(this.instance.opcode) && this.isLeftOut(this.instance.body) && this.isLeftOut(this.instance.length)) this.instance.opcode.setValue(0x05)
+            encode.call(this)
+        }
+        return field
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -38,7 +54,8 @@ export class CassandraCQL extends BaseHeader {
                 //Version octet: direction bit 0x80 (request 0, response 1) OR-ed with the protocol
                 //version in the low 7 bits (e.g. 0x04 v4 request, 0x84 v4 response). Kept as the full
                 //octet so both the direction bit and the version round-trip; the split is UI enrichment.
-                version: this.fieldUInt('version', 0, 1, 'Version'),
+                //Default 0x04: a v4 request, the version whose 9-byte header this codec lays out.
+                version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 0x04},
                 //Frame flags (bit 0 compression, bit 1 tracing, bit 2 custom payload, bit 3 warning).
                 flags: this.fieldUInt('flags', 1, 1, 'Flags'),
                 //Stream id correlating requests with responses (may be negative on the wire for
@@ -46,7 +63,7 @@ export class CassandraCQL extends BaseHeader {
                 stream: this.fieldUInt('stream', 2, 2, 'Stream'),
                 //Opcode naming the message (0x01 STARTUP, 0x02 READY, 0x05 OPTIONS, 0x07 QUERY,
                 //0x08 RESULT, 0x09 PREPARE, …). Plain uint8 so any opcode round-trips.
-                opcode: this.fieldUInt('opcode', 4, 1, 'Opcode'),
+                opcode: this.#opcodeField(),
                 length: {
                     type: 'integer',
                     autoCalculated: true,

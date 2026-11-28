@@ -126,6 +126,14 @@ export class OpenVPN extends BaseHeader {
                         this.instance.opcode.setValue(this.readBits(this.#packetOffset(), 1, 0, 5))
                     },
                     encode: function (this: OpenVPN): void {
+                        //A packet with its opcode, body and length left out is a P_CONTROL_HARD_RESET_CLIENT_V2
+                        //(opcode 7) opening session 0102030405060708, with no tls-auth HMAC, an empty ACK array
+                        //and message packet-id 0, so a layer added with defaults is a packet tshark reads; a
+                        //packet given any of them keeps its own.
+                        if (this.isLeftOut(this.instance.opcode) && this.isLeftOut(this.instance.body) && this.isLeftOut(this.instance.length)) {
+                            this.instance.opcode.setValue(7)
+                            this.instance.body.setValue('01020304050607080000000000')
+                        }
                         const node: any = this.instance.opcode
                         let value: number = node.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                         if (value > 31) {

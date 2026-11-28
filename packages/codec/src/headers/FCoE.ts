@@ -112,7 +112,8 @@ export class FCoE extends BaseHeader {
                 //The 12 reserved bytes (bytes 1..12) of the FCoE header, kept verbatim.
                 reserved: this.fieldHex('reserved', 1, 12, 'Reserved'),
                 //Start Of Frame delimiter code (byte 13) — e.g. SOFi3 0x2e, SOFn3 0x36. Kept verbatim.
-                sof: this.fieldUInt('sof', 13, 1, 'SOF'),
+                //Default SOFi3: the first frame of a class 3 sequence.
+                sof: {...this.fieldUInt('sof', 13, 1, 'SOF'), default: 0x2e},
                 //The encapsulated Fibre Channel frame: 24-byte FC header + FC payload + 4-byte FC CRC,
                 //kept verbatim. Bounded by the frame's last 4 bytes (the EOF trailer) so the trailer is
                 //not pulled into the FC frame; FCoE runs to the end of the Ethernet frame.
@@ -133,6 +134,16 @@ export class FCoE extends BaseHeader {
                             : '')
                     },
                     encode: function (this: FCoE): void {
+                        //No FC frame at all (absent, not empty — decode always sets it) is an ABTS (R_CTL 0x81,
+                        //D_ID 00.00.01, S_ID 00.00.02, TYPE 0 basic link service, F_CTL 0x090000 last frame
+                        //of the sequence + sequence initiative, OX_ID 1, RX_ID 0xffff, no payload) with its FC
+                        //CRC, ended by EOFt when the trailer is left out too — so a layer added with defaults
+                        //is a frame Wireshark reads as Fibre Channel with a good CRC.
+                        if ([undefined, null].includes(this.instance.fcFrame.getValue())) {
+                            this.instance.fcFrame.setValue('810000010000000200090000000000000001ffff00000000af391eda')
+                            if ([undefined, null].includes(this.instance.eof.getValue())) this.instance.eof.setValue(0x42)
+                            if ([undefined, null].includes(this.instance.eofReserved.getValue())) this.instance.eofReserved.setValue('000000')
+                        }
                         const fcFrame: string = this.instance.fcFrame.getValue('')
                         if (fcFrame) this.writeBytes(FCoE.#HEADER_LEN, HexToBuffer(fcFrame))
                     }

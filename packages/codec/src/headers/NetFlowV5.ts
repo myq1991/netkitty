@@ -49,7 +49,8 @@ const RECORD_LENGTH: number = 48
  * The record walk is bounded by BOTH `count` and the bytes actually captured, so a lying count in a
  * truncated capture can never over-read; any trailing bytes beyond 24 + count*48 fall to the raw layer.
  * `count` is honored when supplied (so a malformed count round-trips byte-for-byte) and derived from
- * records.length only when absent (crafting). This is a leaf header — nothing demuxes off NetFlow.
+ * records.length only when absent (crafting); records left out are one example flow. This is a leaf
+ * header — nothing demuxes off NetFlow.
  */
 export class NetFlowV5 extends BaseHeader {
 
@@ -141,10 +142,18 @@ export class NetFlowV5 extends BaseHeader {
                 engineType: this.fieldUInt('engineType', 20, 1, 'Engine Type'),
                 engineId: this.fieldUInt('engineId', 21, 1, 'Engine ID'),
                 samplingInterval: this.fieldUInt('samplingInterval', 22, 2, 'Sampling Interval'),
+                //Default one flow record — a TCP SYN from 10.0.0.1:49152 to 10.0.0.2:80 (1 packet, 40
+                //octets, in on ifIndex 1 and out on 2, /24 prefixes) — so an export added with defaults
+                //carries a flow (count 1) rather than none.
                 records: {
                     type: 'array',
                     label: 'Flow Records',
                     items: this.#recordItemSchema(),
+                    default: [{
+                        srcAddr: '10.0.0.1', dstAddr: '10.0.0.2', nextHop: '0.0.0.0', input: 1, output: 2, dPkts: 1, dOctets: 40,
+                        first: 0, last: 0, srcPort: 49152, dstPort: 80, pad1: 0, tcpFlags: 0x02, prot: 6, tos: 0,
+                        srcAs: 0, dstAs: 0, srcMask: 24, dstMask: 24, pad2: 0
+                    }],
                     decode: function (this: NetFlowV5): void {
                         //Bound the walk by BOTH the declared count and the captured bytes: a lying count in
                         //a truncated frame must never read past the buffer. Each record is a fixed 48 bytes.

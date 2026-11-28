@@ -6,6 +6,7 @@ import {writeJsonGolden, loadJsonGolden, goldenExists} from '../lib/Golden'
 import {NextLayer, ConsistencyIssue} from '../../src/types/LayerGraph'
 import {CodecDecodeResult} from '../../src/types/CodecDecodeResult'
 import {CodecSchema} from '../../src/types/CodecSchema'
+import {tsharkAvailable, tsharkFields} from '../lib/Tshark'
 
 const codec: Codec = new Codec()
 
@@ -232,6 +233,54 @@ test('every edge of the layer graph re-decodes when built from defaults alone', 
         }
     }
     assert.ok(edges > 300, `only ${edges} edges`)
+    assert.deepStrictEqual(failing, [])
+})
+
+// Every layer the editor offers, built from its defaults, is a message Wireshark reads as that protocol with
+// no malformed packet and no warning- or error-level expert info (each frame on its own transport port, and
+// TCP and ESP sequence analysis off, so tshark sees no conversation between them). MPLS and VXLAN are the exception: an MPLS label stack and a
+// VXLAN header must carry a payload (an inner packet, an inner Ethernet frame), which has no empty form.
+const NEEDS_A_PAYLOAD: string[] = ['mpls', 'vxlan']
+test('every layer of the layer graph built from defaults is a well-formed message for tshark', {skip: !tsharkAvailable()}, async (): Promise<void> => {
+    const route: Map<string, string[]> = new Map([['eth', ['eth']]])
+    const queue: string[] = ['eth']
+    while (queue.length) {
+        const parent: string = queue.shift()!
+        for (const next of codec.allowedNextLayers(parent, {ancestors: route.get(parent)!.slice(0, -1)})) {
+            if (next.id !== 'raw' && next.id !== 'trailer' && !route.has(next.id)) {
+                route.set(next.id, [...route.get(parent)!, next.id])
+                queue.push(next.id)
+            }
+        }
+    }
+    const stacks: string[][] = []
+    const packets: Buffer[] = []
+    let port: number = 30000
+    for (const [parent, ids] of route) {
+        for (const next of codec.allowedNextLayers(parent, {ancestors: ids.slice(0, -1)})) {
+            if (next.id === 'raw' || next.id === 'trailer' || NEEDS_A_PAYLOAD.includes(next.id)) continue
+            const built: string[] = [...ids, next.id]
+            const inputs: {id: string, data: any}[] = built.map((id: string): {id: string, data: any} => ({id: id, data: {}}))
+            for (let i: number = 1; i < built.length; i++) {
+                const discriminator: {field: string, value: string | number} | null = discriminatorOf(built[i - 1], built[i])
+                if (discriminator) inputs[i - 1].data[discriminator.field] = discriminator.value
+            }
+            for (const input of inputs) {
+                if (input.id === 'ipv4') Object.assign(input.data, {sip: '10.0.0.1', dip: '10.0.0.2'})
+                if (input.id === 'ipv6') Object.assign(input.data, {sip: 'fe80::1', dip: 'fe80::2'})
+                if ((input.id === 'tcp' || input.id === 'udp') && input.data.srcport === undefined) input.data.srcport = port++
+            }
+            stacks.push(built)
+            packets.push((await codec.encode(inputs)).packet)
+        }
+    }
+    const rows: {[field: string]: string[]}[] = tsharkFields(packets, ['_ws.malformed', '_ws.expert.severity', '_ws.expert.message'], ['tcp.analyze_sequence_numbers:FALSE', 'esp.do_esp_sequence_analysis:FALSE'])
+    const failing: string[] = []
+    rows.forEach((row: {[field: string]: string[]}, index: number): void => {
+        const serious: boolean = row['_ws.malformed'].length > 0 || row['_ws.expert.severity'].some((severity: string): boolean => Number(severity) >= 0x00600000)
+        if (serious) failing.push(`${stacks[index].join('/')}: ${row['_ws.expert.message'].join(', ')}`)
+    })
+    assert.ok(packets.length > 300, `only ${packets.length} layers built`)
     assert.deepStrictEqual(failing, [])
 })
 

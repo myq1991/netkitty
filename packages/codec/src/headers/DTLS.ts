@@ -1,5 +1,6 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
@@ -23,8 +24,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * Fragment verbatim as hex (bounded by `Length` and the UDP payload); the Fragment's sub-protocol
  * (handshake / alert / …) and any second pipelined record in the same datagram are left to later
  * enrichment / the codec's recursion (a leaf advances only over its own record). The Length is honored
- * when supplied (a crafted record may lie) else derived from the Fragment; a well-formed record
- * round-trips byte-for-byte.
+ * when supplied (a crafted record may lie) else derived from the Fragment; a handshake record with
+ * neither carries a ClientHello. A well-formed record round-trips byte-for-byte.
  */
 export class DTLS extends BaseHeader {
 
@@ -49,6 +50,26 @@ export class DTLS extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
+    /**
+     * The ContentType. A handshake record with neither a Length nor a Fragment carries a DTLS 1.2
+     * ClientHello: msg_type 1, message_seq 0, unfragmented (46 octets), client_version fefd, a fixed
+     * 32-octet random, empty session id and cookie, cipher suites TLS_RSA_WITH_AES_128_CBC_SHA and
+     * TLS_RSA_WITH_AES_256_CBC_SHA, null compression and an empty extensions block — so a record added
+     * with defaults is a whole handshake message. Another content type, or a record that gives its
+     * Epoch or Length (decode always sets both), keeps its own Fragment, as before.
+     */
+    static #contentTypeField(): ProtocolFieldJSONSchema {
+        const field: ProtocolFieldJSONSchema = {...this.fieldUInt('contentType', 0, 1, 'Content Type'), default: 22}
+        const encode: (this: DTLS) => void = field.encode as (this: DTLS) => void
+        field.encode = function (this: DTLS): void {
+            if (this.instance.contentType.getValue() === 22 && this.isLeftOut(this.instance.epoch) && this.isLeftOut(this.instance.length) && this.isLeftOut(this.instance.fragment)) {
+                this.instance.fragment.setValue('0100002e000000000000002efefd0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2000000004002f003501000000')
+            }
+            encode.call(this)
+        }
+        return field
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -57,7 +78,7 @@ export class DTLS extends BaseHeader {
                 //ContentType (20 change_cipher_spec, 21 alert, 22 handshake, 23 application_data,
                 //24 heartbeat). Kept as an integer — the record header is otherwise opaque here. Default
                 //22 (handshake): match() requires a type in 20..25.
-                contentType: {...this.fieldUInt('contentType', 0, 1, 'Content Type'), default: 22},
+                contentType: this.#contentTypeField(),
                 //Version — 0xfeff DTLS 1.0 / 0xfefd DTLS 1.2. Stored as a lower-case hex string so any
                 //value round-trips verbatim (the match gate restricts real selection to feff/fefd).
                 //Default fefd (DTLS 1.2).

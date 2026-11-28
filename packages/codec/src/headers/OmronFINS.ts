@@ -1,5 +1,6 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
@@ -21,7 +22,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * verbatim as `body` hex (byte-perfect), bounded by the captured UDP payload. There is no length field
  * in the FINS header — a single UDP datagram carries exactly one FINS message — so the body runs to the
  * end of the payload and a well-formed message round-trips byte-for-byte. The command is stored as a
- * plain integer (no enum) so any on-wire MRC/SRC value decodes and re-encodes without rejection.
+ * plain integer (no enum) so any on-wire MRC/SRC value decodes and re-encodes without rejection; a
+ * message with neither a command nor a body is a Memory Area Read.
  */
 export class OmronFINS extends BaseHeader {
 
@@ -31,6 +33,29 @@ export class OmronFINS extends BaseHeader {
         return (OmronFINS.#schemaCache ??= OmronFINS.#buildSchema())
     }
 
+    /**
+     * The ICF. A command (ICF left out or its response bit clear) with neither a command code nor a body
+     * is a Memory Area Read: ICF 0x80 (gateway used, command, response required) and GCT 2 unless given,
+     * command 0x0101, then the DM word area (0x82), beginning word 100, bit 0, one item — so a layer added
+     * with defaults is a whole FINS command. A response, or a message that names its command, keeps its
+     * own body, as before.
+     */
+    static #icfField(): ProtocolFieldJSONSchema {
+        const field: ProtocolFieldJSONSchema = this.fieldUInt('icf', 0, 1, 'Information Control Field')
+        const encode: (this: OmronFINS) => void = field.encode as (this: OmronFINS) => void
+        field.encode = function (this: OmronFINS): void {
+            const command: boolean = this.isLeftOut(this.instance.icf) || (this.instance.icf.getValue(0) & 0x40) === 0
+            if (command && this.isLeftOut(this.instance.command) && this.isLeftOut(this.instance.body)) {
+                if (this.isLeftOut(this.instance.icf)) this.instance.icf.setValue(0x80)
+                if (this.isLeftOut(this.instance.gct)) this.instance.gct.setValue(2)
+                this.instance.command.setValue(0x0101)
+                this.instance.body.setValue('820064000001')
+            }
+            encode.call(this)
+        }
+        return field
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -38,7 +63,7 @@ export class OmronFINS extends BaseHeader {
             properties: {
                 //ICF — Information Control Field: bit0 response-required flag, bit6 command/response,
                 //bit7 gateway; kept as a whole octet so any legal value round-trips.
-                icf: this.fieldUInt('icf', 0, 1, 'Information Control Field'),
+                icf: this.#icfField(),
                 //Reserved octet — kept verbatim.
                 rsv: this.fieldUInt('rsv', 1, 1, 'Reserved'),
                 //Gateway Count — how many gateways the message may still traverse.

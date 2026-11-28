@@ -26,7 +26,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * payload end (udp.length − 8, clamped to the captured bytes so Ethernet padding is not consumed). Every
  * wire field is a plain clamped integer (no Ajv enum), so a crafted / non-conformant value decoded off
  * the wire re-encodes without being rejected — decode never fails and encode is a faithful executor. A
- * well-formed frame round-trips byte-for-byte.
+ * frame with neither a format nor a frame type, subclass or data is a POKE. A well-formed frame
+ * round-trips byte-for-byte.
  */
 export class IAX2 extends BaseHeader {
 
@@ -139,6 +140,16 @@ export class IAX2 extends BaseHeader {
                         this.instance.fullFrame.setValue(this.readBits(0, 1, 0, 1) === 1)
                     },
                     encode: function (this: IAX2): void {
+                        //A frame with neither a format nor a frame type, subclass or data is a POKE: a
+                        //Full frame of Frame Type 6 (IAX), Subclass 30 (POKE), no IEs, from source call 1
+                        //unless given — so a layer added with defaults is a whole IAX2 message. Otherwise
+                        //a left-out format is a Mini frame, as before.
+                        if (this.isLeftOut(this.instance.fullFrame) && this.isLeftOut(this.instance.frameType) && this.isLeftOut(this.instance.subclass) && this.isLeftOut(this.instance.data)) {
+                            this.instance.fullFrame.setValue(true)
+                            this.instance.frameType.setValue(6)
+                            this.instance.subclass.setValue(30)
+                            if (this.isLeftOut(this.instance.sourceCall)) this.instance.sourceCall.setValue(1)
+                        }
                         const value: boolean = this.instance.fullFrame.getValue() === true
                         this.instance.fullFrame.setValue(value)
                         this.writeBits(0, 1, 0, 1, value ? 1 : 0)

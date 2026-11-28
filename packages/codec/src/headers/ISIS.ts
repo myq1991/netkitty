@@ -31,12 +31,31 @@ export class ISIS extends BaseHeader {
             summary: 'IS-IS type=${pduType}',
             properties: {
                 //Default 0x83: the IS-IS Intradomain Routeing Protocol Discriminator match() requires.
-                irpDiscriminator: {...this.fieldHex('irpDiscriminator', 0, 1, 'IRP Discriminator'), default: '83'},
+                irpDiscriminator: {
+                    ...this.fieldHex('irpDiscriminator', 0, 1, 'IRP Discriminator'),
+                    default: '83',
+                    encode: function (this: ISIS): void {
+                        //An L1 LAN Hello with no body at all (absent, not empty — decode always sets it) is
+                        //one from system 0000.0000.0001 on LAN 0000.0000.0001.01 (circuit type L1, holding
+                        //time 30 s, priority 64, PDU length 42) with the Protocols Supported (IPv4), Area
+                        //Addresses (49.0001) and IP Interface Address (10.0.0.1) TLVs, and the Length
+                        //Indicator of its 27-octet header when that is left out too — so a layer added with
+                        //defaults is a hello Wireshark reads as IS-IS.
+                        if ([undefined, null].includes(this.instance.body.getValue()) && this.instance.pduType.getValue() === 15) {
+                            this.instance.body.setValue('01000000000001001e002a40000000000001018101cc01040349000184040a000001')
+                            if ([undefined, null].includes(this.instance.lengthIndicator.getValue())) this.instance.lengthIndicator.setValue(27)
+                        }
+                        this.writeBytes(0, HexToBuffer(this.instance.irpDiscriminator.getValue('00')))
+                    }
+                },
                 lengthIndicator: this.fieldUInt('lengthIndicator', 1, 1, 'Length Indicator'),
-                versionProtocolIdExtension: this.fieldUInt('versionProtocolIdExtension', 2, 1, 'Version/Protocol Id Extension'),
+                //Default 1, as ISO/IEC 10589 sets it in every PDU.
+                versionProtocolIdExtension: {...this.fieldUInt('versionProtocolIdExtension', 2, 1, 'Version/Protocol Id Extension'), default: 1},
                 idLength: this.fieldUInt('idLength', 3, 1, 'ID Length'),
-                pduType: this.fieldUInt('pduType', 4, 1, 'PDU Type'),
-                version: this.fieldUInt('version', 5, 1, 'Version'),
+                //Default 15: an L1 LAN Hello, whose body and Length Indicator `irpDiscriminator` fills in.
+                pduType: {...this.fieldUInt('pduType', 4, 1, 'PDU Type'), default: 15},
+                //Default 1, as ISO/IEC 10589 sets it in every PDU.
+                version: {...this.fieldUInt('version', 5, 1, 'Version'), default: 1},
                 reserved: this.fieldUInt('reserved', 6, 1, 'Reserved'),
                 maximumAreaAddresses: this.fieldUInt('maximumAreaAddresses', 7, 1, 'Maximum Area Addresses'),
                 //The PDU-type-specific fixed fields + TLVs, kept verbatim. Bounded by the captured bytes so

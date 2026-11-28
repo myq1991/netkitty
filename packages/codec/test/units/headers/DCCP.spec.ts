@@ -118,19 +118,21 @@ test('DCCP with partial checksum coverage, and over IPv6, built with the checksu
     }
 })
 
-// Left out, Data Offset describes the header actually written: the header is zero-filled up to the word
-// it rounds to, so a DCCP layer built from nothing at all is a 12-byte header that decodes as DCCP.
-test('DCCP built with everything left out is a full 12-byte header that re-decodes as DCCP', async (): Promise<void> => {
+// Left out, a DCCP layer is a Request (type 0) with X=1 and its header remainder (RFC 4340 §5.1): Reserved,
+// Sequence Number 1 and Service Code 0, a 20-octet header (Data Offset 5) that decodes as DCCP.
+test('DCCP built with everything left out is a 20-octet Request that re-decodes as DCCP', async (): Promise<void> => {
     const {packet}: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '192.0.2.1', dip: '192.0.2.2', protocol: 33}},
         {id: 'dccp', data: {}}
     ])
-    assert.strictEqual(packet.length, 34 + 12, 'Data Offset 3: a 12-byte header')
+    assert.strictEqual(packet.length, 34 + 20, 'Data Offset 5: a 20-octet header')
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
     AssertLayers(decoded, ['eth', 'ipv4', 'dccp'])
     const dccp: any = Layer(decoded, 'dccp').data
-    assert.strictEqual(dccp.dataOffset, 3)
-    assert.strictEqual(dccp.headerOptions, '000000', 'the 24-bit sequence number, zero')
+    assert.strictEqual(dccp.dataOffset, 5)
+    assert.strictEqual(dccp.type, 0, 'Request')
+    assert.strictEqual(dccp.x, 1, '48-bit sequence numbers')
+    assert.strictEqual(dccp.headerOptions, '00' + '000000000001' + '00000000', 'Reserved, Sequence Number 1, Service Code 0')
     assert.notStrictEqual(dccp.checksum, 0, 'checksum computed')
 })

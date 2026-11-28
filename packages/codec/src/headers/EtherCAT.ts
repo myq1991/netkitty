@@ -63,6 +63,13 @@ export class EtherCAT extends BaseHeader {
                         this.instance.length.setValue(EtherCAT.#readHeaderWord(this) & 0x07FF)
                     },
                     encode: function (this: EtherCAT): void {
+                        //A command frame (type 1) with no datagram chain at all (absent, not empty — decode
+                        //always sets it) carries one datagram: BRD (Cmd 0x07, Idx 0) of the 2-octet AL Status
+                        //register (ADP 0, ADO 0x0130, Len 2, IRQ 0), data 0, WKC 0 — so a layer added with
+                        //defaults is a datagram Wireshark reads as EtherCAT.
+                        if ([undefined, null].includes(this.instance.data.getValue()) && this.instance.type.getValue() === 1) {
+                            this.instance.data.setValue('0700000030010200000000000000')
+                        }
                         //Length counts only the datagram bytes that follow the 2-byte header. Honored when
                         //supplied (a crafted frame may lie); else derived from the data byte count.
                         const provided: number | undefined = this.instance.length.getValue()

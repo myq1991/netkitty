@@ -204,6 +204,16 @@ export class SercosIII extends BaseHeader {
                         this.instance.data.setValue(remaining > 6 ? BufferToHex(this.readBytes(6, remaining - 6)) : '')
                     },
                     encode: function (this: SercosIII): void {
+                        //An MDT0 in phase CP0 (or a telegram with neither type, number nor phase) with no data
+                        //at all (absent, not empty — decode always sets it) carries the CP0 MDT0 data: the
+                        //4-octet Communication Version (0: two MDTs/ATs in CP1/CP2, remote address
+                        //allocation) and 36 zero octets filling the 60-octet minimum frame — so a layer added
+                        //with defaults is a telegram Wireshark reads as Sercos III.
+                        const zeroOrLeftOut: unknown[] = [undefined, null, 0]
+                        if ([undefined, null].includes(this.instance.data.getValue()) && zeroOrLeftOut.includes(this.instance.telegramType.getValue())
+                            && zeroOrLeftOut.includes(this.instance.telegramNumber.getValue()) && zeroOrLeftOut.includes(this.instance.phase.getValue())) {
+                            this.instance.data.setValue('00'.repeat(40))
+                        }
                         const data: string = this.instance.data.getValue('')
                         if (data) this.writeBytes(6, HexToBuffer(data))
                     }

@@ -59,6 +59,12 @@ export class OPCUA extends BaseHeader {
                         this.instance.messageType.setValue(this.readBytes(0, 3).toString('latin1'))
                     },
                     encode: function (this: OPCUA): void {
+                        //A Hello with its body and size left out asks for protocol version 0, 64 KiB receive and
+                        //send buffers, no message-size or chunk-count limit and endpoint opc.tcp://localhost:4840,
+                        //so a layer added with defaults is a Hello tshark reads; another message keeps its body.
+                        if (this.instance.messageType.getValue() === 'HEL' && this.isLeftOut(this.instance.body) && this.isLeftOut(this.instance.messageSize)) {
+                            this.instance.body.setValue('0000000000000100000001000000000000000000180000006f70632e7463703a2f2f6c6f63616c686f73743a34383430')
+                        }
                         const node: any = this.instance.messageType
                         const value: string = node.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                         node.setValue(value)

@@ -53,6 +53,18 @@ export class Elasticsearch extends BaseHeader {
                         this.instance.messageLength.setValue(BufferToUInt32(this.readBytes(2, 4)))
                     },
                     encode: function (this: Elasticsearch): void {
+                        //A message with its status, body and length left out is a transport handshake request
+                        //in the v7170099 layout Elasticsearch's TransportHandshaker documents (status 0x08,
+                        //header version 7170099 = 7.17.0 unless given): a 26-octet variable header with empty
+                        //thread-context headers, no features and the action internal:tcp/handshake, then an
+                        //empty parent task id and the max acceptable version 8080099 (8.8.0) as a
+                        //length-prefixed vInt — so a layer added with defaults is a message tshark reads; a
+                        //message given any of them keeps its own.
+                        if (this.isLeftOut(this.instance.messageLength) && this.isLeftOut(this.instance.status) && this.isLeftOut(this.instance.body)) {
+                            this.instance.status.setValue(0x08)
+                            if (this.isLeftOut(this.instance.version)) this.instance.version.setValue(7170099)
+                            this.instance.body.setValue('0000001a00000016696e7465726e616c3a7463702f68616e647368616b650004e395ed03')
+                        }
                         //Length counts everything after the Length field = requestId(8) + status(1) +
                         //version(4) + body = 13 + body bytes. Honored when supplied (a crafted message
                         //may lie); else derived from the body.

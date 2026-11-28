@@ -33,7 +33,8 @@ export class PROFINETRT extends BaseHeader {
             type: 'object',
             summary: 'PROFINET-RT frameId=${frameId}',
             properties: {
-                frameId: this.fieldUInt('frameId', 0, 2, 'Frame ID'),
+                //Default 0x8000: a cyclic RT frame, whose IO data + APDU-Status `data` fills in when left out.
+                frameId: {...this.fieldUInt('frameId', 0, 2, 'Frame ID'), default: 0x8000},
                 //Everything after the 2-byte FrameID, kept verbatim as hex so the IO data + APDU-Status
                 //(+ any Ethernet padding) round-trip byte-for-byte. Structuring the APDU-Status is a
                 //deferred slice (see the class doc): it cannot be split from trailing padding without the
@@ -47,6 +48,14 @@ export class PROFINETRT extends BaseHeader {
                         this.instance.data.setValue(remaining > 2 ? BufferToHex(this.readBytes(2, remaining - 2)) : '')
                     },
                     encode: function (this: PROFINETRT): void {
+                        //A cyclic frame 0x8000 with no data at all (absent, not empty — decode always sets
+                        //it) carries 40 octets of IO data (zero), then the APDU-Status: CycleCounter 0,
+                        //DataStatus 0x35 (primary, data valid, run, station OK), TransferStatus 0 — so a layer
+                        //added with defaults is a frame Wireshark reads as cyclic data, filling an untagged
+                        //frame's 60-octet minimum exactly.
+                        if ([undefined, null].includes(this.instance.data.getValue()) && this.instance.frameId.getValue() === 0x8000) {
+                            this.instance.data.setValue('00'.repeat(40) + '00003500')
+                        }
                         const data: string = this.instance.data.getValue('')
                         if (data) this.writeBytes(2, HexToBuffer(data))
                     }

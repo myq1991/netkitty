@@ -51,12 +51,14 @@ export class ESP extends BaseHeader {
             type: 'object',
             summary: 'ESP spi=${spi} seq=${sequenceNumber}',
             properties: {
-                //Security Parameters Index — big-endian 32-bit SA selector.
+                //Security Parameters Index — big-endian 32-bit SA selector. Default 256, the first SPI an SA
+                //may use (RFC 4303 §2.1: 0 is never sent, 1–255 are reserved by IANA).
                 spi: {
                     type: 'integer',
                     label: 'SPI',
                     minimum: 0,
                     maximum: 4294967295,
+                    default: 256,
                     decode: function (this: ESP): void {
                         this.instance.spi.setValue(BufferToUInt32(this.readBytes(0, 4)))
                     },
@@ -75,12 +77,14 @@ export class ESP extends BaseHeader {
                         this.writeBytes(0, UInt32ToBuffer(value))
                     }
                 },
-                //Anti-replay sequence number — big-endian 32-bit, monotonically increasing per SA.
+                //Anti-replay sequence number — big-endian 32-bit, monotonically increasing per SA. Default 1,
+                //the first packet's (RFC 4303 §2.2: the counter starts at 0 and is incremented before sending).
                 sequenceNumber: {
                     type: 'integer',
                     label: 'Sequence Number',
                     minimum: 0,
                     maximum: 4294967295,
+                    default: 1,
                     decode: function (this: ESP): void {
                         this.instance.sequenceNumber.setValue(BufferToUInt32(this.readBytes(4, 4)))
                     },

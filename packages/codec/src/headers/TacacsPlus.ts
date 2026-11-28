@@ -1,5 +1,6 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
@@ -27,6 +28,29 @@ export class TacacsPlus extends BaseHeader {
 
     public get SCHEMA(): ProtocolJSONSchema {
         return (TacacsPlus.#schemaCache ??= TacacsPlus.#buildSchema())
+    }
+
+    /**
+     * The Type. A packet with everything but the major version left out is an authentication START
+     * (type 1, seq_no 1, flags 0, session 0) for an inbound ASCII login with no user, port, rem_addr or
+     * data: action 1, priv_lvl 1, authen_type 1, authen_service 1 and four zero lengths, obfuscated with
+     * the shared secret "tacacs" (RFC 8907 §4.5) — so a layer added with defaults is a START tshark
+     * reads (and decrypts with that key). The pad depends on every header field, so a packet that gives
+     * any of them keeps its own fields, as before.
+     */
+    static #typeField(): ProtocolFieldJSONSchema {
+        const field: ProtocolFieldJSONSchema = this.fieldUInt('type', 1, 1, 'Type')
+        const encode: (this: TacacsPlus) => void = field.encode as (this: TacacsPlus) => void
+        field.encode = function (this: TacacsPlus): void {
+            if (this.isLeftOut(this.instance.version.minor) && this.isLeftOut(this.instance.type) && this.isLeftOut(this.instance.seqNo) && this.isLeftOut(this.instance.flags)
+                && this.isLeftOut(this.instance.sessionId) && this.isLeftOut(this.instance.length) && this.isLeftOut(this.instance.body)) {
+                this.instance.type.setValue(1)
+                this.instance.seqNo.setValue(1)
+                this.instance.body.setValue('3c3ea005290b8229')
+            }
+            encode.call(this)
+        }
+        return field
     }
 
     static #buildSchema(): ProtocolJSONSchema {
@@ -59,7 +83,7 @@ export class TacacsPlus extends BaseHeader {
                         }
                     }
                 },
-                type: this.fieldUInt('type', 1, 1, 'Type'),
+                type: this.#typeField(),
                 seqNo: this.fieldUInt('seqNo', 2, 1, 'Sequence Number'),
                 flags: this.fieldUInt('flags', 3, 1, 'Flags'),
                 sessionId: this.fieldUInt('sessionId', 4, 4, 'Session Id'),

@@ -380,11 +380,13 @@ export class TCP extends BaseHeader {
                     }
                 }
             },
+            //Default 65535, the largest unscaled window (0 advertises a zero window).
             window: {
                 type: 'integer',
                 label: 'Window Size',
                 minimum: 0,
                 maximum: 65535,
+                default: 65535,
                 decode: function (this: TCP): void {
                     this.instance.window.setValue(BufferToUInt16(this.readBytes(14, 2)))
                 },

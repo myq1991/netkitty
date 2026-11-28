@@ -78,6 +78,27 @@ export class SLP extends BaseHeader {
         }
     }
 
+    /**
+     * The Function-ID. A message with its Function-ID, body and length left out is a Service Request (1)
+     * for service:directory-agent in scope DEFAULT, with empty PRList, predicate and SLP SPI — active DA
+     * discovery (RFC 2608 §12.2.1) — and XID 1 unless given (only an unsolicited DAAdvert carries XID 0,
+     * §8), so a layer added with defaults is a request tshark reads; a message given any of them keeps its
+     * own, as before.
+     */
+    static #functionIdField(): ProtocolFieldJSONSchema {
+        const field: ProtocolFieldJSONSchema = this.fieldUInt('functionId', 1, 1, 'Function-ID')
+        const encode: (this: SLP) => void = field.encode as (this: SLP) => void
+        field.encode = function (this: SLP): void {
+            if (this.isLeftOut(this.instance.functionId) && this.isLeftOut(this.instance.body) && this.isLeftOut(this.instance.length)) {
+                this.instance.functionId.setValue(1)
+                if (this.isLeftOut(this.instance.xid)) this.instance.xid.setValue(1)
+                this.instance.body.setValue('00000017736572766963653a6469726563746f72792d6167656e74000744454641554c5400000000')
+            }
+            encode.call(this)
+        }
+        return field
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -85,7 +106,7 @@ export class SLP extends BaseHeader {
             properties: {
                 //Default 2: the SLPv2 version, and what match() requires.
                 version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 2},
-                functionId: this.fieldUInt('functionId', 1, 1, 'Function-ID'),
+                functionId: this.#functionIdField(),
                 length: {
                     type: 'integer',
                     autoCalculated: true,
@@ -146,9 +167,11 @@ export class SLP extends BaseHeader {
                 },
                 //The Language Tag (US-ASCII, e.g. "en"), kept verbatim as hex so any tag round-trips
                 //byte-for-byte. Bounded by the Language Tag Length and the bytes actually present.
+                //Default 656e ("en"): every SLPv2 message carries a Language Tag (RFC 2608 §8).
                 langTag: {
                     type: 'string',
                     label: 'Language Tag',
+                    default: '656e',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: SLP): void {
                         const count: number = this.#langTagBytes()

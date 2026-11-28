@@ -144,6 +144,10 @@ export class AMQP extends BaseHeader {
                     },
                     encode: function (this: AMQP): void {
                         if (this.#isHandshake()) return
+                        //A METHOD frame with its payload and length left out is a Connection.Open for virtual
+                        //host "/" (class 10, method 40, empty reserved-1, reserved-2 clear), so a layer added
+                        //with defaults is a frame tshark reads; a frame given its payload or length keeps it.
+                        if (this.instance.type.getValue(1) === 1 && this.isLeftOut(this.instance.payload) && this.isLeftOut(this.instance.length)) this.instance.payload.setValue('000a0028012f0000')
                         const node: any = this.instance.type
                         let value: number = node.getValue(1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                         if (value > 255) {

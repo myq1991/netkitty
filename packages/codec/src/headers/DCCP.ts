@@ -133,6 +133,16 @@ export class DCCP extends BaseHeader {
                         this.instance.dataOffset.setValue(this.readBytes(4, 1)[0])
                     },
                     encode: function (this: DCCP): void {
+                        //A Request with no header remainder at all (absent, not empty — decode always sets
+                        //it) carries X=1 (RFC 4340 §5.1: a Request uses 48-bit sequence numbers) when X is
+                        //left out too: Reserved 0, Sequence Number 1 and Service Code 0 (no meaningful
+                        //service, §8.1.2) — a 20-octet header, Data Offset 5 — so a layer added with defaults
+                        //is a Request Wireshark reads as DCCP.
+                        if ([undefined, null].includes(this.instance.headerOptions.getValue()) && this.instance.type.getValue() === 0
+                            && [undefined, null, 1].includes(this.instance.x.getValue())) {
+                            this.instance.x.setValue(1)
+                            this.instance.headerOptions.setValue('00' + '000000000001' + '00000000')
+                        }
                         const provided: number | undefined = this.instance.dataOffset.getValue()
                         let value: number
                         if (provided !== undefined && provided !== null) {
@@ -183,7 +193,8 @@ export class DCCP extends BaseHeader {
                 },
                 //Byte 8: Res (3 bits) + Type (4 bits) + X (1 bit, Extended Sequence Numbers).
                 res: this.#bitField('res', 8, 0, 3, 'Reserved'),
-                type: this.#bitField('type', 8, 3, 4, 'Type'),
+                //Default 0: a Request, whose header remainder `dataOffset` fills in when left out.
+                type: {...this.#bitField('type', 8, 3, 4, 'Type'), default: 0},
                 x: this.#bitField('x', 8, 7, 1, 'Extended Sequence Numbers'),
                 //Everything after the fixed 9-byte prefix up to Data Offset*4 — Reserved, the
                 //(X-dependent) Sequence/Ack numbers, per-type fields and options — kept verbatim so the

@@ -43,10 +43,16 @@ export class LACP extends BaseHeader {
             properties: {
                 //Default 1: the Slow Protocols subtype of LACP, and what match() requires.
                 subtype: {...this.fieldUInt('subtype', 0, 1, 'Subtype'), default: 1},
-                version: this.fieldUInt('version', 1, 1, 'Version'),
+                //Default 1: the LACP version of IEEE 802.1AX.
+                version: {...this.fieldUInt('version', 1, 1, 'Version'), default: 1},
+                //Default: a full LACPDU's TLVs (with the 50 reserved octets below, 110 octets) — Actor (system
+                //priority 32768, system 00:00:00:00:00:01, key 1, port priority 32768, port 1, state 0x45 =
+                //active, aggregatable, defaulted), Partner (all zero: none heard yet), Collector (max delay
+                //0), Terminator — so an LACP layer added with defaults is a valid LACPDU.
                 tlvs: {
                     type: 'array',
                     label: 'TLVs',
+                    default: [{type: 1, value: '800000000000000100018000000145000000'}, {type: 2, value: '00'.repeat(18)}, {type: 3, value: '00'.repeat(14)}, {type: 0, value: ''}],
                     items: {
                         type: 'object',
                         label: 'TLV',
@@ -121,12 +127,13 @@ export class LACP extends BaseHeader {
                 },
                 //Reserved padding after the Terminator TLV, kept verbatim. No codec of its own — it is
                 //set/read by the `tlvs` field (which owns the single offset walk); this entry is metadata
-                //so the editor sees the padding bytes.
+                //so the editor sees the padding bytes. Default: the 50 reserved octets of a 110-octet LACPDU.
                 reserved: {
                     type: 'string',
                     label: 'Reserved',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    hidden: true
+                    hidden: true,
+                    default: '00'.repeat(50)
                 }
             }
         }

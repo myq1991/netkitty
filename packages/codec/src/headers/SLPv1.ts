@@ -1,5 +1,6 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
@@ -42,6 +43,25 @@ export class SLPv1 extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
+    /**
+     * The Function. A message with its Function, body and length left out is a Service Request (1) with an
+     * empty previous-responders list and the predicate "directory-agent///" — the Directory Agent
+     * Discovery request (RFC 2165 §5.2) — so a layer added with defaults is a request tshark reads; a
+     * message given any of them keeps its own, as before.
+     */
+    static #functionIdField(): ProtocolFieldJSONSchema {
+        const field: ProtocolFieldJSONSchema = this.fieldUInt('functionId', 1, 1, 'Function')
+        const encode: (this: SLPv1) => void = field.encode as (this: SLPv1) => void
+        field.encode = function (this: SLPv1): void {
+            if (this.isLeftOut(this.instance.functionId) && this.isLeftOut(this.instance.body) && this.isLeftOut(this.instance.length)) {
+                this.instance.functionId.setValue(1)
+                this.instance.body.setValue('000000126469726563746f72792d6167656e742f2f2f')
+            }
+            encode.call(this)
+        }
+        return field
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -49,7 +69,7 @@ export class SLPv1 extends BaseHeader {
             properties: {
                 //Default 1: the SLPv1 version, and what match() requires.
                 version: {...this.fieldUInt('version', 0, 1, 'Version'), default: 1},
-                functionId: this.fieldUInt('functionId', 1, 1, 'Function'),
+                functionId: this.#functionIdField(),
                 length: {
                     type: 'integer',
                     autoCalculated: true,
@@ -81,9 +101,11 @@ export class SLPv1 extends BaseHeader {
                 flags: this.fieldUInt('flags', 4, 1, 'Flags'),
                 dialect: this.fieldUInt('dialect', 5, 1, 'Dialect'),
                 //2-octet ISO 639 Language Code (e.g. "en"), kept verbatim as hex so any value round-trips.
+                //Default 656e ("en"): every SLPv1 message names its language.
                 languageCode: {
                     type: 'string',
                     label: 'Language Code',
+                    default: '656e',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: SLPv1): void {
                         this.instance.languageCode.setValue(BufferToHex(this.readBytes(6, 2)))
@@ -93,7 +115,9 @@ export class SLPv1 extends BaseHeader {
                         this.writeBytes(6, code ? HexToBuffer(code) : Buffer.alloc(2, 0))
                     }
                 },
-                charEncoding: this.fieldUInt('charEncoding', 8, 2, 'Character Encoding'),
+                //Character Encoding of the message's strings, an IANA MIBenum. Default 3: US-ASCII, which every
+                //SA and DA must accept (RFC 2165 §17.1).
+                charEncoding: {...this.fieldUInt('charEncoding', 8, 2, 'Character Encoding'), default: 3},
                 xid: this.fieldUInt('xid', 10, 2, 'XID'),
                 //The Function-specific body after the 12-byte common header, kept verbatim. Bounded by the
                 //message Length and the captured / UDP bytes, so trailing / pipelined data is left to the

@@ -89,13 +89,14 @@ export class PTP extends BaseHeader {
             properties: {
                 //Byte 0 (MSB first): majorSdoId/transportSpecific (high nibble), messageType (low nibble).
                 //messageType: 0 Sync, 1 Delay_Req, 2 Pdelay_Req, 3 Pdelay_Resp, 8 Follow_Up, 9 Delay_Resp,
-                //0xA Pdelay_Resp_Follow_Up, 0xB Announce, 0xC Signaling, 0xD Management.
+                //0xA Pdelay_Resp_Follow_Up, 0xB Announce, 0xC Signaling, 0xD Management. Default 0: a Sync,
+                //whose body `messageLength` fills in when left out.
                 majorSdoId: this.#nibble('majorSdoId', 0, 0, 'Major SDO ID / Transport Specific'),
-                messageType: this.#nibble('messageType', 0, 4, 'Message Type'),
+                messageType: {...this.#nibble('messageType', 0, 4, 'Message Type'), default: 0},
                 //Byte 1 (MSB first): minorVersionPTP (high nibble, reserved/0 in 1588-2008), versionPTP
-                //(low nibble, 2 for PTPv2).
+                //(low nibble, 2 for PTPv2; the default).
                 minorVersionPTP: this.#nibble('minorVersionPTP', 1, 0, 'Minor Version PTP'),
-                versionPTP: this.#nibble('versionPTP', 1, 4, 'Version PTP'),
+                versionPTP: {...this.#nibble('versionPTP', 1, 4, 'Version PTP'), default: 2},
                 messageLength: {
                     type: 'integer',
                     autoCalculated: true,
@@ -108,6 +109,11 @@ export class PTP extends BaseHeader {
                         this.instance.messageLength.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: PTP): void {
+                        //A Sync with no body at all (absent, not empty — decode always sets it) carries its
+                        //10-octet originTimestamp (zero), so a layer added with defaults is a whole Sync.
+                        if ([undefined, null].includes(this.instance.body.getValue()) && this.instance.messageType.getValue() === 0) {
+                            this.instance.body.setValue('00'.repeat(10))
+                        }
                         //messageLength counts the whole message = 34-byte header + body. Honored when
                         //supplied (a crafted message may lie); else derived from the body.
                         const provided: number | undefined = this.instance.messageLength.getValue()
@@ -139,6 +145,7 @@ export class PTP extends BaseHeader {
                 sourcePortIdentity: {
                     type: 'object',
                     label: 'Source Port Identity',
+                    default: {},
                     properties: {
                         clockIdentity: {
                             type: 'string',
@@ -151,11 +158,13 @@ export class PTP extends BaseHeader {
                                 this.writeBytes(20, HexToBuffer(this.instance.sourcePortIdentity.clockIdentity.getValue('0000000000000000')))
                             }
                         },
+                        //Default 1: the number of a clock's first PTP port.
                         portNumber: {
                             type: 'integer',
                             label: 'Source Port Number',
                             minimum: 0,
                             maximum: 65535,
+                            default: 1,
                             decode: function (this: PTP): void {
                                 this.instance.sourcePortIdentity.portNumber.setValue(BufferToUInt16(this.readBytes(28, 2)))
                             },

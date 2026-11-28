@@ -73,7 +73,9 @@ export class VLAN_802dot1Q extends BaseHeader {
                     this.instance.etherType.setValue(BufferToHex(this.readBytes(2, 2)))
                 },
                 encode: (): void => {
-                    if (this.instance.etherType.isUndefined()) return this.encodeOmittedEtherType(this.instance.etherType, 2)
+                    //Left out with nothing to infer from (no next layer, or raw): 0x88B5, the IEEE 802 Local Experimental
+                    //EtherType, rather than 0x0000, which a tagged frame reads as an 802.3 length of 0 followed by LLC.
+                    if (this.instance.etherType.isUndefined()) return this.encodeOmittedEtherType(this.instance.etherType, 2, '88b5')
                     const etherType: string = this.instance.etherType.getValue(UInt16ToHex(0x0000), (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     const typeBuffer: Buffer = Buffer.from(etherType, 'hex')
                     if (typeBuffer.length < 2) typeBuffer.fill(0, 0, 1)

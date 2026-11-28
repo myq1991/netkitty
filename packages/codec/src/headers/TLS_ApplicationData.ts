@@ -22,8 +22,9 @@ enum TLSver {
  * `length` octets).
  *
  * The body is encrypted and opaque, so it is kept verbatim as `appData` hex (byte-perfect) and never
- * sub-decoded; the Length is written as given, and left out it is the body's octet count. A well-formed
- * record round-trips byte-for-byte. In the heuristic chain (`heuristicFallback`), match() requires a
+ * sub-decoded; the Length is written as given, and left out it is the body's octet count. Left out, the
+ * body is a 28-octet AES-GCM record (explicit nonce, ciphertext, tag), so a record added with defaults
+ * carries data. A well-formed record round-trips byte-for-byte. In the heuristic chain (`heuristicFallback`), match() requires a
  * Content Type of 0x17 and a recognized legacy Version (0x0300-0x0304).
  */
 export class TLS_ApplicationData extends BaseHeader {
@@ -149,18 +150,22 @@ export class TLS_ApplicationData extends BaseHeader {
                     })
                 }
             },
+            //Default a TLS 1.2 AES-GCM record: the 8-octet explicit nonce (sequence 1), 4 octets of
+            //ciphertext and the 16-octet authentication tag. An empty record is legal, but tshark reads
+            //a zero-length application data record as malformed.
             appData: {
                 type: 'string',
                 contentEncoding: 'hex',
                 label: 'Encrypted Application Data',
                 minimum: 0,
                 maximum: 65535,
+                default: '000000000000000146a8ea3d4c8c6c7b1b0fb2acf9e07e4dbbc1b0d6',
                 decode: (): void => {
                     this.instance.appData.setValue(BufferToHex(this.readBytes(5, this.instance.length.getValue())))
 
                 },
                 encode: (): void => {
-                    //Left out, the record carries no data (an empty record, Length 0 when computed).
+                    //Empty, the record carries no data (Length 0 when computed).
                     const appData: Buffer = HexToBuffer(this.instance.appData.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     this.writeBytes(5, appData)
                 }

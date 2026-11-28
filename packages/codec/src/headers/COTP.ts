@@ -57,6 +57,12 @@ export class COTP extends BaseHeader {
                     encode: function (this: COTP): void {
                         let value: number = this.instance.li.getValue(0)
                         if (this.isLeftOut(this.instance.li)) {
+                            //A CR or CC (0xE0 / 0xD0) with its header left out gets DST-REF 0, SRC-REF 0 and class
+                            //0 (ISO 8073 13.3.4), the fixed part every connection request / confirm carries, so
+                            //one added from defaults is a whole TPDU. Keyed on li left out too: a decoded or
+                            //truncated TPDU always carries li, so it keeps its own (possibly short) header.
+                            const pduCode: number = this.instance.pduType.getValue(0) & 0xf0
+                            if ((pduCode === 0xe0 || pduCode === 0xd0) && this.instance.headerRest.isUndefined()) this.instance.headerRest.setValue('0000000000')
                             const dt: boolean = COTP.#isDT(this.instance.pduType.getValue(0))
                             const headerRest: Buffer = HexToBuffer(this.instance.headerRest.getValue(''))
                             //pduType(1) + (DT ? the EOT/TPDU-NR octet(1) : 0) + verbatim header bytes.

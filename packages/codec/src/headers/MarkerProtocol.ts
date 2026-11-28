@@ -44,10 +44,16 @@ export class MarkerProtocol extends BaseHeader {
             properties: {
                 //Default 2: the Slow Protocols subtype of the Marker Protocol, and what match() requires.
                 subtype: {...this.fieldUInt('subtype', 0, 1, 'Subtype'), default: 2},
-                version: this.fieldUInt('version', 1, 1, 'Version'),
+                //Default 1: the Marker Protocol version of IEEE 802.1AX.
+                version: {...this.fieldUInt('version', 1, 1, 'Version'), default: 1},
+                //Default: a Marker Information PDU's TLVs (with the 90 reserved octets below, 110 octets) —
+                //Marker Information (Requester_Port 1, Requester_System 00:00:00:00:00:01,
+                //Requester_Transaction_ID 1, Pad 0), Terminator — so a Marker layer added with defaults is a
+                //valid Marker PDU.
                 tlvs: {
                     type: 'array',
                     label: 'TLVs',
+                    default: [{type: 1, value: '0001000000000001000000010000'}, {type: 0, value: ''}],
                     items: {
                         type: 'object',
                         label: 'TLV',
@@ -123,12 +129,13 @@ export class MarkerProtocol extends BaseHeader {
                 },
                 //Reserved padding after the Terminator TLV, kept verbatim. No codec of its own — it is
                 //set/read by the `tlvs` field (which owns the single offset walk); this entry is metadata
-                //so the editor sees the padding bytes.
+                //so the editor sees the padding bytes. Default: the 90 reserved octets of a 110-octet Marker PDU.
                 reserved: {
                     type: 'string',
                     label: 'Reserved',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    hidden: true
+                    hidden: true,
+                    default: '00'.repeat(90)
                 }
             }
         }

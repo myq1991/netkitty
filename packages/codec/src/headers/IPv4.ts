@@ -226,10 +226,12 @@ export class IPv4 extends BaseHeader {
                     this.writeBits(6, 2, 3, 13, fragOffset)
                 }
             },
+            //Default 64, the usual initial TTL (0 is discarded by the first router).
             ttl: {
                 type: 'integer',
                 minimum: 0,
                 maximum: 255,
+                default: 64,
                 label: 'Time to Live',
                 decode: function (this: IPv4): void {
                     this.instance.ttl.setValue(BufferToUInt8(this.readBytes(8, 1)))
