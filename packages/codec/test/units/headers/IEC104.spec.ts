@@ -648,3 +648,14 @@ test('IEC 104 VTI decodes signed and re-encodes as captured', async (): Promise<
         assert.strictEqual(again.data.IOA[0].VTI, value)
     }
 })
+
+// The reserved (RES) bits of SIQ/DIQ/QDS and of CP56Time2a are not kept: decode drops them and encode
+// writes 0, so a frame that sets one does not re-encode as captured. Remove the todo once they are kept.
+test('known gap: IEC 104 reserved bits survive decode → encode', {todo: true}, async (): Promise<void> => {
+    const tcp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {protocol: 6}}, {id: 'tcp', data: {dstport: 2404}}]
+    const {packet}: CodecEncodeResult = await codec.encode([...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: 1, causeOfTransmission: 3, asduAddressField: 1, IOA: [{address: 1, SPI: 1, BL: 0, SB: 0, NT: 0, IV: 0}]}}])
+    const captured: Buffer = Buffer.from(packet)
+    captured[captured.length - 1] |= 0x04 //a RES bit of SIQ
+    const decoded: CodecDecodeResult[] = await codec.decode(captured)
+    assert.strictEqual((await codec.encode(decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data})))).packet.toString('hex'), captured.toString('hex'))
+})
