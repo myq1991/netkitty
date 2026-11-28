@@ -4,7 +4,6 @@ import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt32ToBuffer, UInt64ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
-import TLV from 'node-tlv'
 import {HexToUInt16, HexToUInt32, HexToUInt64, HexToUInt8} from '../helper/HexToNumber'
 
 //Type=1 PadN
@@ -90,6 +89,15 @@ export class IPv6HopByHopOptions extends BaseHeader {
     protected paddedOptionsLength: number = 0
 
     /**
+     * One option as RFC 8200 §4.2 lays it out: type octet, length octet, value. (A BER TLV writer
+     * turned a value of 128 octets or more into a multi-octet length.) The schema keeps every value
+     * within 255 octets.
+     */
+    static #option(type: number, value: Buffer): Buffer {
+        return Buffer.concat([UInt8ToBuffer(type), UInt8ToBuffer(value.length), value])
+    }
+
+    /**
      * Map a decoded Hop-by-Hop option (type + length + hex value) to its structured item.
      * Unknown types become a Custom item so they still round-trip.
      */
@@ -169,6 +177,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                             //of 8 and HdrExtLen = totalOctets/8 - 1.
                             const totalOctets: number = 2 + this.paddedOptionsLength
                             const calcLength: number = Math.max(0, Math.ceil(totalOctets / 8) - 1)
+                            if (calcLength > 255) this.recordError(this.instance.items.getPath(), `Options too large: the header would be ${totalOctets} octets, at most 2048 fit its 8-bit Hdr Ext Len`)
                             this.instance.len.setValue(calcLength)
                             this.writeBytes(1, UInt8ToBuffer(calcLength))
                         })
@@ -214,7 +223,9 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 },
                                 n: {
                                     type: 'integer',
-                                    label: 'N'
+                                    label: 'N',
+                                    minimum: 0,
+                                    maximum: 255
                                 }
                             }
                         },
@@ -303,7 +314,8 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 hash: {
                                     type: 'string',
                                     label: 'Hash',
-                                    contentEncoding: StringContentEncodingEnum.UTF8
+                                    contentEncoding: StringContentEncodingEnum.HEX,
+                                    maxLength: 510
                                 }
                             }
                         },
@@ -324,7 +336,8 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 value: {
                                     type: 'string',
                                     label: 'Value',
-                                    contentEncoding: StringContentEncodingEnum.HEX
+                                    contentEncoding: StringContentEncodingEnum.HEX,
+                                    maxLength: 510
                                 }
                             }
                         },
@@ -391,7 +404,8 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 message: {
                                     type: 'string',
                                     label: 'Message',
-                                    contentEncoding: StringContentEncodingEnum.HEX
+                                    contentEncoding: StringContentEncodingEnum.HEX,
+                                    maxLength: 510
                                 }
                             }
                         },
@@ -433,7 +447,8 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 data: {
                                     type: 'string',
                                     label: 'Data',
-                                    contentEncoding: StringContentEncodingEnum.HEX
+                                    contentEncoding: StringContentEncodingEnum.HEX,
+                                    maxLength: 510
                                 }
                             }
                         }
@@ -469,7 +484,6 @@ export class IPv6HopByHopOptions extends BaseHeader {
                 encode: (): void => {
                     this.items = this.instance.items.getValue([])
                     const parts: Buffer[] = []
-                    const tlvBytes: (tlv: TLV) => Buffer = (tlv: TLV): Buffer => Buffer.from(tlv.getTLV(), 'hex')
                     this.items.forEach((item: IPv6HopByHopOptions['items'][number]): void => {
                         switch (item.type) {
                             case Type.Pad1: {
@@ -479,58 +493,58 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 break
                             case Type.PadN: {
                                 const typedItem: PadN = {...item}
-                                parts.push(tlvBytes(new TLV(0x01, Buffer.alloc(typedItem.n ?? 0, 0))))
+                                parts.push(IPv6HopByHopOptions.#option(0x01, Buffer.alloc(typedItem.n ?? 0, 0)))
                             }
                                 break
                             case Type.Tunnel_Encapsulation_Limit: {
                                 const typedItem: Tunnel_Encapsulation_Limit = {...item}
-                                parts.push(tlvBytes(new TLV(0x04, UInt8ToBuffer(typedItem.limit ?? 0))))
+                                parts.push(IPv6HopByHopOptions.#option(0x04, UInt8ToBuffer(typedItem.limit ?? 0)))
                             }
                                 break
                             case Type.Router_Alert: {
                                 const typedItem: Router_Alert = {...item}
-                                parts.push(tlvBytes(new TLV(0x05, UInt16ToBuffer(HexToUInt16(typedItem.alert ?? '0000')))))
+                                parts.push(IPv6HopByHopOptions.#option(0x05, UInt16ToBuffer(HexToUInt16(typedItem.alert ?? '0000'))))
                             }
                                 break
                             case Type.CALIPSO: {
                                 const typedItem: CALIPSO = {...item}
-                                parts.push(tlvBytes(new TLV(0x07, UInt64ToBuffer(HexToUInt64(typedItem.tag ?? '0000000000000000')))))
+                                parts.push(IPv6HopByHopOptions.#option(0x07, UInt64ToBuffer(HexToUInt64(typedItem.tag ?? '0000000000000000'))))
                             }
                                 break
                             case Type.SMF_DPD: {
                                 const typedItem: SMF_DPD = {...item}
-                                parts.push(tlvBytes(new TLV(0x08, Buffer.from(typedItem.hash ?? '', 'hex'))))
+                                parts.push(IPv6HopByHopOptions.#option(0x08, Buffer.from(typedItem.hash ?? '', 'hex')))
                             }
                                 break
                             case Type.MPL_Option: {
                                 const typedItem: MPL_Option = {...item}
-                                parts.push(tlvBytes(new TLV(0x0B, Buffer.from(typedItem.value ?? '', 'hex'))))
+                                parts.push(IPv6HopByHopOptions.#option(0x0B, Buffer.from(typedItem.value ?? '', 'hex')))
                             }
                                 break
                             case Type.ILNP_Nonce: {
                                 const typedItem: ILNP_Nonce = {...item}
-                                parts.push(tlvBytes(new TLV(0x0C, Buffer.from((typedItem.nonce ?? '').padStart(12, '0'), 'hex'))))
+                                parts.push(IPv6HopByHopOptions.#option(0x0C, Buffer.from((typedItem.nonce ?? '').padStart(12, '0'), 'hex')))
                             }
                                 break
                             case Type.Line_Identification_Option: {
                                 const typedItem: Line_Identification_Option = {...item}
-                                parts.push(tlvBytes(new TLV(0x0D, UInt32ToBuffer(HexToUInt32(typedItem.id ?? '00000000')))))
+                                parts.push(IPv6HopByHopOptions.#option(0x0D, UInt32ToBuffer(HexToUInt32(typedItem.id ?? '00000000'))))
                             }
                                 break
                             case Type.IPv6_DFF_Header: {
                                 const typedItem: IPv6_DFF_Header = {...item}
-                                parts.push(tlvBytes(new TLV(0x1E, Buffer.from(typedItem.message ?? '', 'hex'))))
+                                parts.push(IPv6HopByHopOptions.#option(0x1E, Buffer.from(typedItem.message ?? '', 'hex')))
                             }
                                 break
                             case Type.Endpoint_Identification: {
                                 const typedItem: Endpoint_Identification = {...item}
-                                parts.push(tlvBytes(new TLV(0x8A, Buffer.from((typedItem.id ?? '').padStart(32, '0'), 'hex'))))
+                                parts.push(IPv6HopByHopOptions.#option(0x8A, Buffer.from((typedItem.id ?? '').padStart(32, '0'), 'hex')))
                             }
                                 break
                             default: {
                                 if (typeof item.type !== 'number') return
                                 const customItem: Custom = {...item}
-                                parts.push(tlvBytes(new TLV(customItem.type, Buffer.from(customItem.data ?? '', 'hex'))))
+                                parts.push(IPv6HopByHopOptions.#option(customItem.type, Buffer.from(customItem.data ?? '', 'hex')))
                             }
                         }
                     })
@@ -542,8 +556,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                     if (pad === 1) {
                         itemsBuffer = Buffer.concat([itemsBuffer, Buffer.from([0x00])])
                     } else if (pad >= 2) {
-                        const padN: TLV = new TLV(0x01, Buffer.alloc(pad - 2, 0))
-                        itemsBuffer = Buffer.concat([itemsBuffer, Buffer.from(padN.getTLV(), 'hex')])
+                        itemsBuffer = Buffer.concat([itemsBuffer, IPv6HopByHopOptions.#option(0x01, Buffer.alloc(pad - 2, 0))])
                     }
                     this.paddedOptionsLength = itemsBuffer.length
                     this.writeBytes(2, itemsBuffer)

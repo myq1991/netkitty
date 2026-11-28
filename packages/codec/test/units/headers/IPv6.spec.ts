@@ -97,3 +97,21 @@ test('IPv6 Hop-by-Hop fixed-size option of another size is kept as a Custom item
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(buffer)
     assert.deepStrictEqual((Layer(decoded, 'ipv6-hopopt').data as any).items, [{type: 0x8A, data: '000102030405060708090a0b0c'}, {type: 'PadN', n: 5}])
 })
+
+// An option is type, one length octet, value (RFC 8200 §4.2), up to 255 value octets. Encode used a BER
+// TLV writer, so a value of 128 octets or more got a multi-octet length (PadN n=128 as 01 81 80 …) and the
+// header was written wrong, with no error; a long option decoded from a packet did not re-encode.
+test('IPv6 Hop-by-Hop options of 128 to 255 value octets keep a one-octet length and round-trip', async (): Promise<void> => {
+    const stack: (items: any[]) => any[] = (items: any[]): any[] => [{id: 'eth', data: {}}, {id: 'ipv6', data: {sip: '::1', dip: '::2'}}, {id: 'ipv6-hopopt', data: {items: items}}, {id: 'raw', data: {data: 'aa'}}]
+    for (const [item, octets] of [[{type: 'PadN', n: 128}, '0180'], [{type: 'PadN', n: 255}, '01ff'], [{type: 99, data: 'ab'.repeat(200)}, '63c8'], [{type: 'MPL-Option', value: 'cd'.repeat(255)}, '0bff']] as [any, string][]) {
+        const {packet}: {packet: Buffer} = await codec.encode(stack([item]))
+        assert.strictEqual(packet.subarray(56, 58).toString('hex'), octets, JSON.stringify(item).slice(0, 40))
+        const decoded: CodecDecodeResult[] = await AssertRoundTrip(packet)
+        AssertLayers(decoded, ['eth', 'ipv6', 'ipv6-hopopt', 'raw'])
+        assert.deepStrictEqual(Layer(decoded, 'ipv6-hopopt').data.items[0], item)
+    }
+    //A value that cannot fit one length octet fails validation; SMF_DPD hash is hex like every other value.
+    for (const [item, path, message] of [[{type: 'PadN', n: 256}, 'items[0].n', 'must be <= 255'], [{type: 99, data: 'ab'.repeat(256)}, 'items[0].data', 'must NOT have more than 510 characters'], [{type: 'SMF_DPD', hash: 'zz'}, 'items[0].hash', 'must match format "hex"']] as [any, string, string][]) {
+        await assert.rejects(codec.encode(stack([item])), (error: any): boolean => error.path === path && error.message === message, JSON.stringify(item).slice(0, 40))
+    }
+})
