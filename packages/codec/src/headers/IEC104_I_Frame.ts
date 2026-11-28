@@ -70,6 +70,11 @@ export class IEC104_I_Frame extends BaseHeader {
         120: 6, 121: 7, 122: 4, 123: 5, 124: 4, 126: 13, 127: 16
     }
 
+    /** VTI's value (IEC 60870-5-101 7.2.6.5): a 7-bit two's complement integer, −64 to 63. */
+    static #signed7(value: number): number {
+        return value >= 64 ? value - 128 : value
+    }
+
     /** True when `typeId` has an element layout (fixed size, or F_SG_NA_1's per-object size). */
     protected hasElementLayout(typeId: number): boolean {
         return IEC104_I_Frame.#ELEMENT_OCTETS[typeId] !== undefined || typeId === 125
@@ -3858,7 +3863,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 break
                             //步位置信息 M_ST_NA_1 : VTI + QDS
                             case 5: {
-                                const VTI: number = this.readBits(objectOffset + 3, 1, 1, 7)
+                                const VTI: number = IEC104_I_Frame.#signed7(this.readBits(objectOffset + 3, 1, 1, 7))
                                 const T: number = this.readBits(objectOffset + 3, 1, 0, 1)
                                 const OV: number = this.readBits(objectOffset + 4, 1, 7, 1)
                                 const BL: number = this.readBits(objectOffset + 4, 1, 3, 1)
@@ -4262,7 +4267,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 break
                             //带时标CP56time2a的步位置信息 M_ST_TB_1 : VTI + QDS + CP56Time2a
                             case 32: {
-                                const VTI: number = this.readBits(objectOffset + 3, 1, 1, 7)
+                                const VTI: number = IEC104_I_Frame.#signed7(this.readBits(objectOffset + 3, 1, 1, 7))
                                 const T: number = this.readBits(objectOffset + 3, 1, 0, 1)
                                 const OV: number = this.readBits(objectOffset + 4, 1, 7, 1)
                                 const BL: number = this.readBits(objectOffset + 4, 1, 3, 1)
@@ -6187,7 +6192,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const buf: Buffer = Buffer.alloc(3)
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
-                                this.writeBits(objectOffset + 3, 1, 1, 7, IOA_message[i - 1].VTI)
+                                this.writeBits(objectOffset + 3, 1, 1, 7, IOA_message[i - 1].VTI & 0x7f)
                                 this.writeBits(objectOffset + 3, 1, 0, 1, IOA_message[i - 1].T)
                                 this.writeBits(objectOffset + 4, 1, 7, 1, IOA_message[i - 1].OV)
                                 this.writeBits(objectOffset + 4, 1, 3, 1, IOA_message[i - 1].BL)
@@ -6458,7 +6463,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 const buf: Buffer = Buffer.alloc(3)
                                 buf.writeUIntLE(address_LE, 0, 3)
                                 this.writeIOAAddress(objectOffset, buf, i)
-                                this.writeBits(objectOffset + 3, 1, 1, 7, IOA_message[i - 1].VTI)
+                                this.writeBits(objectOffset + 3, 1, 1, 7, IOA_message[i - 1].VTI & 0x7f)
                                 this.writeBits(objectOffset + 3, 1, 0, 1, IOA_message[i - 1].T)
                                 this.writeBits(objectOffset + 4, 1, 7, 1, IOA_message[i - 1].OV)
                                 this.writeBits(objectOffset + 4, 1, 3, 1, IOA_message[i - 1].BL)

@@ -631,3 +631,20 @@ test('IEC104 trailing octets given on encode follow the objects and count in a l
     const result: CodecEncodeResult = await encodeIFrame({messageTypeId: 100, causeOfTransmission: 6, IOA: [{address: 1, QOI: 20}], trailing: 'ffee'})
     assert.strictEqual(apduOf(result), '681000000000640106000100010000 14ffee'.replace(' ', ''))
 })
+
+// VTI is a 7-bit two's complement value, −64 to 63 (IEC 60870-5-101 7.2.6.5), as the schema says and
+// Wireshark shows: 0x7f is −1. Decode used to read it unsigned (0x7f as 127, outside its own schema).
+test('IEC 104 VTI decodes signed and re-encodes as captured', async (): Promise<void> => {
+    const {buffer}: {buffer: Buffer} = LoadPacket('iec104/i-frame-st-tb-cp56')
+    const decoded: CodecDecodeResult[] = await codec.decode(buffer)
+    const step: CodecDecodeResult = decoded.find((layer: CodecDecodeResult): boolean => layer.id === 'IEC104_I_Frame' && layer.data.messageTypeId === 32)!
+    assert.strictEqual(step.data.IOA[0].VTI, -1)
+    assert.strictEqual((await codec.encode(decoded)).packet.toString('hex'), buffer.toString('hex'))
+    const tcp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {protocol: 6}}, {id: 'tcp', data: {dstport: 2404}}]
+    for (const [value, octet] of [[-64, '40'], [-1, '7f'], [0, '00'], [63, '3f']] as [number, string][]) {
+        const {packet}: {packet: Buffer} = await codec.encode([...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: 5, causeOfTransmission: 3, asduAddressField: 1, IOA: [{address: 1, VTI: value, T: 0, OV: 0, BL: 0, SB: 0, NT: 0, IV: 0}]}}])
+        assert.strictEqual(packet.subarray(packet.length - 2, packet.length - 1).toString('hex'), octet, `VTI ${value}`)
+        const again: CodecDecodeResult = (await codec.decode(packet)).find((layer: CodecDecodeResult): boolean => layer.id === 'IEC104_I_Frame')!
+        assert.strictEqual(again.data.IOA[0].VTI, value)
+    }
+})
