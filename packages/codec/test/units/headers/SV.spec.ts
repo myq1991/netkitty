@@ -75,14 +75,19 @@ test('SV: bytes past Length are kept whole as a trailer', async (): Promise<void
     assert.ok(!(await codec.decode(shortLength)).some((layer: CodecDecodeResult): boolean => layer.id === 'trailer'))
 })
 
-// node-tlv writes every length in minimal form, so a savPdu with a long-form length where the short form
-// would do stays raw (with the reason) and re-encodes as captured.
-test('SV: a savPdu with a non-minimal length stays raw and re-encodes as captured', async (): Promise<void> => {
+// A long-form length where the short form would do is legal BER: the length forms of the savPdu, noASDU,
+// seqASDU, each ASDU and each attribute are kept (hidden), so the savPdu re-encodes as captured.
+test('SV: non-minimal lengths are kept and re-encode as captured', async (): Promise<void> => {
     const frame: Buffer = LoadPacket('sv/smpmod').buffer
     assert.strictEqual(frame.subarray(22, 24).toString('hex'), '6027')
     const longForm: Buffer = Buffer.concat([frame.subarray(0, 23), Buffer.from([0x81]), frame.subarray(23)])
     longForm.writeUInt16BE(frame.readUInt16BE(16) + 1, 16)
     const sv: CodecDecodeResult = Layer(await AssertRoundTrip(longForm), 'sv')
-    assert.strictEqual((sv.data as any).svPdu.raw, longForm.subarray(22).toString('hex'))
-    assert.ok(sv.errors.some((error): boolean => error.message.includes('length takes 2 octets where 1 do')), JSON.stringify(sv.errors))
+    const svPdu: any = (sv.data as any).svPdu
+    assert.deepStrictEqual(svPdu.encoding, {lengthOctets: 2})
+    assert.strictEqual(svPdu.raw, undefined)
+    assert.strictEqual(svPdu.seqASDU.length, 1)
+    assert.deepStrictEqual(sv.errors, [])
+    //A minimal savPdu records none
+    assert.strictEqual((Layer(await AssertRoundTrip(frame), 'sv').data as any).svPdu.encoding, undefined)
 })

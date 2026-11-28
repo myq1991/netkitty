@@ -8,7 +8,14 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToUInt16, BufferToUInt32, BufferToUInt64, BufferToUInt8} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
-import {BERElement, MalformedBER, ReadBERElement, ReadBERElements, MinimalBERLengthOctets} from '../lib/BERElement'
+import {BERElement, EncodeBERElement, MalformedBER, ReadBERElement, ReadBERElements, MinimalBERLengthOctets} from '../lib/BERElement'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
+
+/** Length-octet counts of elements whose length was not in minimal form, by element (see #lengthForms). */
+type LengthForms = {[element: string]: number}
+
+/** The ASDU attributes by context tag number: svID [0] … smpMod [8]. */
+const ASDU_ATTRIBUTES: string[] = ['svID', 'dataSet', 'smpCnt', 'confRev', 'refrTm', 'smpSynch', 'smpRate', 'sample', 'smpMod']
 
 type ASDUItem = {
     svID: string
@@ -20,6 +27,7 @@ type ASDUItem = {
     smpRate?: number
     sample: string
     smpMod?: number
+    encoding?: LengthForms
 }
 
 export class IEC61850SampledValues extends BaseHeader {
@@ -27,6 +35,48 @@ export class IEC61850SampledValues extends BaseHeader {
     protected TLVInstance: TLV
 
     protected TLVChild: TLV[] = []
+
+    //The length forms of each ASDU as decoded, for seqASDU decode
+    #asduForms: LengthForms[] = []
+
+    //The encoded noASDU and seqASDU elements, for svPdu encode
+    #encodedChildren: Buffer[] = []
+
+    /**
+     * The length-octet count of `element` under `name` in `forms`, when it is not the minimal count: a
+     * long-form length where the short form would do is legal BER, and encode writes it back
+     */
+    static #noteLengthForm(forms: LengthForms, name: string, element: BERElement | undefined): void {
+        if (element && element.lengthOctets !== MinimalBERLengthOctets(element.value.length)) forms[name] = element.lengthOctets
+    }
+
+    /**
+     * The length forms of a well-formed savPdu: of the savPdu, noASDU and seqASDU, and of each ASDU and its
+     * attributes
+     * @param buffer the savPdu region Length bounds
+     */
+    static #lengthForms(buffer: Buffer): {pdu: LengthForms, asdus: LengthForms[]} {
+        const pdu: LengthForms = {}
+        const savPdu: BERElement | undefined = ReadBERElement(buffer, 0)
+        IEC61850SampledValues.#noteLengthForm(pdu, 'lengthOctets', savPdu)
+        const children: BERElement[] = savPdu ? ReadBERElements(savPdu.value) : []
+        IEC61850SampledValues.#noteLengthForm(pdu, 'noASDU', children[0])
+        IEC61850SampledValues.#noteLengthForm(pdu, 'seqASDU', children[1])
+        const asdus: LengthForms[] = (children[1] ? ReadBERElements(children[1].value) : []).map((asdu: BERElement): LengthForms => {
+            const forms: LengthForms = {}
+            IEC61850SampledValues.#noteLengthForm(forms, 'lengthOctets', asdu)
+            for (const attribute of ReadBERElements(asdu.value)) IEC61850SampledValues.#noteLengthForm(forms, ASDU_ATTRIBUTES[attribute.tag - 0x80], attribute)
+            return forms
+        })
+        return {pdu: pdu, asdus: asdus}
+    }
+
+    /** The hidden length forms node: lengthOctets plus one count per element name */
+    static #lengthFormsSchema(elements: string[]): ProtocolFieldJSONSchema {
+        const properties: Record<string, ProtocolFieldJSONSchema> = {lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets', hidden: true}}
+        for (const element of elements) properties[element] = {type: 'integer', minimum: 1, maximum: 5, label: `${element} Length Octets`, hidden: true}
+        return {type: 'object', label: 'Encoding', hidden: true, properties: properties}
+    }
 
     //Content octets encode writes for the fixed-width ASDU attributes: smpCnt [2], confRev [3], refrTm [4],
     //smpSynch [5], smpRate [6] and smpMod [8]
@@ -36,8 +86,8 @@ export class IEC61850SampledValues extends BaseHeader {
      * Why the savPdu cannot be rebuilt from its fields as captured, or undefined when it can. Encode writes
      * one savPdu (60) filling Length, holding noASDU (80) then seqASDU (a2); each ASDU (30) holds its
      * attributes svID [0] to smpMod [8] in order, each at most once, the fixed-width ones at their width.
-     * The optional security [1] is not decoded. A long-form length where the short form would do is legal
-     * BER, but node-tlv writes every length minimal, so such a savPdu is kept raw too.
+     * The optional security [1] is not decoded. (A long-form length where the short form would do is kept in
+     * the hidden `encoding`, see #lengthForms.)
      * Called once the BER is well-formed.
      * @param buffer the savPdu region Length bounds
      */
@@ -46,28 +96,19 @@ export class IEC61850SampledValues extends BaseHeader {
         const savPdu: BERElement | undefined = ReadBERElement(buffer, 0)
         if (!savPdu || savPdu.tag !== 0x60) return `the savPdu tag is ${savPdu ? hex(savPdu.tag) : 'missing'}, not 60`
         if (savPdu.end !== buffer.length) return `${buffer.length - savPdu.end} octets follow the savPdu`
-        const longForm: (element: BERElement, what: string) => string | undefined = (element: BERElement, what: string): string | undefined => element.lengthOctets !== MinimalBERLengthOctets(element.value.length) ? `the ${what} (${hex(element.tag)}) length takes ${element.lengthOctets} octets where ${MinimalBERLengthOctets(element.value.length)} do` : undefined
-        const savPduForm: string | undefined = longForm(savPdu, 'savPdu')
-        if (savPduForm) return savPduForm
         const children: BERElement[] = ReadBERElements(savPdu.value)
         if (children.length !== 2 || children[0].tag !== 0x80 || children[1].tag !== 0xa2) return `the savPdu elements ${children.map((child: BERElement): string => hex(child.tag)).join(' ')} are not noASDU (80) then seqASDU (a2)`
-        const childForm: string | undefined = longForm(children[0], 'noASDU') ?? longForm(children[1], 'seqASDU')
-        if (childForm) return childForm
         const noASDU: string = children[0].value.toString('hex')
         const noASDUEncoded: string = UInt16ToBERHex(HexToUInt16(noASDU))
         if (noASDU !== noASDUEncoded) return `noASDU content ${noASDU} re-encodes as ${noASDUEncoded}`
         for (const asdu of ReadBERElements(children[1].value)) {
             if (asdu.tag !== 0x30) return `the ASDU tag is ${hex(asdu.tag)}, not 30`
-            const asduForm: string | undefined = longForm(asdu, 'ASDU')
-            if (asduForm) return asduForm
             const attributes: BERElement[] = ReadBERElements(asdu.value)
             if (!attributes.length) return 'an ASDU has no attributes'
             let previous: number = -1
             for (const attribute of attributes) {
                 if (attribute.tag < 0x80 || attribute.tag > 0x88 || attribute.tag <= previous) return `ASDU element ${hex(attribute.tag)} is not an ASDU attribute, or is repeated or out of order`
                 previous = attribute.tag
-                const attributeForm: string | undefined = longForm(attribute, 'ASDU attribute')
-                if (attributeForm) return attributeForm
                 const width: number | undefined = IEC61850SampledValues.#ASDU_WIDTHS.get(attribute.tag)
                 if (width !== undefined && attribute.value.length !== width) return `ASDU element ${hex(attribute.tag)} has ${attribute.value.length} content octets, not ${width}`
             }
@@ -204,6 +245,9 @@ export class IEC61850SampledValues extends BaseHeader {
                         if (malformed) throw new Error(malformed)
                         this.TLVInstance = svPduTLV
                         this.TLVChild = this.TLVInstance.getChild()
+                        const forms: {pdu: LengthForms, asdus: LengthForms[]} = IEC61850SampledValues.#lengthForms(buffer)
+                        this.#asduForms = forms.asdus
+                        if (Object.keys(forms.pdu).length) this.instance.svPdu.encoding.setValue(forms.pdu)
                     } catch (e) {
                         this.TLVChild = []
                         //Surface the bytes we could not parse as a visible `raw` field rather than
@@ -224,10 +268,7 @@ export class IEC61850SampledValues extends BaseHeader {
                         this.instance.length.setValue(8 + rawBuffer.length)
                         return
                     }
-                    let buffer: Buffer = Buffer.from([])
-                    this.TLVChild.forEach((TLVItem: TLV): Buffer => buffer = Buffer.concat([buffer, TLVItem.bTag, TLVItem.bLength, TLVItem.bValue]))
-                    const svPduTLV: TLV = new TLV(0x60, buffer)
-                    const svPduBuffer: Buffer = Buffer.concat([svPduTLV.bTag, svPduTLV.bLength, svPduTLV.bValue])
+                    const svPduBuffer: Buffer = EncodeBERElement(0x60, Buffer.concat(this.#encodedChildren), this.instance.svPdu.encoding.lengthOctets.getValue())
                     this.writeBytes(8, svPduBuffer)
                     /**
                      * Update the length only if it is not set
@@ -252,7 +293,7 @@ export class IEC61850SampledValues extends BaseHeader {
                         encode: (): void => {
                             if (this.svPduRawFallbackActive()) return
                             const noASDU: number = this.instance.svPdu.noASDU.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'noASDU is not set'))
-                            this.TLVChild.push(new TLV(0x80, UInt16ToBERHex(noASDU)))
+                            this.#encodedChildren.push(EncodeBERElement(0x80, Buffer.from(UInt16ToBERHex(noASDU), 'hex'), this.instance.svPdu.encoding.noASDU.getValue()))
                         }
                     },
                     seqASDU: {
@@ -300,7 +341,9 @@ export class IEC61850SampledValues extends BaseHeader {
                                 smpMod: {
                                     type: 'integer',
                                     label: 'SmpMod'
-                                }
+                                },
+                                //Length-octet counts of this ASDU and its attributes not in minimal form
+                                encoding: IEC61850SampledValues.#lengthFormsSchema(ASDU_ATTRIBUTES)
                             }
                         },
                         decode: (): void => {
@@ -388,7 +431,8 @@ export class IEC61850SampledValues extends BaseHeader {
                                     smpSynch: smpSynch!,
                                     smpRate: smpRate!,
                                     sample: sample!,
-                                    smpMod: smpMod!
+                                    smpMod: smpMod!,
+                                    ...(this.#asduForms[index] && Object.keys(this.#asduForms[index]).length ? {encoding: this.#asduForms[index]} : {})
                                 })
                             })
                             this.instance.svPdu.seqASDU.setValue(seqASDU)
@@ -396,63 +440,64 @@ export class IEC61850SampledValues extends BaseHeader {
                         encode: (): void => {
                             if (this.svPduRawFallbackActive()) return
                             const seqASDU: ASDUItem[] = this.instance.svPdu.seqASDU.isUndefined() ? [] : this.instance.svPdu.seqASDU.getValue()
-                            const seqASDUTLVs: TLV[] = []
+                            const seqASDUTLVs: Buffer[] = []
                             seqASDU.forEach((seqASDUItem: ASDUItem, index: number): void => {
                                 const errorNodePath: string = this.instance.svPdu.seqASDU.getPath(index)
-                                const seqASDUItemTLVs: TLV[] = []
+                                const seqASDUItemTLVs: Buffer[] = []
+                                const forms: LengthForms = seqASDUItem.encoding && typeof seqASDUItem.encoding === 'object' ? seqASDUItem.encoding : {}
+                                const element: (tag: number, content: Buffer | string) => Buffer = (tag: number, content: Buffer | string): Buffer => EncodeBERElement(tag, typeof content === 'string' ? Buffer.from(content, 'hex') : content, forms[ASDU_ATTRIBUTES[tag - 0x80]])
                                 //svID
                                 if (seqASDUItem.svID !== undefined) {
-                                    seqASDUItemTLVs.push(new TLV(0x80, Buffer.from(seqASDUItem.svID ? seqASDUItem.svID : '', 'ascii')))
+                                    seqASDUItemTLVs.push(element(0x80, Buffer.from(seqASDUItem.svID ? seqASDUItem.svID : '', 'latin1')))
                                 } else {
                                     this.recordError(errorNodePath, 'No svID')
                                 }
                                 //dataSet
-                                if (seqASDUItem.dataSet !== undefined) seqASDUItemTLVs.push(new TLV(0x81, Buffer.from(seqASDUItem.dataSet ? seqASDUItem.dataSet : '', 'ascii')))
+                                if (seqASDUItem.dataSet !== undefined) seqASDUItemTLVs.push(element(0x81, Buffer.from(seqASDUItem.dataSet ? seqASDUItem.dataSet : '', 'latin1')))
                                 // smpCnt
                                 if (seqASDUItem.smpCnt !== undefined) {
-                                    seqASDUItemTLVs.push(new TLV(0x82, UInt16ToHex(seqASDUItem.smpCnt)))
+                                    seqASDUItemTLVs.push(element(0x82, UInt16ToHex(seqASDUItem.smpCnt)))
                                 } else {
                                     this.recordError(errorNodePath, 'No smpCnt')
                                 }
                                 // confRev
                                 if (seqASDUItem.confRev !== undefined) {
-                                    seqASDUItemTLVs.push(new TLV(0x83, UInt32ToHex(seqASDUItem.confRev)))
+                                    seqASDUItemTLVs.push(element(0x83, UInt32ToHex(seqASDUItem.confRev)))
                                 } else {
                                     this.recordError(errorNodePath, 'No confRev')
                                 }
                                 // refrTm
-                                if (seqASDUItem.refrTm !== undefined) seqASDUItemTLVs.push(new TLV(0x84, Buffer.from(BigInt(seqASDUItem.refrTm).toString(16).padStart(8 * 2, '0'), 'hex')))
+                                if (seqASDUItem.refrTm !== undefined) seqASDUItemTLVs.push(element(0x84, Buffer.from(BigInt(seqASDUItem.refrTm).toString(16).padStart(8 * 2, '0'), 'hex')))
                                 // smpSynch
                                 if (seqASDUItem.smpSynch !== undefined) {
-                                    seqASDUItemTLVs.push(new TLV(0x85, UInt8ToHex(seqASDUItem.smpSynch)))
+                                    seqASDUItemTLVs.push(element(0x85, UInt8ToHex(seqASDUItem.smpSynch)))
                                 } else {
                                     this.recordError(errorNodePath, 'No smpSynch')
                                 }
                                 // smpRate
-                                if (seqASDUItem.smpRate !== undefined) seqASDUItemTLVs.push(new TLV(0x86, UInt16ToHex(seqASDUItem.smpRate)))
+                                if (seqASDUItem.smpRate !== undefined) seqASDUItemTLVs.push(element(0x86, UInt16ToHex(seqASDUItem.smpRate)))
                                 // sample
                                 if (seqASDUItem.sample !== undefined) {
-                                    seqASDUItemTLVs.push(new TLV(0x87, Buffer.from(seqASDUItem.sample, 'hex')))
+                                    seqASDUItemTLVs.push(element(0x87, Buffer.from(seqASDUItem.sample, 'hex')))
                                 } else {
                                     this.recordError(errorNodePath, 'No sample')
                                 }
                                 // smpMod
-                                if (seqASDUItem.smpMod !== undefined) seqASDUItemTLVs.push(new TLV(0x88, UInt16ToHex(seqASDUItem.smpMod)))
+                                if (seqASDUItem.smpMod !== undefined) seqASDUItemTLVs.push(element(0x88, UInt16ToHex(seqASDUItem.smpMod)))
                                 if (!seqASDUItemTLVs.length) return
-                                let seqASDUItemBuffer: Buffer = Buffer.from([])
-                                seqASDUItemTLVs.forEach((seqASDUItemTLV: TLV): Buffer => seqASDUItemBuffer = Buffer.concat([seqASDUItemBuffer, seqASDUItemTLV.bTag, seqASDUItemTLV.bLength, seqASDUItemTLV.bValue]))
-                                seqASDUTLVs.push(new TLV(0x30, seqASDUItemBuffer))
+                                seqASDUTLVs.push(EncodeBERElement(0x30, Buffer.concat(seqASDUItemTLVs), forms.lengthOctets))
                             })
-                            let seqASDUBuffer: Buffer = Buffer.from([])
-                            seqASDUTLVs.forEach((seqASDUTLV: TLV): Buffer => seqASDUBuffer = Buffer.concat([seqASDUBuffer, seqASDUTLV.bTag, seqASDUTLV.bLength, seqASDUTLV.bValue]))
-                            this.TLVChild.push(new TLV(0xa2, seqASDUBuffer))
+                            this.#encodedChildren.push(EncodeBERElement(0xa2, Buffer.concat(seqASDUTLVs), this.instance.svPdu.encoding.seqASDU.getValue()))
                         }
                     },
                     raw: {
                         type: 'string',
                         contentEncoding: StringContentEncodingEnum.HEX,
                         label: 'Unparsed Raw'
-                    }
+                    },
+                    //Length-octet counts of the savPdu, noASDU and seqASDU not in minimal form; encode writes
+                    //them back. No codec of its own.
+                    encoding: IEC61850SampledValues.#lengthFormsSchema(['noASDU', 'seqASDU'])
                 }
             }
         }
