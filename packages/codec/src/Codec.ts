@@ -499,12 +499,23 @@ export class Codec {
             while (culprit > 0 && (codecModules[culprit].id === RawData.PROTOCOL_ID || codecModules[culprit].id === this.#trailerCodec.PROTOCOL_ID) && (rawFrom === undefined || culprit < rawFrom)) culprit--
             const next: number = rawFrom !== undefined && culprit >= rawFrom ? rawFrom - 1 : culprit
             if (next < 0 || (next === culprit && codecModules[culprit].id === RawData.PROTOCOL_ID)) return Codec.#withRawReason(codecModules, rawFrom, reason)
-            const replaced: CodecModule = codecModules[next]
-            const firstError: CodecErrorInfo | undefined = replaced.errors.find((error: CodecErrorInfo): boolean => error.severity === undefined || error.severity === 'error')
-            const why: string = firstError ? `${firstError.path ? `${firstError.path}: ` : ''}${firstError.message}` : replaced.readPastEnd ? 'the bytes end inside it' : 'its fields do not re-encode these bytes'
-            reason = `${replaced.nickname || replaced.id} could not hold these bytes, kept as raw: ${why}`
+            reason = `${codecModules[next].nickname || codecModules[next].id} could not hold these bytes, kept as raw: ${Codec.#whyNotHeld(codecModules[next])}`
             rawFrom = next
         }
+    }
+
+    /**
+     * Why a header could not hold its bytes, for the raw layer that replaces it: first that the bytes end
+     * inside it, then the first error it recorded, one about a value before one about a field it did not
+     * find (a missing field re-encodes as missing, so it is rarely the cause)
+     * @param codecModule
+     */
+    static #whyNotHeld(codecModule: CodecModule): string {
+        const errors: CodecErrorInfo[] = codecModule.errors.filter((error: CodecErrorInfo): boolean => error.severity === undefined || error.severity === 'error')
+        const error: CodecErrorInfo | undefined = errors.find((candidate: CodecErrorInfo): boolean => candidate.message !== 'Not Found') ?? errors[0]
+        const recorded: string | undefined = error ? `${error.path ? `${error.path}: ` : ''}${error.message}` : undefined
+        if (codecModule.readPastEnd) return recorded ? `the bytes end inside it (${recorded})` : 'the bytes end inside it'
+        return recorded ? recorded : 'its fields do not re-encode these bytes'
     }
 
     /** Record on the raw layer that replaced a header why it did (see #decodeModules). */
