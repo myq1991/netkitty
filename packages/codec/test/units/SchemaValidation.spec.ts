@@ -6,6 +6,9 @@ import {BaseHeader} from '../../src/abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../../src/schema/ProtocolJSONSchema'
 import {CodecSchemaValidateError} from '../../src/errors/CodecSchemaValidateError'
 import {AjvErrorFieldPath} from '../../src/lib/SchemaValidator'
+import {CodecDecodeResult} from '../../src/types/CodecDecodeResult'
+import {CodecEncodeInput} from '../../src/types/CodecEncodeInput'
+import {AllPacketFixtureNames, LoadPacket} from '../lib/Fixtures'
 
 async function EncodeError(codec: Codec, inputs: {id: string, data: any}[]): Promise<CodecSchemaValidateError> {
     try {
@@ -126,9 +129,9 @@ function StringNodes(codec: Codec): {path: string, node: any}[] {
 
 // An address/number-string field is validated by what it is, not just by its length, and the
 // published schema shows the same constraint the encoder enforces (derived from contentEncoding).
-test('address and bigint fields publish and enforce format/pattern from their contentEncoding', async (): Promise<void> => {
+test('hex, address and bigint fields publish and enforce format/pattern from their contentEncoding', async (): Promise<void> => {
     const codec: Codec = new Codec()
-    const expected: Record<string, string> = {ipv4: 'ipv4', ipv6: 'ipv6', mac: 'mac'}
+    const expected: Record<string, string> = {hex: 'hex', ipv4: 'ipv4', ipv6: 'ipv6', mac: 'mac'}
     for (const {path, node} of StringNodes(codec)) {
         if (expected[node.contentEncoding]) assert.strictEqual(node.format, expected[node.contentEncoding], `${path} should publish format ${expected[node.contentEncoding]}`)
         if (node.contentEncoding === 'bigint') assert.ok(typeof node.pattern === 'string', `${path} should publish a numeric pattern`)
@@ -166,4 +169,92 @@ test('the same concept uses the same representation: every etherType field is he
     const etherTypes: {path: string, node: any}[] = StringNodes(codec).filter(({path}: {path: string}): boolean => /\.etherType$/.test(path))
     assert.ok(etherTypes.length >= 4)
     for (const {path, node} of etherTypes) assert.strictEqual(node.contentEncoding, 'hex', `${path} should be contentEncoding hex`)
+})
+
+// A hex field takes an even number of hex digits (either case) and nothing else. Anything else used to
+// be written in a field-dependent way with no error: cut at the first bad character (raw.data), or all
+// zeros (trailer.data, IEC 104 trailing), an odd last digit dropped or padded in front.
+test('a hex field rejects anything but an even number of hex digits, at its own path', async (): Promise<void> => {
+    const codec: Codec = new Codec()
+    const udp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {protocol: 17}}, {id: 'udp', data: {}}]
+    const tcp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {protocol: 6}}, {id: 'tcp', data: {dstport: 2404}}]
+    const cases: {layerId: string, path: string, build: (value: string) => CodecEncodeInput[]}[] = [
+        {layerId: 'raw', path: 'data', build: (value: string): CodecEncodeInput[] => [...udp, {id: 'raw', data: {data: value}}]},
+        {layerId: 'trailer', path: 'data', build: (value: string): CodecEncodeInput[] => [...udp, {id: 'raw', data: {data: 'aa'}}, {id: 'trailer', data: {data: value}}]},
+        {layerId: 'IEC104_I_Frame', path: 'trailing', build: (value: string): CodecEncodeInput[] => [...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: 100, causeOfTransmission: 6, asduAddressField: 1, IOA: [{address: 1, QOI: 20}], trailing: value}}]}
+    ]
+    for (const {layerId, path, build} of cases) {
+        for (const value of ['zz', '00 11', '0x11', '00zz11', 'abc', ' 00', '00\n']) {
+            const error: CodecSchemaValidateError = await EncodeError(codec, build(value))
+            assert.deepStrictEqual([error.layerId, error.path, error.message], [layerId, path, 'must match format "hex"'], `${layerId}.${path} = ${JSON.stringify(value)}`)
+        }
+        await codec.encode(build('AbCd'))
+        await codec.encode(build(''))
+    }
+    const {packet}: {packet: Buffer} = await codec.encode(cases[0].build('AbCd'))
+    assert.strictEqual(packet.subarray(42).toString('hex'), 'abcd', 'either case is accepted')
+    //A fixed-width field reports the format, not an internal error from the bytes it could not build.
+    for (const layers of [[{id: 'eth', data: {etherType: 'zzzz'}}], [{id: 'eth', data: {}}, {id: 'vlan', data: {etherType: '08 0'}}]]) {
+        const error: CodecSchemaValidateError = await EncodeError(codec, layers)
+        assert.deepStrictEqual([error.path, error.errors.map((issue: {keyword: string}): string => issue.keyword)], ['etherType', ['format']])
+    }
+})
+
+//Every hex value a decode produces, with its path (arrays and the variant an item's const selects).
+function HexValues(schema: any, value: any, path: string, out: string[]): void {
+    const branches: any[] = [schema, ...(Array.isArray(schema?.anyOf) ? schema.anyOf : [])]
+    let found: boolean = false
+    for (const branch of branches) {
+        if (!branch || typeof branch !== 'object') continue
+        const properties: Record<string, any> = branch.properties || {}
+        if (value && typeof value === 'object' && !Array.isArray(value) && Object.entries(properties).some(([key, node]: [string, any]): boolean => node && node.const !== undefined && value[key] !== node.const)) continue
+        if (!found && branch.contentEncoding === 'hex' && typeof value === 'string') {
+            out.push(path)
+            found = true
+        }
+        if (Array.isArray(value) && branch.items) value.forEach((item: any, index: number): void => HexValues(branch.items, item, `${path}[${index}]`, out))
+        else if (value && typeof value === 'object' && !Array.isArray(value)) {
+            for (const [key, child] of Object.entries(value)) if (properties[key]) HexValues(properties[key], child, path ? `${path}.${key}` : key, out)
+        }
+    }
+}
+
+function SetPath(data: any, path: string, value: string): void {
+    const keys: (string | number)[] = path.split(/\.|\[(\d+)\]/).filter((key: string | undefined): boolean => !!key).map((key: string): string | number => /^\d+$/.test(key) ? Number(key) : key)
+    let node: any = data
+    for (const key of keys.slice(0, -1)) node = node[key]
+    node[keys[keys.length - 1]] = value
+}
+
+test('every hex field of the corpus, nested and in arrays, rejects a non-hex value at its own path', async (): Promise<void> => {
+    const codec: Codec = new Codec()
+    const schemas: Map<string, any> = new Map(codec.CODEC_SCHEMAS.map((codecSchema: {id: string, schema: any}): [string, any] => [codecSchema.id, codecSchema.schema]))
+    const seen: Set<string> = new Set()
+    const failures: string[] = []
+    for (const name of AllPacketFixtureNames()) {
+        const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket(name).buffer)
+        for (let index: number = 0; index < decoded.length; index++) {
+            const paths: string[] = []
+            HexValues(schemas.get(decoded[index].id), decoded[index].data, '', paths)
+            for (const path of paths) {
+                const field: string = `${decoded[index].id}.${path.replace(/\[\d+\]/g, '[]')}`
+                if (seen.has(field)) continue
+                seen.add(field)
+                const inputs: CodecEncodeInput[] = decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: structuredClone(layer.data)}))
+                let original: any = inputs[index].data
+                for (const key of path.split(/\.|\[(\d+)\]/).filter((key: string | undefined): boolean => !!key)) original = original[/^\d+$/.test(key) ? Number(key) : key]
+                //Same length, so a fixed-width field fails on the format and not on its length.
+                SetPath(inputs[index].data, path, (original as string).length ? `z${(original as string).slice(1)}` : 'zz')
+                try {
+                    await codec.encode(inputs)
+                    failures.push(`${name} ${field}: encoded`)
+                } catch (e) {
+                    const error: CodecSchemaValidateError = e as CodecSchemaValidateError
+                    if (error.layerIndex !== index || error.path !== path || error.message !== 'must match format "hex"') failures.push(`${name} ${field}: ${error.layerIndex}/${error.path} ${error.message}`)
+                }
+            }
+        }
+    }
+    assert.ok(seen.size > 300, `only ${seen.size} hex fields seen in the corpus`)
+    assert.deepStrictEqual(failures, [])
 })

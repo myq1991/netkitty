@@ -115,7 +115,7 @@ test('SCTP consumes an empty trailing chunk (COOKIE_ACK) without double-counting
     const {packet}: CodecEncodeResult = await codec.encode([
         {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
         {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2', protocol: 132}},
-        {id: 'sctp', data: {srcPort: 1234, dstPort: 5678, verificationTag: 0xabcd, chunks: [
+        {id: 'sctp', data: {srcPort: 1234, dstPort: 5678, verificationTag: '0000abcd', chunks: [
             {type: 3, flags: 0, value: '00000000', padding: ''},
             {type: 11, flags: 0, value: '', padding: ''}
         ]}}

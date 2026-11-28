@@ -226,6 +226,7 @@ export class IEC104_I_Frame extends BaseHeader {
             },
             controlField: {
                 type: 'string',
+                contentEncoding: 'hex',
                 label: 'Control Field',
                 decode: (): void => {
                     this.instance.controlField.setValue(BufferToHex(this.readBytes(2, 4)))
@@ -3638,6 +3639,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 },
                                 Segment: {
                                     type: 'string',
+                                    contentEncoding: StringContentEncodingEnum.HEX,
                                     label: 'Segment'
                                 }
                             },

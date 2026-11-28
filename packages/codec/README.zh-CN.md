@@ -117,8 +117,11 @@ type CodecErrorInfo = {
    错误绑定到界面上对应的输入框。
 3. **输入校验**——`encode` 会用 Ajv 按 schema 校验每一份输入。`useDefaults` 让 schema 同时充当报文
    模板(缺失字段自动补齐);`coerceTypes` 则容忍来自表单的字符串输入。字符串字段的 `contentEncoding`
-   同时决定它的格式约束:`ipv4`/`ipv6`/`mac` 字段带 `format: 'ipv4'|'ipv6'|'mac'`,`bigint` 字段带数字
-   `pattern`,公开的 schema 和编码校验器里都一样,所以 `'abcdefg'` 不会再被当成 IPv4 地址接受。
+   同时决定它的格式约束:`hex`/`ipv4`/`ipv6`/`mac` 字段带 `format: 'hex'|'ipv4'|'ipv6'|'mac'`,`bigint`
+   字段带数字 `pattern`,公开的 schema 和编码校验器里都一样,所以 `'abcdefg'` 不会再被当成 IPv4 地址接受。
+   `hex` 的值是偶数个十六进制数字(大小写均可)或空串 `''`;含空格、带 `0x` 前缀、有其他字符或位数为奇数
+   都会被拒绝(在该字段路径上报 `must match format "hex"`),给 hex 字段传数字、转成十进制数字串后位数
+   为奇数的也一样。用自己的 Ajv 按公开的 schema 校验时,需要同样注册这些 format。
 4. **界面表单元数据**——自定义关键字(`label`、`hidden`、`contentEncoding`),加上 `enum`/`min`/`max`
    以及 `anyOf` + `const` 判别式,共同描述表单该如何渲染每个字段。另有三个可选注解告诉编辑器 `encode`
    如何对待某个字段(仅为注解,Ajv 不据此校验):

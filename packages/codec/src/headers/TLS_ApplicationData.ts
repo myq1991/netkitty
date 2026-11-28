@@ -151,6 +151,7 @@ export class TLS_ApplicationData extends BaseHeader {
             },
             appData: {
                 type: 'string',
+                contentEncoding: 'hex',
                 label: 'Encrypted Application Data',
                 minimum: 0,
                 maximum: 65535,

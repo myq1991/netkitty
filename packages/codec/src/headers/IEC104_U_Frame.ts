@@ -74,6 +74,7 @@ export class IEC104_U_Frame extends BaseHeader {
             //when given and leaves it alone when left out.
             controlField: {
                 type: 'string',
+                contentEncoding: 'hex',
                 label: 'Control Field',
                 default: '07000000',
                 decode: (): void => {

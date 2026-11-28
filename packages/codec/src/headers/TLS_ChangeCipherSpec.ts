@@ -151,6 +151,7 @@ export class TLS_ChangeCipherSpec extends BaseHeader {
             },
             change_cipher_spec_message: {
                 type: 'string',
+                contentEncoding: 'hex',
                 label: 'Change Cipher Spec Message',
                 //Default 0x01: the one-octet change_cipher_spec message (RFC 5246 section 7.1).
                 default: '01',

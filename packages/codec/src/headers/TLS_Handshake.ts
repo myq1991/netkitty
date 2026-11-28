@@ -681,17 +681,17 @@ export class TLS_Handshake extends BaseHeader {
                     version: {type: 'string', label: 'Version'},
                     random: {type: 'string', contentEncoding: 'hex', label: 'Random'},
                     sessionId: {type: 'string', contentEncoding: 'hex', label: 'Session ID'},
-                    cipherSuites: {type: 'array', label: 'Cipher Suites', items: {type: 'string'}},
-                    cipherSuite: {type: 'string', label: 'Cipher Suite'},
-                    compressionMethods: {type: 'array', label: 'Compression Methods', items: {type: 'string'}},
-                    compressionMethod: {type: 'string', label: 'Compression Method'},
+                    cipherSuites: {type: 'array', label: 'Cipher Suites', items: {type: 'string', contentEncoding: 'hex'}},
+                    cipherSuite: {type: 'string', contentEncoding: 'hex', label: 'Cipher Suite'},
+                    compressionMethods: {type: 'array', label: 'Compression Methods', items: {type: 'string', contentEncoding: 'hex'}},
+                    compressionMethod: {type: 'string', contentEncoding: 'hex', label: 'Compression Method'},
                     extensions: {
                         type: 'array',
                         label: 'Extensions',
                         items: {
                             type: 'object',
                             properties: {
-                                type: {type: 'string', label: 'Type'},
+                                type: {type: 'string', contentEncoding: 'hex', label: 'Type'},
                                 name: {type: 'string', label: 'Name', readOnly: true},
                                 //Present only for extensions we cannot structure (unknown type or
                                 //malformed): the raw extension data, kept as hex so it round-trips.
@@ -701,20 +701,20 @@ export class TLS_Handshake extends BaseHeader {
                                     type: 'array', label: 'Server Names',
                                     items: {type: 'object', properties: {nameType: {type: 'string', label: 'Name Type'}, hostName: {type: 'string', label: 'Host Name'}}}
                                 },
-                                groups: {type: 'array', label: 'Supported Groups', items: {type: 'string'}},
-                                signatureAlgorithms: {type: 'array', label: 'Signature Algorithms', items: {type: 'string'}},
-                                ecPointFormats: {type: 'array', label: 'EC Point Formats', items: {type: 'string'}},
-                                modes: {type: 'array', label: 'PSK Key Exchange Modes', items: {type: 'string'}},
+                                groups: {type: 'array', label: 'Supported Groups', items: {type: 'string', contentEncoding: 'hex'}},
+                                signatureAlgorithms: {type: 'array', label: 'Signature Algorithms', items: {type: 'string', contentEncoding: 'hex'}},
+                                ecPointFormats: {type: 'array', label: 'EC Point Formats', items: {type: 'string', contentEncoding: 'hex'}},
+                                modes: {type: 'array', label: 'PSK Key Exchange Modes', items: {type: 'string', contentEncoding: 'hex'}},
                                 protocols: {type: 'array', label: 'ALPN Protocols', items: {type: 'string'}},
                                 versions: {type: 'array', label: 'Supported Versions', items: {type: 'string'}},
                                 selectedVersion: {type: 'string', label: 'Selected Version'},
                                 keyShares: {
                                     type: 'array', label: 'Key Shares',
-                                    items: {type: 'object', properties: {group: {type: 'string', label: 'Group'}, keyExchange: {type: 'string', contentEncoding: 'hex', label: 'Key Exchange'}}}
+                                    items: {type: 'object', properties: {group: {type: 'string', contentEncoding: 'hex', label: 'Group'}, keyExchange: {type: 'string', contentEncoding: 'hex', label: 'Key Exchange'}}}
                                 },
                                 keyShare: {
                                     type: 'object', label: 'Key Share',
-                                    properties: {group: {type: 'string', label: 'Group'}, keyExchange: {type: 'string', contentEncoding: 'hex', label: 'Key Exchange'}}
+                                    properties: {group: {type: 'string', contentEncoding: 'hex', label: 'Group'}, keyExchange: {type: 'string', contentEncoding: 'hex', label: 'Key Exchange'}}
                                 }
                             }
                         }

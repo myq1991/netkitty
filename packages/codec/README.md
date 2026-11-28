@@ -121,9 +121,13 @@ declaration plays four parts at once:
    yields exact dotted field paths (`options[3].kind`) for binding errors to UI inputs.
 3. **Input validation** — `encode` validates each input with Ajv against the schema. `useDefaults`
    makes the schema double as a packet template (omitted fields are filled in); `coerceTypes` tolerates
-   form-string input. A string field's `contentEncoding` implies its format: `ipv4`/`ipv6`/`mac` fields
-   carry `format: 'ipv4'|'ipv6'|'mac'` and `bigint` fields a numeric `pattern`, in the published schema
-   and in the validator alike, so `'abcdefg'` is rejected as an IPv4 address.
+   form-string input. A string field's `contentEncoding` implies its format: `hex`/`ipv4`/`ipv6`/`mac`
+   fields carry `format: 'hex'|'ipv4'|'ipv6'|'mac'` and `bigint` fields a numeric `pattern`, in the
+   published schema and in the validator alike, so `'abcdefg'` is rejected as an IPv4 address. A `hex`
+   value is an even number of hex digits in either case, or `''`; spaces, a `0x` prefix, any other
+   character and an odd digit count are rejected (`must match format "hex"` at the field's path), as is
+   a number for a hex field that coerces to an odd count of decimal digits. To validate against the
+   published schema with your own Ajv, register these formats the same way.
 4. **UI form metadata** — custom keywords (`label`, `hidden`, `contentEncoding`) plus `enum`/`min`/`max`
    and `anyOf` + `const` discriminators describe how a form should render each field. Three optional
    annotations tell an editor how `encode` treats a field (annotation only — Ajv ignores them):

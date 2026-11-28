@@ -71,6 +71,7 @@ export class IEC104_S_Frame extends BaseHeader {
             //Default 01000000: the S-format bits match() requires, acknowledging N(R) 0.
             controlField: {
                 type: 'string',
+                contentEncoding: 'hex',
                 label: 'Control Field',
                 default: '01000000',
                 decode: (): void => {

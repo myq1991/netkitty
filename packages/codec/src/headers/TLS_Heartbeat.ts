@@ -213,6 +213,7 @@ export class TLS_Heartbeat extends BaseHeader {
             },
             payloadMessage: {
                 type: 'string',
+                contentEncoding: 'hex',
                 label: 'Payload Message',
                 decode: (): void => {
                     const payloadLength: number = this.instance.payloadLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))

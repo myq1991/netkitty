@@ -47,6 +47,7 @@ export class SNAP extends BaseHeader {
                 //them when they are left out (see oui), so the editor can route a child by setting it.
                 ouiProtocol: {
                     type: 'string',
+                    contentEncoding: 'hex',
                     label: 'OUI Protocol',
                     decode: function (this: SNAP): void {
                         const oui: string = this.instance.oui.getValue('')

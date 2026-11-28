@@ -520,16 +520,15 @@ test('GOOSE keeps constructed, high-tag-number and nested unsupported items, and
     ])
 })
 
-test('GOOSE Unknown items can be edited as hex; an invalid tag or value is reported and not written', async (): Promise<void> => {
+test('GOOSE Unknown items can be edited as hex; an invalid tag or value fails validation at its path', async (): Promise<void> => {
     const edited: CodecDecodeResult = await RoundTripAllData([{dataType: 'Unknown', tag: '8c', value: '0102030405'}, {dataType: 'Boolean', value: true}])
     assert.deepStrictEqual((edited.data as any).goosePdu.allData, [{dataType: 'Unknown', tag: '8c', value: '0102030405'}, {dataType: 'Boolean', value: true}])
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/baseline').buffer)
     const goose: any = Layer(decoded, 'goose').data
     delete goose.length
+    //The value is a hex field like any other, so an odd digit count is rejected before anything is written.
     goose.goosePdu.allData = [{dataType: 'Unknown', tag: '8c', value: 'abc'}, {dataType: 'Boolean', value: false}]
-    const result = await codec.encode(decoded)
-    assert.ok(result.errors.some((error: any): boolean => error.id === 'goose' && /Invalid hex value/.test(error.message)), JSON.stringify(result.errors))
-    assert.deepStrictEqual((Layer(await codec.decode(result.packet), 'goose').data as any).goosePdu.allData, [{dataType: 'Boolean', value: false}])
+    await assert.rejects(codec.encode(decoded), (error: any): boolean => error.path === 'goosePdu.allData[0].value' && /format "hex"/.test(error.message))
     goose.goosePdu.allData = [{dataType: 'Unknown', tag: 'zz', value: '00'}]
     await assert.rejects(codec.encode(decoded), /pattern/, 'a malformed tag fails the schema pattern')
 })

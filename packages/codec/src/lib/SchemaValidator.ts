@@ -13,22 +13,39 @@ const IPV4_PATTERN: RegExp = /^((25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(25[0-5]|2[0-
 /** Colon-separated 6-octet MAC (what decode emits and encode parses). */
 const MAC_PATTERN: RegExp = /^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$/
 
+/** Hex digits only (either case); the even length is checked by IsHexString. */
+const HEX_DIGITS: RegExp = /^[0-9a-fA-F]*$/
+
+/**
+ * A hex byte string: an even number of hex digits, either case, nothing else (no spaces, no 0x
+ * prefix). The empty string is zero bytes. This is what decode emits for every hex field, so a
+ * decoded value always re-encodes; anything else used to be written in a field-dependent way
+ * (cut at the first bad character, or zeroed, with an odd last digit dropped or padded in front).
+ * A function rather than a grouped regex: it runs on every payload on every encode.
+ */
+function IsHexString(value: string): boolean {
+    return value.length % 2 === 0 && HEX_DIGITS.test(value)
+}
+
 /** A BigInt-convertible integer string: decimal (optionally negative) or 0x-hex. */
 const BIGINT_PATTERN: string = '^(-?[0-9]+|0[xX][0-9a-fA-F]+)$'
 
-/** Ajv `format` name each address content encoding validates against. */
+/** Ajv `format` name each address / hex content encoding validates against. */
 const CONTENT_ENCODING_FORMATS: Record<string, string> = {
+    [StringContentEncodingEnum.HEX]: 'hex',
     [StringContentEncodingEnum.IPv4]: 'ipv4',
     [StringContentEncodingEnum.IPv6]: 'ipv6',
     [StringContentEncodingEnum.MAC]: 'mac'
 }
 
 /**
- * Derive the validation keywords a string field's `contentEncoding` implies, in place: an ipv4/ipv6/mac
- * field gets `format: 'ipv4'|'ipv6'|'mac'`, a bigint field gets a numeric `pattern`. An explicit
+ * Derive the validation keywords a string field's `contentEncoding` implies, in place: a hex/ipv4/ipv6/mac
+ * field gets `format: 'hex'|'ipv4'|'ipv6'|'mac'`, a bigint field gets a numeric `pattern`. An explicit
  * `format`/`pattern` on the field is left alone. Applied to every published schema (PROTOCOL_SCHEMA)
  * and to every compiled validator, so the shape a UI sees and the shape encode enforces are the same,
- * and every address field is constrained consistently without repeating the keyword per field.
+ * and every hex/address field is constrained consistently without repeating the keyword per field.
+ * A consumer compiling a published schema with its own Ajv registers these formats as
+ * CompileSchemaValidator does.
  */
 export function DeriveContentConstraints<T>(node: T): T {
     if (!node || typeof node !== 'object') return node
@@ -66,6 +83,7 @@ export function CompileSchemaValidator(schema: ProtocolJSONSchema): ValidateFunc
         useDefaults: true,
         coerceTypes: true
     })
+    ajv.addFormat('hex', IsHexString)
     ajv.addFormat('ipv4', IPV4_PATTERN)
     ajv.addFormat('ipv6', (value: string): boolean => Address6.isValid(value))
     ajv.addFormat('mac', MAC_PATTERN)

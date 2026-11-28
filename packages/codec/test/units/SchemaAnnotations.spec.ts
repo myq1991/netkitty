@@ -466,6 +466,9 @@ const NOT_AUTO_CALCULATED: {[field: string]: string} = {
     //A display projection of the first octet: `message` re-emits that octet verbatim, so deleting
     //type reproduces it; type is only written when no message is given.
     'lisp.type': 'projection of the first octet of message',
+    //A demux key with no encode of its own: oui + etherType write the bytes (taking them from it when
+    //they are left out), and decode rebuilds it from them.
+    'snap.ouiProtocol': 'projection of oui + etherType, which write the bytes',
     //iec104/i-frame-unknown-typeid: an unknown type id leaves the ASDU unparsed in `raw`, which starts at the
     //type id octet, so re-emitting raw writes these octets back. Encode computes none of them.
     'IEC104_I_Frame.messageTypeId': 'rewritten by the unparsed ASDU (raw) of an unknown type id',
