@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.6.0](https://github.com/myq1991/netkitty/compare/netkitty@2.5.0...netkitty@2.6.0) (2026-11-28)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.6.0 and @netkitty/analysis 2.6.0: `netkitty/codec` encode now rejects a
+  hex field value that is not an even number of hex digits (`must match format "hex"` at the field's
+  path); decoding is unchanged — see the @netkitty/codec changelog.
+
+
+
+
+
 # [2.5.0](https://github.com/myq1991/netkitty/compare/netkitty@2.4.0...netkitty@2.5.0) (2026-11-27)
 
 ### Dependencies

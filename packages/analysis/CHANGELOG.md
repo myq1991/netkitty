@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.6.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.5.0...@netkitty/analysis@2.6.0) (2026-11-28)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.6.0. The analysis API and decoded `Frame.layers` are unchanged; the codec
+  now rejects, on encode, a hex field value that is not an even number of hex digits. See the
+  @netkitty/codec changelog.
+
+
+
+
+
 # [2.5.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.4.0...@netkitty/analysis@2.5.0) (2026-11-27)
 
 ### Dependencies

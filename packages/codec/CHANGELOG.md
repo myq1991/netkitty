@@ -3,6 +3,57 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.6.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.5.0...@netkitty/codec@2.6.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **codec:** reject hex field values that are not an even number of hex digits ([77d2ceb](https://github.com/myq1991/netkitty/commit/77d2ceb34a1fe109e4eb074436a271657a456861))
+
+
+### Upgrade note
+
+Only input that is not hex is affected: encode now rejects a hex field's value unless it is an even
+number of hex digits (either case) or empty, with `must match format "hex"` at the layer and field
+path. Every value decode produces passes (the fixtures and the local captures re-encode byte for byte as
+before), so a decode → edit → encode workflow sees the error only where an edit put in something that is
+not hex.
+
+### Behaviour changes (check before upgrading)
+
+#### Hex fields are validated
+- Every hex field of the built-in schemas (406 schema nodes: top level, nested, in arrays and in item
+  variants) carries `format: 'hex'`, derived from `contentEncoding: 'hex'` the way `ipv4`/`ipv6`/`mac`
+  derive theirs; a custom codec's hex fields get it too. The published schema (`PROTOCOL_SCHEMA`,
+  `CODEC_SCHEMAS`) shows it, so an editor can check a value before encoding. A consumer compiling that
+  schema with its own Ajv registers `hex` as it does `mac`: an even number of `[0-9a-fA-F]`.
+- Rejected: spaces anywhere (`00 11`), a `0x` prefix, any other character, and an odd digit count.
+  Nothing is tolerated or normalised. Before, such a value was written with no warning or error, and
+  differently per field: `raw.data` stopped at the first non-hex character and dropped an odd last digit
+  (`00 11` → `00`, `abc` → `ab`), while `trailer.data`, IEC 104 `trailing` and the other fields
+  converted with `HexToBuffer` wrote ⌈digits ÷ 2⌉ octets: those before the first bad character, behind
+  zero padding, with an odd count padded in front (`00 11` → `000000`, `0x11` → `0000`, `abc` → `0abc`).
+- A number given for a hex field is coerced to its decimal digits (Ajv `coerceTypes`), so
+  `verificationTag: 0xabcd` became `"43981"`. An odd count of digits is now rejected; an even one is
+  still read as hex digits. Give hex fields strings.
+- `eth`/`vlan`/`hsr` `etherType` reported a non-hex value as the internal error `Encode error: The value
+  of "end" is out of range…`; it now fails validation like every other hex field.
+- A GOOSE `Unknown` item's `value` that is not hex now fails validation at `goosePdu.allData[i].value`
+  instead of encoding with the warning `Invalid hex value, item ignored`.
+
+#### Fields now declared as hex
+- These were read and written as hex but had no `contentEncoding`, so they get the check too, and an
+  editor can show them as hex: `tls-appdata.appData`, `tls-ccsp.change_cipher_spec_message`,
+  `tls-heartbeat.payloadMessage`; in `tls-handshake.messagedata`, `cipherSuites[]`, `cipherSuite`,
+  `compressionMethods[]`, `compressionMethod` and, in `extensions[]`, `type`, `groups[]`,
+  `signatureAlgorithms[]`, `ecPointFormats[]`, `modes[]`, `keyShares[].group` and `keyShare.group`; the
+  `controlField` of `IEC104_I_Frame`, `IEC104_S_Frame` and `IEC104_U_Frame`; the F_SG_NA_1 `Segment` of
+  `IEC104_I_Frame`; and `snap.ouiProtocol`.
+
+
+
+
+
 # [2.5.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.4.0...@netkitty/codec@2.5.0) (2026-11-27)
 
 
