@@ -154,7 +154,7 @@ type CodecErrorInfo = {
 唯一刻意的快速失败,是 `encode` 入口处的 Ajv 形状校验。它抛出的 `CodecSchemaValidateError` 会指明是哪一项
 输入:`layerId` 和 `layerIndex`(在 `encode` 数组里的位置)、`path`(与 `errors[].path` 同样的点分形式),
 以及 `errors`(Ajv 的原始错误对象);`message` 是最具体那一条失败的 Ajv 信息,只有两种情况例外:判别字段的值不对时,
-列出各变体接受的值(`must be one of 'EOL', 'NOP', …`);变体里不该有的属性,报 `must not be present`。
+列出各变体接受的值(`must be one of 'EOL', 'NOP', …`);变体里不该有的属性(声明为 `{not: {}}`,如具名 TCP 选项的 `kind`),报 `must not be present`。
 
 ```ts
 try {

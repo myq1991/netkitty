@@ -165,8 +165,8 @@ The only deliberate fast-fail is the Ajv shape check at the `encode` entry point
 `CodecSchemaValidateError` that names the input: `layerId` and `layerIndex` (its position in the `encode`
 array), `path` (same dotted form as `errors[].path`) and `errors` (Ajv's error objects); `message` is
 Ajv's message for the most specific failure, except that a variant discriminator lists the values its
-variants accept (`must be one of 'EOL', 'NOP', …`) and a property the variant does not have reads `must
-not be present`.
+variants accept (`must be one of 'EOL', 'NOP', …`) and a property the variant does not have (declared
+`{not: {}}`, like a named TCP option's `kind`) reads `must not be present`.
 
 ```ts
 try {
