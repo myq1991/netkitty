@@ -122,7 +122,10 @@ export class PostgreSQL extends BaseHeader {
                     },
                     encode: function (this: PostgreSQL): void {
                         const value: string = this.instance.messageType.getValue('')
-                        //Empty ⇒ startup message: no type byte is written (the length is the first field).
+                        //Empty ⇒ startup message: no type byte is written (the length is the first field). A
+                        //startup with its body left out is a protocol 3.0 startup for user postgres, so a layer
+                        //added with defaults is one this decoder recognizes; a typed message keeps its own body.
+                        if (value === '' && this.isLeftOut(this.instance.body)) this.instance.body.setValue('000300007573657200706f7374677265730000')
                         if (value === '') return
                         const buffer: Buffer = Buffer.alloc(1)
                         Buffer.from(value, 'latin1').copy(buffer, 0, 0, 1)
@@ -165,10 +168,8 @@ export class PostgreSQL extends BaseHeader {
                 //message the body (version/code + params) is at offset 4 and the message ends at length.
                 //Bounded by the length field and the captured bytes, so trailing/pipelined data is left to
                 //the codec's recursion / RawData.
-                //Default: a protocol 3.0 startup message for user postgres, so a layer added with defaults is a message this decoder recognizes.
                 body: {
                     type: 'string',
-                    default: '000300007573657200706f7374677265730000',
                     label: 'Body',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: PostgreSQL): void {

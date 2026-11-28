@@ -62,6 +62,13 @@ export class Syslog extends BaseHeader {
                         }
                     },
                     encode: function (this: Syslog): void {
+                        //Neither given: the RFC 5424 message <13>1 - localhost netkitty - - - netkitty, so a layer
+                        //added with defaults is one. Not a schema default: a datagram decoded without a PRI has
+                        //no pri, and a default would add one on re-encode.
+                        if (this.instance.pri.isUndefined() && this.instance.message.isUndefined()) {
+                            this.instance.pri.setValue(13)
+                            this.instance.message.setValue('1 - localhost netkitty - - - netkitty')
+                        }
                         const pri: number | undefined = this.instance.pri.getValue()
                         const message: string = this.instance.message.getValue('')
                         const text: string = (pri === undefined || pri === null) ? message : `<${pri}>${message}`
@@ -72,9 +79,7 @@ export class Syslog extends BaseHeader {
                 //severity = PRI&7.
                 facility: {type: 'integer', label: 'Facility', readOnly: true, minimum: 0, maximum: 23},
                 severity: {type: 'integer', label: 'Severity', readOnly: true, minimum: 0, maximum: 7},
-                //Default: an RFC 5424 message body. pri has no default: a datagram without a PRI decodes without
-                //one, and a default would add it on re-encode.
-                message: {type: 'string', label: 'Message', default: '1 - localhost netkitty - - - netkitty'}
+                message: {type: 'string', label: 'Message'}
             }
         }
     }

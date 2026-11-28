@@ -122,3 +122,4 @@ export {
  * Error classes (all extend NetKittyError)
  */
 export {CodecSchemaValidateError, type CodecSchemaValidationIssue} from './errors/CodecSchemaValidateError'
+export type {CodecInputIssue} from './types/CodecInputIssue'

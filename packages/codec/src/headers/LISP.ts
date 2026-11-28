@@ -40,17 +40,22 @@ export class LISP extends BaseHeader {
                 //integer (no enum: an unknown/out-of-spec type is still a legal decode and must
                 //re-encode). Display only: `message` re-emits the whole octet, so this write is
                 //overwritten by `message` when present; it lets a Type-only crafted message still emit.
-                //Default: 1, Map-Request, the type of the default message.
                 type: {
                     type: 'integer',
                     label: 'Type',
                     minimum: 0,
                     maximum: 15,
-                    default: 1,
                     decode: function (this: LISP): void {
                         this.instance.type.setValue(this.readBits(0, 1, 0, 4))
                     },
                     encode: function (this: LISP): void {
+                        //A Map-Request (or a message with neither type nor bytes) left without its bytes is a
+                        //Map-Request for 10.0.0.1/32 from ITR-RLOC 127.0.0.1, so a layer added with defaults is
+                        //one this decoder recognizes; another type keeps only its type nibble, as before.
+                        if (this.isLeftOut(this.instance.message) && [undefined, null, 1].includes(this.instance.type.getValue())) {
+                            this.instance.type.setValue(1)
+                            this.instance.message.setValue('100000010000000000000000000000017f000001002000010a000001')
+                        }
                         const node: any = this.instance.type
                         let value: number = node.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                         if (value > 15) {
@@ -69,10 +74,8 @@ export class LISP extends BaseHeader {
                 //payload — a LISP control message has no length field and runs to the end of the
                 //datagram. Authoritative on encode (re-emits every byte); UDP delivers exactly one
                 //datagram so there is no trailing/pipelined data to leave for the codec's recursion.
-                //Default: a Map-Request for 10.0.0.1/32 from ITR-RLOC 127.0.0.1, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
-                    default: '100000010000000000000000000000017f000001002000010a000001',
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: LISP): void {

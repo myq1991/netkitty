@@ -86,15 +86,20 @@ export class SSH extends BaseHeader {
             summary: 'SSH ${summaryInfo}',
             properties: {
                 //Discriminator between the two on-wire shapes (see class doc). Decoded from the payload
-                //signature; on encode it is supplied by the input (default false = a Binary Packet) and
+                //signature; on encode it is supplied by the input (or picked from the fields given) and
                 //read by every field below to decide which bytes it owns.
-                //Default: the identification line, the first message of every SSH connection (see message).
+                //Left out, encode picks the shape from the fields given: a Binary Packet when `data` or
+                //`packetLength` is, else the identification line, the first message of every SSH connection
+                //(so a layer added with defaults is the line in `message`).
                 isIdentification: {
                     type: 'boolean',
                     label: 'Is Identification',
-                    default: true,
                     decode: function (this: SSH): void {
                         this.instance.isIdentification.setValue(this.#isIdentification())
+                    },
+                    encode: function (this: SSH): void {
+                        if (!this.isLeftOut(this.instance.isIdentification)) return
+                        this.instance.isIdentification.setValue(this.isLeftOut(this.instance.data) && this.isLeftOut(this.instance.packetLength))
                     }
                 },
                 //Display-only metadata parsed from the identification line on decode (no encode —
@@ -107,7 +112,7 @@ export class SSH extends BaseHeader {
                 //IDENTIFICATION shape: the whole line kept verbatim (byte-perfect) and re-emitted
                 //untouched. The display metadata above is parsed from it on decode; encode never
                 //reconstructs the line from that metadata.
-                //Default: the identification string SSH-2.0-netkitty, so a layer added with defaults is a message this decoder recognizes.
+                //Default: the identification string SSH-2.0-netkitty (written only for the identification shape).
                 message: {
                     type: 'string',
                     label: 'Message',

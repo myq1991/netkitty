@@ -72,17 +72,20 @@ export class SOCKS5 extends BaseHeader {
             summary: 'SOCKS5 ${messageType}',
             properties: {
                 //Discriminator + display field. Decoded from the payload shape; on encode it is supplied
-                //by the input (default 'other') and read by every field below to decide which bytes it
+                //by the input (or picked from the fields given) and read by every field below to decide which bytes it
                 //owns. 'greeting' → {version, nMethods, methods}; 'other' → {version, data}.
                 messageType: {
                     type: 'string',
                     label: 'Message Type',
                     enum: ['greeting', 'other'],
-                    //Default: the client greeting offering "no authentication" (05 01 00), the message a SOCKS5
-                    //connection opens with, so a layer added with defaults is one this decoder recognizes.
-                    default: 'greeting',
                     decode: function (this: SOCKS5): void {
                         this.instance.messageType.setValue(this.#isGreeting() ? 'greeting' : 'other')
+                    },
+                    //Left out: 'other' when `data` is given, else the client greeting offering "no authentication"
+                    //(05 01 00, from the nMethods/methods defaults), the message a SOCKS5 connection opens with.
+                    encode: function (this: SOCKS5): void {
+                        if (!this.isLeftOut(this.instance.messageType)) return
+                        this.instance.messageType.setValue(this.isLeftOut(this.instance.data) ? 'greeting' : 'other')
                     }
                 },
                 //Common to every SOCKS5 message: the version octet (always 0x05). Structured for both
