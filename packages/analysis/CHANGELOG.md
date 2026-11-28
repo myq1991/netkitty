@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.9.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.8.0...@netkitty/analysis@2.9.0) (2026-11-28)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.9.0. The analysis API is unchanged. Decoded `Frame.layers` are as before,
+  except that an IEC 104 information object whose reserved bits are set now carries them as hidden
+  fields (`RES`, `QDP_RES`, `RES2`–`RES4`). See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.8.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.7.0...@netkitty/analysis@2.8.0) (2026-11-28)
 
 ### Dependencies

@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.9.0](https://github.com/myq1991/netkitty/compare/netkitty@2.8.0...netkitty@2.9.0) (2026-11-28)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.9.0 and @netkitty/analysis 2.9.0.
+  - `netkitty/codec` keeps IEC 104 reserved bits through decode and encode, as hidden fields present
+    only when they are set.
+  - A named TCP option that also carries `kind` now fails validation, and a Window Scale shift above 14
+    records a warning on encode.
+  - When a discriminator does not match, the error lists the values its variants accept.
+
+  See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.8.0](https://github.com/myq1991/netkitty/compare/netkitty@2.7.0...netkitty@2.8.0) (2026-11-28)
 
 ### Dependencies

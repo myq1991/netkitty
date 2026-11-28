@@ -3,6 +3,68 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.9.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.8.0...@netkitty/codec@2.9.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **codec:** keep IEC 104 reserved bits through decode and encode ([e127e0d](https://github.com/myq1991/netkitty/commit/e127e0db6174c9bc7ee8880e64162ecc1682eb0c))
+* **codec:** tighten TCP option checks and name a discriminator's values ([e186d4b](https://github.com/myq1991/netkitty/commit/e186d4bf9711af95302b6d690f1cde235c223b8f))
+
+
+### Upgrade note
+
+- **Decoding is unchanged for traffic whose IEC 104 reserved bits are 0.** That covers the fixtures
+  and the local captures. A frame that sets reserved bits now decodes with extra hidden fields and
+  re-encodes as captured.
+- **One input that used to pass now fails:** a named TCP option that also carries `kind`.
+- **Two messages change:**
+  - when a variant discriminator does not match, the message lists the accepted values;
+  - a Window Scale shift above 14 now records a warning on encode.
+
+### Behaviour changes (check before upgrading)
+
+#### IEC 104 reserved bits are kept
+- **Before,** decode dropped the reserved bits of the information elements and encode wrote them as 0,
+  so a frame that set one did not re-encode as captured.
+- **Now,** decode keeps a group of reserved bits that is not 0 as a hidden field of the object, and
+  encode writes it back. The fields are:
+  - `RES`: the RES bits of SIQ, DIQ, QDS, SEP, SCO, SPE and OCI;
+  - `QDP_RES`: those of QDP;
+  - `RES2`, `RES3`, `RES4`: those of each CP56Time2a. For F_SC_NB_1 they sit inside `RangeStartTime`
+    and `RangeStopTime`. RES1 was already kept, as `GEN`.
+- **In the schema,** the IOA variants declare these fields hidden and not required. The range of each
+  is its bit width.
+- **Left out,** a field is 0. Objects whose reserved bits are 0 decode exactly as before, without
+  these fields.
+- **Coverage:** every bit of every element of all 55 types now survives decode → encode. 16,500 random
+  objects re-encode byte for byte; in 2.8.0, 3,044 of them did not.
+
+#### TCP options
+- **A named option that also carries `kind`** (`{option: 'SACK', kind: 5}`) now fails validation at
+  `tcp.options[i].kind` with `must not be present`.
+  - Before, it was encoded as the named option and `kind` was ignored.
+  - The rule mirrors the generic `{kind, data}` variant, which already refuses `option`.
+  - Each named variant declares this as a hidden `kind: {not: {}}`.
+- **A Window Scale shift of 15–255** is still written as given, but encode now records the warning
+  `Window Scale option TLV value should between 0 and 14` at `options[i]`. RFC 7323 caps the shift at
+  14, and decode already records the same message as an error.
+
+#### Validation messages
+- **A discriminator that matches no variant now gets a message listing the values the variants
+  accept.** Before, the message was Ajv's `must be equal to constant`. Examples:
+  - a TCP `option`: `must be one of 'EOL', 'NOP', 'MSS', 'Window-Scale', 'SACK-Permitted', 'SACK', 'TS',
+    'UTO', 'TCP-AO'`;
+  - a GOOSE `dataType`;
+  - a Hop-by-Hop `type`, which also accepts an integer: `must be one of 'Pad1', … or integer`.
+- **A property that a variant does not allow** now reads `must not be present`.
+- **The rest of the error is unchanged:** `errors` still carries Ajv's own error objects, and `path`
+  and the reported field are the same as before.
+
+
+
+
+
 # [2.8.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.7.0...@netkitty/codec@2.8.0) (2026-11-28)
 
 
