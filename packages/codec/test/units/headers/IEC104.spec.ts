@@ -706,3 +706,24 @@ test('every bit of every IEC 104 information element survives decode → encode'
     assert.ok(bits > 2000, `only ${bits} bits tried`)
     assert.deepStrictEqual(lost, [])
 })
+
+// Each object keeps its own reserved bits, in an SQ=1 frame (addressless elements) and in a frame of
+// several time-tagged objects.
+test('IEC 104 reserved bits stay with their own object in SQ=1 and multi-object frames', async (): Promise<void> => {
+    const sequence: Buffer = Buffer.from(LoadPacket('iec104/i-frame-sq1-multi').buffer)
+    sequence[sequence.length - 2] |= 0x02
+    sequence[sequence.length - 1] |= 0x0c
+    const objects: any[] = Layer(await AssertRoundTrip(sequence), 'IEC104_I_Frame').data.IOA
+    assert.deepStrictEqual(objects.map((object: any): number | undefined => object.RES), [undefined, 1, 6])
+    const time: any = {Milliseconds: 0, Minutes: 0, GEN: 0, MIN_IV: 0, Hours: 0, SU: 0, Day: 1, DOW: 0, Month: 1, Year: 0}
+    const tcp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2', protocol: 6}}, {id: 'tcp', data: {srcport: 2404, dstport: 40000}}]
+    const {packet}: CodecEncodeResult = await codec.encode([...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: 30, causeOfTransmission: 3, asduAddressField: 1, IOA: [1, 2, 3].map((address: number): any => ({address: address, SPI: 1, BL: 0, SB: 0, NT: 0, IV: 0, ...time}))}}])
+    const captured: Buffer = Buffer.from(packet)
+    const element: (index: number) => number = (index: number): number => 54 + 12 + index * 11 + 3
+    captured[element(1)] |= 0x08
+    captured[element(1) + 6] |= 0x30
+    captured[element(2) + 4] |= 0x20
+    captured[element(2) + 7] |= 0x80
+    const timed: any[] = Layer(await AssertRoundTrip(captured), 'IEC104_I_Frame').data.IOA
+    assert.deepStrictEqual(timed.map((object: any): number[] => [object.RES, object.RES2, object.RES3, object.RES4].map((value: number | undefined): number => value ?? 0)), [[0, 0, 0, 0], [4, 0, 3, 0], [0, 1, 0, 1]])
+})
