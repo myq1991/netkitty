@@ -178,12 +178,15 @@ export class IPv6HopByHopOptions extends BaseHeader {
             items: {
                 type: 'array',
                 label: 'Option Items',
+                //Each branch requires its `type` (a name, or Custom's number), so an item is validated
+                //against the branch it names: without one it would match whichever branch fits.
                 items: {
                     anyOf: [
                         //Type=0 Pad1 (single octet, no length/value)
                         {
                             type: 'object',
                             label: 'Pad1',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -199,6 +202,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'PadN',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -218,6 +222,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Tunnel Encapsulation Limit',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -239,6 +244,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Router Alert',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -261,6 +267,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'CALIPSO',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -283,6 +290,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'SMF_DPD',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -303,6 +311,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'MPL Option',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -323,6 +332,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'ILNP Nonce',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -345,6 +355,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Line-Identification Option',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -367,6 +378,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'IPv6 DFF Header',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -387,6 +399,7 @@ export class IPv6HopByHopOptions extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Endpoint Identification',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'string',
@@ -405,14 +418,17 @@ export class IPv6HopByHopOptions extends BaseHeader {
                                 }
                             }
                         },
-                        //Custom
+                        //Custom: any other option as its type octet and value, so it still round-trips
                         {
                             type: 'object',
                             label: 'Custom',
+                            required: ['type'],
                             properties: {
                                 type: {
                                     type: 'integer',
-                                    label: 'Type'
+                                    label: 'Type',
+                                    minimum: 0,
+                                    maximum: 255
                                 },
                                 data: {
                                     type: 'string',

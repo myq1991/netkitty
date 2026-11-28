@@ -398,12 +398,15 @@ export class TCP extends BaseHeader {
                 type: 'array',
                 byteAlignment: 4,
                 label: 'Options',
+                //Each named branch requires its `option` and Default excludes it, so an item is
+                //validated against the branch its option names and nothing else.
                 items: {
                     anyOf: [
                         //Kind = 0 (End of Option List, EOL)
                         {
                             type: 'object',
                             label: 'End of Option List',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -418,6 +421,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'No-Operation',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -432,6 +436,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Maximum Segment Size',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -452,6 +457,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Window Scale',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -460,11 +466,13 @@ export class TCP extends BaseHeader {
                                     const: TCPOption.Window_Scale,
                                     hidden: true
                                 },
+                                //The octet's full width: decode records an error above 14 (RFC 7323) but keeps
+                                //the value, which must still re-encode.
                                 shift: {
                                     type: 'integer',
                                     label: 'Shift count',
                                     minimum: 0,
-                                    maximum: 14
+                                    maximum: 255
                                 }
                             }
                         },
@@ -472,6 +480,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Selective Acknowledgment Permitted',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -486,6 +495,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Selective Acknowledgment',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -510,6 +520,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'Timestamp',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -536,6 +547,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'User Timeout',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -561,6 +573,7 @@ export class TCP extends BaseHeader {
                         {
                             type: 'object',
                             label: 'TCP Authentication Option',
+                            required: ['option'],
                             properties: {
                                 option: {
                                     type: 'string',
@@ -576,14 +589,19 @@ export class TCP extends BaseHeader {
                                 }
                             }
                         },
-                        //Default
+                        //Default: any option as its kind and data octets ({kind: 30, data: 'abcd'}). It has
+                        //no `option`, so a named item that fails its own branch is not accepted here.
                         {
                             type: 'object',
                             label: 'Default',
+                            required: ['kind'],
+                            not: {required: ['option']},
                             properties: {
                                 kind: {
                                     type: 'integer',
-                                    label: 'Kind'
+                                    label: 'Kind',
+                                    minimum: 0,
+                                    maximum: 255
                                 },
                                 data: {
                                     type: 'string',

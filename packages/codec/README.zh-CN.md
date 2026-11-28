@@ -123,7 +123,10 @@ type CodecErrorInfo = {
    都会被拒绝(在该字段路径上报 `must match format "hex"`),给 hex 字段传数字、转成十进制数字串后位数
    为奇数的也一样。用自己的 Ajv 按公开的 schema 校验时,需要同样注册这些 format。
 4. **界面表单元数据**——自定义关键字(`label`、`hidden`、`contentEncoding`),加上 `enum`/`min`/`max`
-   以及 `anyOf` + `const` 判别式,共同描述表单该如何渲染每个字段。另有三个可选注解告诉编辑器 `encode`
+   以及 `anyOf` + `const` 判别式,共同描述表单该如何渲染每个字段。数组项的各个变体都要求带判别字段
+   (TCP 选项的 `option`、GOOSE `allData` 项的 `dataType`、Hop-by-Hop 选项的 `type`),所以一个项只按它
+   指明的那个变体校验,不会被别的变体接受;没有具名变体的 TCP 选项写成 `{kind, data}`,不带 `option`。
+   (IEC 104 信息对象的变体由帧里的 `messageTypeId` 决定,目前还不按它校验。)另有三个可选注解告诉编辑器 `encode`
    如何对待某个字段(仅为注解,Ajv 不据此校验):
    - `readOnly: true`——encode 忽略该值,修改它永远不会改变编码字节(例如 HTTP `method`/`statusCode`、
      CMS `serviceDataDecoded` 这类从逐字节保留的字段解出、仅供展示的投影——真正的编码依据是那个逐字节

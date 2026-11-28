@@ -129,7 +129,11 @@ declaration plays four parts at once:
    a number for a hex field that coerces to an odd count of decimal digits. To validate against the
    published schema with your own Ajv, register these formats the same way.
 4. **UI form metadata** — custom keywords (`label`, `hidden`, `contentEncoding`) plus `enum`/`min`/`max`
-   and `anyOf` + `const` discriminators describe how a form should render each field. Three optional
+   and `anyOf` + `const` discriminators describe how a form should render each field. An item variant
+   requires its discriminator (`option` of a TCP option, `dataType` of a GOOSE `allData` item, `type` of
+   a Hop-by-Hop option), so an item is validated against the variant it names and no other; a TCP
+   option without a named variant is `{kind, data}` and has no `option`. (IEC 104 information objects
+   take their variant from the frame's `messageTypeId` and are not yet checked against it.) Three optional
    annotations tell an editor how `encode` treats a field (annotation only — Ajv ignores them):
    - `readOnly: true` — encode ignores the value, so editing it never changes the bytes (display-only
      projections such as HTTP `method`/`statusCode` or CMS `serviceDataDecoded`, decoded from a

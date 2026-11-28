@@ -537,11 +537,14 @@ export class Goose extends BaseHeader {
                     allData: {
                         type: 'array',
                         label: 'AllData',
+                        //Each branch requires its dataType, so an item is validated against the branch
+                        //it names: without one it would match whichever branch its value happens to fit.
                         items: {
                             anyOf: [
                                 {
                                     type: 'object',
                                     label: ItemDataType.Boolean,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -560,6 +563,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.INT8,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -578,6 +582,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.INT16,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -596,6 +601,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.INT32,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -614,6 +620,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.INT64,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -633,6 +640,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.INT8U,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -651,6 +659,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.INT16U,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -669,6 +678,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.INT32U,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -687,6 +697,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.FLOAT32,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -705,6 +716,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.CODEDENUM,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -723,6 +735,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.OCTETSTRING,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -742,6 +755,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.VISIBLESTRING,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -761,6 +775,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.TimeStamp,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -779,6 +794,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.Quality,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -798,6 +814,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.Structure,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
@@ -818,6 +835,7 @@ export class Goose extends BaseHeader {
                                 {
                                     type: 'object',
                                     label: ItemDataType.Unknown,
+                                    required: ['dataType'],
                                     properties: {
                                         dataType: {
                                             type: 'string',
