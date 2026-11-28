@@ -47,12 +47,16 @@ function mutate(rng: () => number, base: Buffer): Buffer {
 //      and no Ajv rejection either. A header these fields cannot reproduce (a truncated fixed header,
 //      IPv4 IHL 0) is left to raw by its match(), and value fields carry no hard enum/minimum above the
 //      field floor, so the decoder never emits a tree the encoder refuses.
-//   3. re-decoding the encoded packet must never throw.
-test('fuzz: decode never throws; encode accepts every decoded tree; re-decode never throws', async (): Promise<void> => {
+//   3. the encoded packet is the mutated one, byte for byte: a layer whose fields cannot hold its bytes
+//      (cut short, malformed beyond what they model) records an error, and decode then leaves it to raw
+//      from that layer on (Codec round-trip guard), so whatever decode returns re-encodes as captured.
+//   4. re-decoding the encoded packet must never throw.
+test('fuzz: decode never throws; every decoded tree re-encodes byte for byte; re-decode never throws', async (): Promise<void> => {
     const names: string[] = AllPacketFixtureNames()
     const rng: () => number = mulberry32(0x9E3779B9)
     const iterations: number = 200
     const rejected: string[] = []
+    const changed: string[] = []
     for (const name of names) {
         const base: Buffer = LoadPacket(name).buffer
         for (let i: number = 0; i < iterations; i++) {
@@ -69,10 +73,12 @@ test('fuzz: decode never throws; encode accepts every decoded tree; re-decode ne
                 rejected.push(`${name} iter ${i}: ${(e as any).layerId}.${(e as any).path} ${(e as Error).message}`)
                 continue
             }
+            if (!Buffer.from(encoded.packet).equals(mutated)) changed.push(`${name} iter ${i}: ${decoded.map((layer: {id: string}): string => layer.id).join('/')}`)
             await codec.decode(encoded.packet).catch((e: Error): never => {
                 throw new assert.AssertionError({message: `re-decode threw on '${name}' (iter ${i}): ${e.message}`})
             })
         }
     }
     assert.deepStrictEqual(rejected, [], `encode rejected the decoder's own output:\n  ${rejected.join('\n  ')}`)
+    assert.deepStrictEqual(changed, [], `decoded trees that do not re-encode as the mutated packet:\n  ${changed.slice(0, 50).join('\n  ')}`)
 })

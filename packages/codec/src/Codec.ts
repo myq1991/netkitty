@@ -430,9 +430,12 @@ export class Codec {
      * @param codecModules
      * @private
      */
-    async #decode(codecData: CodecData, codecModules: CodecModule[] = [], collectRanges: boolean = false, rootLinktype?: number): Promise<void> {
-        //rootLinktype only steers the first (root) layer; deeper layers demux off their parent.
-        const codecModuleConstructor: CodecModuleConstructor = this.selectCodec(codecData, codecModules, codecModules.length === 0 ? rootLinktype : undefined)
+    async #decode(codecData: CodecData, codecModules: CodecModule[] = [], collectRanges: boolean = false, rootLinktype?: number, rawFrom?: number): Promise<void> {
+        //rootLinktype only steers the first (root) layer; deeper layers demux off their parent. From layer
+        //rawFrom on (see #decodeModules) the bytes are kept as raw.
+        const codecModuleConstructor: CodecModuleConstructor = rawFrom !== undefined && codecModules.length >= rawFrom
+            ? this.#rawDataCodec
+            : this.selectCodec(codecData, codecModules, codecModules.length === 0 ? rootLinktype : undefined)
         const codecModule: CodecModule = codecModuleConstructor.CREATE_INSTANCE(codecData, codecModules)
         //Dissect pass: record each field's byte span. Off for normal decode, so the hot path is untouched.
         if (collectRanges) codecModule.enableByteRangeTracking()
@@ -448,7 +451,7 @@ export class Codec {
             //IP) cut the view again, each level adding its own trailer.
             if (payloadEnd > codecData.startPos) {
                 const payloadData: CodecData = {packet: codecData.packet.subarray(0, payloadEnd), startPos: codecData.startPos, postHandlers: codecData.postHandlers}
-                await this.#decode(payloadData, codecModules, collectRanges)
+                await this.#decode(payloadData, codecModules, collectRanges, undefined, rawFrom)
             }
             codecData.startPos = payloadEnd
             const trailer: CodecModule = this.#trailerCodec.CREATE_INSTANCE(codecData, codecModules)
@@ -458,7 +461,71 @@ export class Codec {
             codecModules.push(trailer)
             return
         }
-        return this.#decode(codecData, codecModules, collectRanges, rootLinktype)
+        return this.#decode(codecData, codecModules, collectRanges, rootLinktype, rawFrom)
+    }
+
+    /**
+     * Decode a packet into its layers, post-decode handlers run. Whatever decode returns re-encodes as
+     * the packet: a layer whose fields cannot reproduce its bytes (cut short, malformed beyond what its
+     * fields hold) is left to raw from that layer on. Checked only when decode read past the end of the
+     * bytes or recorded an error, so a well-formed packet costs nothing more: it is encoded once, and
+     * when the bytes differ the layer holding the first different byte becomes raw, until they match
+     * (raw always does).
+     * @private
+     */
+    async #decodeModules(packet: Buffer, linktype: number | undefined, collectRanges: boolean): Promise<CodecModule[]> {
+        let rawFrom: number | undefined
+        //Why the layer at rawFrom is raw: the header it replaced and what that header could not hold
+        let reason: string | undefined
+        for (;;) {
+            const codecData: CodecData = {packet: packet, startPos: 0, postHandlers: []}
+            const codecModules: CodecModule[] = []
+            await this.#decode(codecData, codecModules, collectRanges, linktype, rawFrom)
+            const postDecodeHandlers: PostHandlerItem[] = ProcessPacketDecodePostHandlers(codecData.postHandlers)
+            let postDecodeHandler: PostHandlerItem | undefined = postDecodeHandlers.shift()
+            while (postDecodeHandler) {
+                await postDecodeHandler.handler()
+                postDecodeHandler = postDecodeHandlers.shift()
+            }
+            const suspect: boolean = codecModules.some((codecModule: CodecModule): boolean => codecModule.readPastEnd || codecModule.errors.some((error: CodecErrorInfo): boolean => error.severity === undefined || error.severity === 'error'))
+            const differsAt: number | undefined = suspect ? await this.#firstDifference(packet, codecModules) : undefined
+            if (differsAt === undefined) return Codec.#withRawReason(codecModules, rawFrom, reason)
+            //The layer holding the first byte that does not come back, or the last one when the bytes ran short.
+            //Raw and trailer bytes re-encode verbatim, so a difference there was made by the layer before.
+            let culprit: number = codecModules.length - 1
+            for (let index: number = 0; index < codecModules.length; index++) {
+                if (codecModules[index].startPos <= differsAt && differsAt < codecModules[index].endPos) culprit = index
+            }
+            while (culprit > 0 && (codecModules[culprit].id === RawData.PROTOCOL_ID || codecModules[culprit].id === this.#trailerCodec.PROTOCOL_ID) && (rawFrom === undefined || culprit < rawFrom)) culprit--
+            const next: number = rawFrom !== undefined && culprit >= rawFrom ? rawFrom - 1 : culprit
+            if (next < 0 || (next === culprit && codecModules[culprit].id === RawData.PROTOCOL_ID)) return Codec.#withRawReason(codecModules, rawFrom, reason)
+            const replaced: CodecModule = codecModules[next]
+            const firstError: CodecErrorInfo | undefined = replaced.errors.find((error: CodecErrorInfo): boolean => error.severity === undefined || error.severity === 'error')
+            const why: string = firstError ? `${firstError.path ? `${firstError.path}: ` : ''}${firstError.message}` : replaced.readPastEnd ? 'the bytes end inside it' : 'its fields do not re-encode these bytes'
+            reason = `${replaced.nickname || replaced.id} could not hold these bytes, kept as raw: ${why}`
+            rawFrom = next
+        }
+    }
+
+    /** Record on the raw layer that replaced a header why it did (see #decodeModules). */
+    static #withRawReason(codecModules: CodecModule[], rawFrom: number | undefined, reason: string | undefined): CodecModule[] {
+        const raw: CodecModule | undefined = rawFrom !== undefined ? codecModules[rawFrom] : undefined
+        if (raw && reason && raw.id === RawData.PROTOCOL_ID) raw.errors.push({id: raw.id, path: 'data', message: reason, severity: 'error'})
+        return codecModules
+    }
+
+    /** The offset of the first byte the decoded layers do not encode back to, or undefined when all do. */
+    async #firstDifference(packet: Buffer, codecModules: CodecModule[]): Promise<number | undefined> {
+        let encoded: Buffer
+        try {
+            encoded = (await this.encode(codecModules.map((codecModule: CodecModule): CodecEncodeInput => ({id: codecModule.id, data: codecModule.instance.getValue()})))).packet
+        } catch (e) {
+            return 0
+        }
+        if (encoded.equals(packet)) return undefined
+        let at: number = 0
+        while (at < encoded.length && at < packet.length && encoded[at] === packet[at]) at++
+        return at
     }
 
     /**
@@ -468,19 +535,7 @@ export class Codec {
      *   127 = radiotap). Omit to use the default Ethernet-first root — existing callers are unaffected.
      */
     public async decode(packet: Buffer, linktype?: number): Promise<CodecDecodeResult[]> {
-        const codecData: CodecData = {
-            packet: packet,
-            startPos: 0,
-            postHandlers: []
-        }
-        const codecModules: CodecModule[] = []
-        await this.#decode(codecData, codecModules, false, linktype)
-        const postDecodeHandlers: PostHandlerItem[] = ProcessPacketDecodePostHandlers(codecData.postHandlers)
-        let postDecodeHandler: PostHandlerItem | undefined = postDecodeHandlers.shift()
-        while (postDecodeHandler) {
-            await postDecodeHandler.handler()
-            postDecodeHandler = postDecodeHandlers.shift()
-        }
+        const codecModules: CodecModule[] = await this.#decodeModules(packet, linktype, false)
         return codecModules.map((codecModule: CodecModule): CodecDecodeResult => ({
             id: codecModule.id,
             name: codecModule.name,
@@ -746,15 +801,7 @@ export class Codec {
      * @param packet
      */
     public async dissect(packet: Buffer): Promise<DissectionLayer[]> {
-        const codecData: CodecData = {packet: packet, startPos: 0, postHandlers: []}
-        const codecModules: CodecModule[] = []
-        await this.#decode(codecData, codecModules, true)
-        const postDecodeHandlers: PostHandlerItem[] = ProcessPacketDecodePostHandlers(codecData.postHandlers)
-        let postDecodeHandler: PostHandlerItem | undefined = postDecodeHandlers.shift()
-        while (postDecodeHandler) {
-            await postDecodeHandler.handler()
-            postDecodeHandler = postDecodeHandlers.shift()
-        }
+        const codecModules: CodecModule[] = await this.#decodeModules(packet, undefined, true)
         return codecModules.map((codecModule: CodecModule): DissectionLayer => {
             const schema: CodecSchema | undefined = this.#codecSchemas.find((codecSchema: CodecSchema): boolean => codecSchema.id === codecModule.id)
             const ranges: Map<string, FieldByteRange> = codecModule.getByteRanges() ? codecModule.getByteRanges()! : new Map()

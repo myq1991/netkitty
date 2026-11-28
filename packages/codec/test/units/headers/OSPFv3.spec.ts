@@ -140,16 +140,16 @@ test('OSPFv3 without an IPv6 layer beneath: checksum 0 with a warning', async ()
 })
 
 // No capture means OSPFv3 is not in the fixture-driven fuzz corpus: cut a Hello at every length here
-// instead. Decode must survive and its tree must encode again without an internal error.
-test('OSPFv3 truncated: decode survives and its tree encodes again', async (): Promise<void> => {
+// instead. Decode must survive and its tree must encode again as the cut bytes: a layer the cut leaves
+// its fields unable to hold is left to raw from that layer on.
+test('OSPFv3 truncated: decode survives and its tree encodes again as the cut bytes', async (): Promise<void> => {
     const {packet}: CodecEncodeResult = await codec.encode(ipv6Stack({id: 'ospfv3', data: {
         routerId: '1.1.1.1', areaId: '0.0.0.0', hello: {neighbors: ['2.2.2.2', '3.3.3.3']}
     }}))
     for (let length: number = 54; length < packet.length; length++) {
         const decoded: CodecDecodeResult[] = await AssertDecodeSurvives(packet.subarray(0, length))
-        //A cut inside a neighbour ID leaves that partial ID to raw.
-        if (length - 54 >= 16) AssertLayers(decoded.slice(0, 3), ['eth', 'ipv6', 'ospfv3'])
         const reencoded: CodecEncodeResult = await codec.encode(decoded)
+        assert.strictEqual(reencoded.packet.toString('hex'), packet.subarray(0, length).toString('hex'), `cut at ${length}`)
         assert.deepStrictEqual(reencoded.errors.filter((error: CodecErrorInfo): boolean => /^(Encode|Decode) error:/.test(error.message)), [], `cut at ${length}`)
     }
 })

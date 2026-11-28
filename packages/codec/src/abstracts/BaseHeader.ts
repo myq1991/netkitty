@@ -338,6 +338,18 @@ export abstract class BaseHeader {
      */
     protected headerIndex: number = 0
 
+    #readPastEnd: boolean = false
+
+    /**
+     * True when decode read a field past the end of the bytes there are (a header cut short). Such a
+     * read returns only the bytes present, but encode writes every field at its full width, so the layer
+     * could not re-encode as captured; the codec keeps its bytes as raw instead. Look-ahead reads
+     * (match(), dry runs) do not count.
+     */
+    public get readPastEnd(): boolean {
+        return this.#readPastEnd
+    }
+
     /**
      * Post packet handlers
      * @protected
@@ -425,6 +437,8 @@ export abstract class BaseHeader {
                 }
                 codecData.packetLength = readEndPos
             } else {
+                //A decode read past the bytes there are: this header is cut short (see readPastEnd)
+                if (changeHeaderLength) this.#readPastEnd = true
                 readEndPos = logicalLength
             }
         }
@@ -559,10 +573,10 @@ export abstract class BaseHeader {
     /**
      * An unsigned big-endian integer field of `byteLength` octets at `offset`. Decode reads it into
      * `name`; encode clamps to the field's range (recording an error, never throwing) and writes it —
-     * byte-for-byte identical to the hand-written pattern it replaces.
+     * byte-for-byte identical to the hand-written pattern it replaces. Left out, it is `fallback` (0).
      * @protected
      */
-    protected static fieldUInt(name: string, offset: number, byteLength: number, label: string): ProtocolFieldJSONSchema {
+    protected static fieldUInt(name: string, offset: number, byteLength: number, label: string, fallback: number = 0): ProtocolFieldJSONSchema {
         const maximum: number = byteLength === 1 ? 255 : byteLength === 2 ? 65535 : 4294967295
         const read: (buffer: Buffer) => number = byteLength === 1 ? BufferToUInt8 : byteLength === 2 ? BufferToUInt16 : BufferToUInt32
         const write: (value: number) => Buffer = byteLength === 1 ? UInt8ToBuffer : byteLength === 2 ? UInt16ToBuffer : UInt32ToBuffer
@@ -576,7 +590,7 @@ export abstract class BaseHeader {
             },
             encode: function (this: BaseHeader): void {
                 const node: any = (this.instance as any)[name]
-                let value: number = node.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                let value: number = node.getValue(fallback, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                 if (value > maximum) {
                     this.recordError(node.getPath(), `Maximum value is ${maximum}`)
                     value = maximum
@@ -714,13 +728,17 @@ export abstract class BaseHeader {
      * @param offset its header-relative byte offset
      * @protected
      */
-    protected encodeOmittedEtherType(field: FlexibleObject, offset: number): void {
+    protected encodeOmittedEtherType(field: FlexibleObject, offset: number, fallback: string = '0000'): void {
         this.writeBytes(offset, Buffer.alloc(2, 0))
         this.addPostPacketEncodeHandler((): void => {
             const index: number = this.codecModules.indexOf(this)
             const next: CodecModule | undefined = index >= 0 ? this.codecModules[index + 1] : undefined
             if (!next || next.id !== 'llc') {
                 this.recordError(field.getPath(), 'Not Found')
+                if (fallback !== '0000') {
+                    field.setValue(fallback)
+                    this.writeBytes(offset, Buffer.from(fallback, 'hex'))
+                }
                 return
             }
             let length: number = 0
