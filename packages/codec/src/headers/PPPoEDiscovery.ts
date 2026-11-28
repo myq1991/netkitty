@@ -192,7 +192,7 @@ export class PPPoEDiscovery extends BaseHeader {
         //eth.etherType / a VLAN's inner etherType). Not restricted to a direct 'eth' parent so a
         //VLAN-tagged discovery frame still matches. Require the 6-byte fixed header.
         if (!this.prevCodecModule) return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '8863') return false
+        if (this.prevEtherType() !== '8863') return false
         return this.packet.length - this.startPos >= 6
     }
 

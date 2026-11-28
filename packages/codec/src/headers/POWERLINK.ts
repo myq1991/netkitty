@@ -109,7 +109,7 @@ export class POWERLINK extends BaseHeader {
         //prevCodecModule.id so an EPL frame nested under a VLAN/HSR tag is still recognized. Require the
         //3-byte common header (MessageType + Destination + Source).
         if (!this.prevCodecModule) return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '88ab') return false
+        if (this.prevEtherType() !== '88ab') return false
         return this.packet.length - this.startPos >= 3
     }
 

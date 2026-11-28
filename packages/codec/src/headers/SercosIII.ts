@@ -225,8 +225,7 @@ export class SercosIII extends BaseHeader {
         //assigned exclusively to Sercos III, so the EtherType alone is a reliable discriminator. Require the
         //full 6-byte MST header (Telegram Type + Phase field + CRC32) to be present so a tiny truncated
         //fragment falls through to raw instead of being claimed.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '88cd') return false
+        if (this.prevEtherType() !== '88cd') return false
         return this.packet.length - this.startPos >= 6
     }
 

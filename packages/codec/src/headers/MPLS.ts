@@ -138,7 +138,7 @@ export class MPLS extends BaseHeader {
         //An Ethernet child selected by EtherType 0x8847 (unicast) or 0x8848 (multicast), stored as a
         //lowercase 4-hex string on the parent. Require at least one 4-byte label stack entry.
         if (!this.prevCodecModule) return false
-        const etherType: string = this.prevCodecModule.instance.etherType.getValue()
+        const etherType: string | undefined = this.prevEtherType()
         if (etherType !== '8847' && etherType !== '8848') return false
         return this.packet.length - this.startPos >= 4
     }

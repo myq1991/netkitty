@@ -171,8 +171,7 @@ export class MACsec extends BaseHeader {
     public match(): boolean {
         //An Ethernet child selected by EtherType 0x88E5 (stored as a lowercase 4-hex string). Require the
         //6-octet minimum SecTAG (TCI/AN + SL + PN, no SCI) so the fixed header fields have room.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '88e5') return false
+        if (this.prevEtherType() !== '88e5') return false
         return this.packet.length - this.startPos >= 6
     }
 

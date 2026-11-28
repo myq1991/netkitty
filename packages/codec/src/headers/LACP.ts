@@ -144,8 +144,7 @@ export class LACP extends BaseHeader {
         //An Ethernet child selected by EtherType 0x8809 (Slow Protocols, stored as a lowercase 4-hex
         //string). Only Subtype 1 (LACP) is claimed — Subtype 2 (Marker) and others fall through. Require
         //at least the 2-byte Subtype + Version so the subtype probe is in-bounds.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '8809') return false
+        if (this.prevEtherType() !== '8809') return false
         if (this.packet.length - this.startPos < 2) return false
         return BufferToUInt8(this.readBytes(0, 1, true)) === 1
     }

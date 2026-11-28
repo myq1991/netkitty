@@ -102,8 +102,7 @@ export class WakeOnLAN extends BaseHeader {
         //An Ethernet child selected by EtherType 0x0842 (stored as a lowercase 4-hex string). Require the
         //full sync stream + MAC block (6 + 96 = 102 bytes) and the all-ones 6-byte sync-stream signature,
         //so non-magic 0x0842 traffic falls through to raw.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '0842') return false
+        if (this.prevEtherType() !== '0842') return false
         if (this.packet.length - this.startPos < 102) return false
         const sync: Buffer = this.readBytes(0, 6, true)
         for (let i: number = 0; i < 6; i++) {

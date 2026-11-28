@@ -209,7 +209,7 @@ export class PTP extends BaseHeader {
             return this.#available() >= 34
         }
         //Ethernet (or a VLAN/HSR parent) child selected by EtherType 0x88F7 (a lowercase 4-hex string).
-        if (prev.instance.etherType.getValue() !== '88f7') return false
+        if (this.prevEtherType() !== '88f7') return false
         return this.packet.length - this.startPos >= 34
     }
 

@@ -377,15 +377,12 @@ export class IPv4 extends BaseHeader {
         if (available < 20) return false
         const ihl: number = this.readBytes(0, 1, true)[0] & 0x0f
         if (ihl === 0 || available < ihl * 4) return false
-        //Normal path (unchanged): a parent that demuxed to IPv4 via its etherType field.
-        if (this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x0800)) return true
+        //A parent that carries EtherType 0x0800: Ethernet, 802.1Q, HSR, SNAP, GRE, GENEVE…
+        if (this.prevEtherType() === UInt16ToHex(0x0800)) return true
         //Bare-IP tunnel path: GTP-U (and future discriminator-less IP tunnels) carry no inner-protocol
         //field, so match by the IPv4 version nibble. The tunnel-parent id gate MUST come first — a 4-bit
         //nibble alone is too weak a signature (many TCP/TLS payloads begin 0x4x).
         if (['gtp'].includes(this.prevCodecModule.id) && (this.readBytes(0, 1, true)[0] >> 4) === 4) return true
-        //Typed-tunnel path: GENEVE/GRE carry a Protocol Type (an EtherType), so trust that self-describing
-        //field rather than the weak version nibble — the ethertype demux already routed us here.
-        if ((this.prevCodecModule.id === 'geneve' || this.prevCodecModule.id === 'gre') && this.prevCodecModule.instance.protocolType.getValue() === UInt16ToHex(0x0800)) return true
         return false
     }
 }

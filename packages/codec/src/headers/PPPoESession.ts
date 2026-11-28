@@ -117,7 +117,7 @@ export class PPPoESession extends BaseHeader {
         //An Ethernet (or VLAN) child selected by EtherType 0x8864 (stored as a lowercase 4-hex string).
         //Require the 6-byte PPPoE header minimum.
         if (!this.prevCodecModule) return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '8864') return false
+        if (this.prevEtherType() !== '8864') return false
         return this.packet.length - this.startPos >= 6
     }
 

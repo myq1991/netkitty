@@ -1439,7 +1439,7 @@ export class Goose extends BaseHeader {
 
     public match(): boolean {
         if (!this.prevCodecModule) return false
-        return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x88b8)
+        return this.prevEtherType() === UInt16ToHex(0x88b8)
     }
 
     public payloadEnd(): number | undefined {

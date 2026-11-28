@@ -409,7 +409,7 @@ export class IEC61850SampledValues extends BaseHeader {
 
     public match(): boolean {
         if (!this.prevCodecModule) return false
-        return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x88ba)
+        return this.prevEtherType() === UInt16ToHex(0x88ba)
     }
 
     public payloadEnd(): number | undefined {

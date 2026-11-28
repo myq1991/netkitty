@@ -126,8 +126,7 @@ export class EAPOL extends BaseHeader {
     public match(): boolean {
         //An Ethernet child selected by EtherType 0x888E (stored as a lowercase 4-hex string). Require the
         //full 4-byte fixed header to be present.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '888e') return false
+        if (this.prevEtherType() !== '888e') return false
         return this.packet.length - this.startPos >= 4
     }
 

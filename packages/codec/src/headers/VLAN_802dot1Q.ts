@@ -101,6 +101,6 @@ export class VLAN_802dot1Q extends BaseHeader {
         if (!this.prevCodecModule) return false
         //Fewer bytes than the 4-octet tag cannot be reproduced by these fields: leave them to raw.
         if (this.packet.length - this.startPos < 4) return false
-        return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x8100)
+        return this.prevEtherType() === UInt16ToHex(0x8100)
     }
 }

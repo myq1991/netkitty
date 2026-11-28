@@ -143,8 +143,7 @@ export class EtherCAT extends BaseHeader {
     public match(): boolean {
         //An Ethernet child selected by EtherType 0x88A4 (stored as a lowercase 4-hex string). Require the
         //2-byte minimum for the EtherCAT header.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '88a4') return false
+        if (this.prevEtherType() !== '88a4') return false
         return this.packet.length - this.startPos >= 2
     }
 

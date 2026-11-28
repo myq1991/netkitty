@@ -66,8 +66,7 @@ export class PROFINETRT extends BaseHeader {
     public match(): boolean {
         //An Ethernet child selected by EtherType 0x8892 (stored as a lowercase 4-hex string). Require the
         //2-byte minimum for the FrameID.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '8892') return false
+        if (this.prevEtherType() !== '8892') return false
         return this.packet.length - this.startPos >= 2
     }
 

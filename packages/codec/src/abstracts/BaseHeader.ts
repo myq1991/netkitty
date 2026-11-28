@@ -769,6 +769,23 @@ export abstract class BaseHeader {
     }
 
     /**
+     * The EtherType the previous layer gives for this one (lower-case 4-hex), read from the field it
+     * declares for the `ethertype` demux namespace: `etherType` of Ethernet, 802.1Q, HSR and SNAP,
+     * `protocolType` of GRE and GENEVE. It is the declaration decode dispatches by, so a header selected
+     * by EtherType matches under every parent that can carry it, as the editor's layer graph offers it.
+     * undefined when there is no previous layer or it carries no EtherType.
+     * @protected
+     */
+    protected prevEtherType(): string | undefined {
+        const prev: CodecModule | undefined = this.prevCodecModule
+        if (!prev) return undefined
+        const producer: DemuxProducer | undefined = prev.demuxProducers.find((candidate: DemuxProducer): boolean => candidate.namespace === 'ethertype')
+        if (!producer) return undefined
+        const value: unknown = (prev.instance as any)[producer.field].getValue()
+        return typeof value === 'string' ? value.toLowerCase() : undefined
+    }
+
+    /**
      * The pseudo-header an upper-layer checksum covers, built from the nearest IP layer beneath: for
      * IPv4 source, destination, zero, protocol and the 16-bit upper-layer length (RFC 768 / 793); for
      * IPv6 source, destination, the 32-bit length, three zero octets and the next header (RFC 8200

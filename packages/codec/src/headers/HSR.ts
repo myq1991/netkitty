@@ -100,7 +100,7 @@ export class HSR extends BaseHeader {
         //on which layer that is — so it rides directly on Ethernet (the usual case) and equally inside a
         //VLAN (VLAN-tagged HSR) or a nested HSR tag. This mirrors VLAN_802dot1Q.match exactly.
         if (!this.prevCodecModule) return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== UInt16ToHex(0x892f)) return false
+        if (this.prevEtherType() !== UInt16ToHex(0x892f)) return false
         //The 6-octet HSR tag must fit: Path/LSDUsize (2) + SeqNr (2) + carried EtherType (2).
         return this.packet.length - this.startPos >= 6
     }

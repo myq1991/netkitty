@@ -201,8 +201,7 @@ export class FCoE extends BaseHeader {
     public match(): boolean {
         //An Ethernet child selected by EtherType 0x8906 (stored as a lowercase 4-hex string). Require at
         //least the fixed 14-byte FCoE header to be present.
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth') return false
-        if (this.prevCodecModule.instance.etherType.getValue() !== '8906') return false
+        if (this.prevEtherType() !== '8906') return false
         return this.packet.length - this.startPos >= FCoE.#HEADER_LEN
     }
 

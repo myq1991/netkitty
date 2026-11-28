@@ -247,7 +247,7 @@ export class ARP extends BaseHeader {
         if (!this.prevCodecModule) return false
         //The fields model the 28-octet Ethernet/IPv4 ARP packet; a shorter one is left to raw (byte-exact).
         if (this.packet.length - this.startPos < 28) return false
-        return this.prevCodecModule.instance.etherType.getValue() === UInt16ToHex(0x0806)
+        return this.prevEtherType() === UInt16ToHex(0x0806)
     }
 
 }
