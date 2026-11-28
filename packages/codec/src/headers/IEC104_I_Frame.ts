@@ -28,6 +28,9 @@ type CP56Time2a = {
     Year: number
 }
 
+/** Reserved bits of an information element: the field that holds them (a path under the IOA item) and where they sit. */
+type ReservedBits = {path: string[], octet: number, start: number, bits: number}
+
 /** The schema of a CP56Time2a held as its own object (the two range times of F_SC_NB_1). */
 function cp56Time2aSchema(label: string): ProtocolFieldJSONSchema {
     return {
@@ -49,6 +52,36 @@ function cp56Time2aSchema(label: string): ProtocolFieldJSONSchema {
     }
 }
 
+
+/**
+ * The reserved bits of each type's information element, by type id: the RES bits of SIQ, DIQ,
+ * QDS, SEP, SCO, SPE and OCI (and of QDP, as QDP_RES), and RES2–RES4 of each CP56Time2a (RES1 is
+ * GEN). `octet` is element-relative and `start` counts from the octet's most significant bit, as
+ * readBits does. Decode keeps a group that is not 0 as a hidden field of the object, encode writes it
+ * back, so an object that sets reserved bits re-encodes as captured.
+ */
+function ReservedBitsByType(): {[typeId: number]: ReservedBits[]} {
+    const res: (octet: number, start: number, bits: number, name?: string) => ReservedBits = (octet: number, start: number, bits: number, name: string = 'RES'): ReservedBits => ({path: [name], octet: octet, start: start, bits: bits})
+    //CP56Time2a at element octet `at`: RES2 in the hours octet, RES3 in the month octet, RES4 in the year octet
+    const time: (at: number, object?: string) => ReservedBits[] = (at: number, object?: string): ReservedBits[] => [
+        {path: object ? [object, 'RES2'] : ['RES2'], octet: at + 3, start: 1, bits: 2},
+        {path: object ? [object, 'RES3'] : ['RES3'], octet: at + 5, start: 0, bits: 4},
+        {path: object ? [object, 'RES4'] : ['RES4'], octet: at + 6, start: 0, bits: 1}
+    ]
+    const siq: ReservedBits = res(0, 4, 3), diq: ReservedBits = res(0, 4, 2), sco: ReservedBits = res(0, 6, 1)
+    const qds: (octet: number) => ReservedBits = (octet: number): ReservedBits => res(octet, 4, 3)
+    const qdp: ReservedBits = res(1, 5, 3, 'QDP_RES')
+    return {
+        1: [siq], 3: [diq], 5: [qds(1)], 7: [qds(4)], 9: [qds(2)], 11: [qds(2)], 13: [qds(4)], 20: [qds(4)],
+        30: [siq, ...time(1)], 31: [diq, ...time(1)], 32: [qds(1), ...time(2)], 33: [qds(4), ...time(5)],
+        34: [qds(2), ...time(3)], 35: [qds(2), ...time(3)], 36: [qds(4), ...time(5)], 37: time(5),
+        38: [res(0, 5, 1), ...time(3)], 39: [res(0, 0, 2), qdp, ...time(4)], 40: [res(0, 0, 4), qdp, ...time(4)],
+        45: [sco], 58: [sco, ...time(1)], 59: time(1), 60: time(1), 61: time(3), 62: time(3), 63: time(5), 64: time(4),
+        103: time(0), 107: time(2), 126: time(6), 127: [...time(2, 'RangeStartTime'), ...time(9, 'RangeStopTime')]
+    }
+}
+
+const RESERVED_BITS: {[typeId: number]: ReservedBits[]} = ReservedBitsByType()
 
 export class IEC104_I_Frame extends BaseHeader {
 
@@ -96,6 +129,42 @@ export class IEC104_I_Frame extends BaseHeader {
             if: {properties: {messageTypeId: {type: 'integer', const: typeId}}, required: ['messageTypeId']},
             then: {properties: {IOA: {items: {$ref: `#/properties/IOA/items/anyOf/${variant}`}}}}
         }))
+    }
+
+    /** The IOA variants with their reserved bits declared: hidden, never required, 0 when left out. */
+    static #withReservedBits(schema: ProtocolJSONSchema): ProtocolJSONSchema {
+        const variants: ProtocolFieldJSONSchema[] = ((schema.properties as Record<string, ProtocolFieldJSONSchema>).IOA.items as ProtocolFieldJSONSchema).anyOf as ProtocolFieldJSONSchema[]
+        for (const [typeId, groups] of Object.entries(RESERVED_BITS)) {
+            const variant: ProtocolFieldJSONSchema = variants[IEC104_I_Frame.#IOA_VARIANT_TYPES.indexOf(Number(typeId))]
+            for (const group of groups) {
+                const name: string = group.path[group.path.length - 1]
+                const owner: ProtocolFieldJSONSchema = group.path.length > 1 ? (variant.properties as Record<string, ProtocolFieldJSONSchema>)[group.path[0]] : variant
+                const properties: Record<string, ProtocolFieldJSONSchema> = owner.properties as Record<string, ProtocolFieldJSONSchema>
+                properties[name] = {type: 'integer', label: `Reserved (${name})`, minimum: 0, maximum: 2 ** group.bits - 1, hidden: true}
+            }
+        }
+        return schema
+    }
+
+    /** Keep the reserved bits of the object whose element starts at `element`, when they are not 0. */
+    protected readReservedBits(typeId: number, element: number, item: any): void {
+        if (!item || typeof item !== 'object') return
+        for (const group of RESERVED_BITS[typeId] ?? []) {
+            const value: number = this.readBits(element + group.octet, 1, group.start, group.bits)
+            if (!value) continue
+            let owner: any = item
+            for (const key of group.path.slice(0, -1)) owner = owner[key]
+            if (owner && typeof owner === 'object') owner[group.path[group.path.length - 1]] = value
+        }
+    }
+
+    /** Write the reserved bits an object carries (left out, they stay 0). */
+    protected writeReservedBits(typeId: number, element: number, item: any): void {
+        for (const group of RESERVED_BITS[typeId] ?? []) {
+            let value: any = item
+            for (const key of group.path) value = value && typeof value === 'object' ? value[key] : undefined
+            if (typeof value === 'number' && value) this.writeBits(element + group.octet, 1, group.start, group.bits, value)
+        }
     }
 
     /** VTI's value (IEC 60870-5-101 7.2.6.5): a 7-bit two's complement integer, −64 to 63. */
@@ -211,7 +280,7 @@ export class IEC104_I_Frame extends BaseHeader {
         this.writeBits(offset + 6, 1, 1, 7, time.Year)
     }
 
-    public SCHEMA: ProtocolJSONSchema = {
+    public SCHEMA: ProtocolJSONSchema = IEC104_I_Frame.#withReservedBits({
         type: 'object',
         properties: {
             //Default 0x68: the start byte of every IEC 104 APDU, and what match() requires.
@@ -6133,6 +6202,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 break Loop
                             }
                         }
+                        this.readReservedBits(typeId, objectOffset + 3, IOA_arr[IOA_arr.length - 1])
                         complete++
                         objectsEnd = objectOffset + 3 + (elementOctets as number)
                         nextOffset = sq === 1 ? objectOffset + (elementOctets as number) : objectsEnd
@@ -7670,6 +7740,7 @@ export class IEC104_I_Frame extends BaseHeader {
                                 break Loop
                             }
                         }
+                        this.writeReservedBits(typeId, objectOffset + 3, ioaItems[i - 1])
                         objectsEnd = objectOffset + 3 + elementOctets
                         nextOffset = sq === 1 ? objectOffset + elementOctets : objectsEnd
                     }
@@ -7693,7 +7764,7 @@ export class IEC104_I_Frame extends BaseHeader {
 
         },
         allOf: IEC104_I_Frame.#objectsOfType()
-    }
+    })
     public id: string = 'IEC104_I_Frame'
     //IEC 104 rides tcp:2404 (IEC 60870-5-104). Fast-path bucket + heuristicFallback (its match() also
     //confirms the 0x68 start byte and the 2404 port, so a stray 0x68 on another port is not mis-decoded).

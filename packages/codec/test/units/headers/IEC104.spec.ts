@@ -649,13 +649,60 @@ test('IEC 104 VTI decodes signed and re-encodes as captured', async (): Promise<
     }
 })
 
-// The reserved (RES) bits of SIQ/DIQ/QDS and of CP56Time2a are not kept: decode drops them and encode
-// writes 0, so a frame that sets one does not re-encode as captured. Remove the todo once they are kept.
-test('known gap: IEC 104 reserved bits survive decode → encode', {todo: true}, async (): Promise<void> => {
+// The reserved bits (RES of SIQ, DIQ, QDS, SEP, SCO, SPE, OCI and QDP; RES2–RES4 of CP56Time2a) are kept as
+// hidden fields of the object when they are not 0, and written back, so a frame that sets one re-encodes as
+// captured. Decode used to drop them and encode wrote 0. Left out, they are 0, so normal traffic decodes as
+// before.
+test('IEC 104 reserved bits survive decode → encode, as hidden fields present only when set', async (): Promise<void> => {
     const tcp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {protocol: 6}}, {id: 'tcp', data: {dstport: 2404}}]
-    const {packet}: CodecEncodeResult = await codec.encode([...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: 1, causeOfTransmission: 3, asduAddressField: 1, IOA: [{address: 1, SPI: 1, BL: 0, SB: 0, NT: 0, IV: 0}]}}])
+    const time: any = {Milliseconds: 0, Minutes: 0, GEN: 0, MIN_IV: 0, Hours: 0, SU: 0, Day: 1, DOW: 0, Month: 1, Year: 0}
+    const {packet}: CodecEncodeResult = await codec.encode([...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: 30, causeOfTransmission: 3, asduAddressField: 1, IOA: [{address: 1, SPI: 1, BL: 0, SB: 0, NT: 0, IV: 0, ...time}]}}])
+    const plain: CodecDecodeResult = (await codec.decode(packet)).find((layer: CodecDecodeResult): boolean => layer.id === 'IEC104_I_Frame')!
+    assert.deepStrictEqual(Object.keys(plain.data.IOA[0]).filter((key: string): boolean => key.startsWith('RES')), [], 'no field while the bits are 0')
+    //SIQ RES (bits 2-4), RES2 (hours bits 6-7), RES3 (month bits 5-8), RES4 (year bit 8)
     const captured: Buffer = Buffer.from(packet)
-    captured[captured.length - 1] |= 0x04 //a RES bit of SIQ
-    const decoded: CodecDecodeResult[] = await codec.decode(captured)
-    assert.strictEqual((await codec.encode(decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data})))).packet.toString('hex'), captured.toString('hex'))
+    const element: number = captured.length - 8
+    captured[element] |= 0x0e
+    captured[element + 4] |= 0x60
+    captured[element + 6] |= 0xf0
+    captured[element + 7] |= 0x80
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(captured)
+    const object: any = Layer(decoded, 'IEC104_I_Frame').data.IOA[0]
+    assert.deepStrictEqual([object.RES, object.RES2, object.RES3, object.RES4, object.SPI, object.Hours, object.Month, object.Year], [7, 3, 15, 1, 1, 0, 1, 0])
+    const schema: any = codec.CODEC_SCHEMAS.find((codecSchema: {id: string}): boolean => codecSchema.id === 'IEC104_I_Frame')!.schema
+    const variant: any = schema.properties.IOA.items.anyOf[10]
+    assert.deepStrictEqual([variant.properties.RES, variant.required.includes('RES')], [{type: 'integer', label: 'Reserved (RES)', minimum: 0, maximum: 7, hidden: true}, false])
+})
+
+// Every bit of every type's information element comes back: one bit set at a time in a one-object frame of
+// each of the 55 types, decoded and re-encoded.
+test('every bit of every IEC 104 information element survives decode → encode', async (): Promise<void> => {
+    const schema: any = codec.CODEC_SCHEMAS.find((codecSchema: {id: string}): boolean => codecSchema.id === 'IEC104_I_Frame')!.schema
+    const variants: any[] = schema.properties.IOA.items.anyOf
+    const minimal: (node: any) => any = (node: any): any => {
+        if (node.type === 'object') return Object.fromEntries(Object.entries(node.properties).filter(([, child]: [string, any]): boolean => !child.hidden).map(([key, child]: [string, any]): [string, any] => [key, minimal(child)]))
+        return node.type === 'string' ? '00' : (node.minimum ?? 0)
+    }
+    const tcp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2', protocol: 6}}, {id: 'tcp', data: {srcport: 2404, dstport: 40000}}]
+    const lost: string[] = []
+    let bits: number = 0
+    for (const condition of schema.allOf as any[]) {
+        const typeId: number = condition.if.properties.messageTypeId.const
+        const object: any = minimal(variants[Number(condition.then.properties.IOA.items.$ref.split('/').pop())])
+        if (object.Segment !== undefined) object.LOS = object.Segment.length / 2
+        const {packet}: CodecEncodeResult = await codec.encode([...tcp, {id: 'IEC104_I_Frame', data: {messageTypeId: typeId, causeOfTransmission: 3, asduAddressField: 1, IOA: [object]}}])
+        for (let octet: number = 54 + 12 + 3; octet < packet.length; octet++) {
+            for (let bit: number = 0; bit < 8; bit++) {
+                const captured: Buffer = Buffer.from(packet)
+                captured[octet] |= 1 << bit
+                if (captured[octet] === packet[octet]) continue
+                bits++
+                const decoded: CodecDecodeResult[] = await codec.decode(captured)
+                const again: CodecEncodeResult = await codec.encode(decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data})))
+                if (!Buffer.from(again.packet).equals(captured)) lost.push(`type ${typeId} element octet ${octet - 69} bit ${bit}`)
+            }
+        }
+    }
+    assert.ok(bits > 2000, `only ${bits} bits tried`)
+    assert.deepStrictEqual(lost, [])
 })
