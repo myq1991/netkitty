@@ -7,10 +7,12 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
- * SMB2 / SMB3 (MS-SMB2), TCP port 445. Over the Direct TCP transport (MS-SMB2 §2.1) every message is
- * framed by a 4-byte transport header — a zero byte followed by a 24-bit big-endian StreamProtocolLength
- * giving the number of SMB2 message bytes that follow — then the 64-byte SMB2 packet header, then the
- * command-specific body.
+ * SMB2 / SMB3 (MS-SMB2), TCP port 445 (Direct TCP) and TCP port 139 (over NBSS). Over the Direct TCP
+ * transport (MS-SMB2 §2.1) every message is framed by a 4-byte transport header — a zero byte followed by
+ * a 24-bit big-endian StreamProtocolLength giving the number of SMB2 message bytes that follow — then the
+ * 64-byte SMB2 packet header, then the command-specific body. Over NetBIOS (port 139) the same 4 octets
+ * are the NetBIOS Session Service session-message header, so a message on either port round-trips
+ * byte-for-byte.
  *
  * The 64-byte SMB2 header (MS-SMB2 §2.2.1.2, the SYNC form) is: ProtocolId (the 0xFE 'S' 'M' 'B' magic),
  * StructureSize (always 64), CreditCharge, Status/ChannelSequence+Reserved, Command (0 NEGOTIATE, 1
@@ -118,6 +120,14 @@ export class SMB2 extends BaseHeader {
                         this.instance.streamProtocolLength.setValue((b[0] << 16) | (b[1] << 8) | b[2])
                     },
                     encode: function (this: SMB2): void {
+                        //A message with its command, body and length left out is a NEGOTIATE request (command
+                        //0) offering the one dialect SMB 2.0.2 with signing enabled — so the zero ClientGuid,
+                        //Capabilities and ClientStartTime are what MS-SMB2 §3.2.4.2.2.2 asks of it — and a layer
+                        //added with defaults is a request tshark reads; a message given any of them keeps its own.
+                        if (this.isLeftOut(this.instance.streamProtocolLength) && this.isLeftOut(this.instance.command) && this.isLeftOut(this.instance.body)) {
+                            this.instance.command.setValue(0)
+                            this.instance.body.setValue('2400010001000000000000000000000000000000000000000000000000000000000000000202')
+                        }
                         const provided: number | undefined = this.instance.streamProtocolLength.getValue()
                         let value: number = (provided !== undefined && provided !== null)
                             ? provided
@@ -140,7 +150,8 @@ export class SMB2 extends BaseHeader {
                 protocolId: {...this.fieldHex('protocolId', 4, 4, 'Protocol Id'), default: 'fe534d42'},
                 //StructureSize is always 64 on the wire (MS-SMB2 §2.2.1.1); kept as an honored LE uint so a
                 //crafted value round-trips (no hard constraint that would reject a lying value on re-encode).
-                structureSize: this.#fieldUInt16LE('structureSize', 8, 'Structure Size'),
+                //Default 64: the only valid value.
+                structureSize: {...this.#fieldUInt16LE('structureSize', 8, 'Structure Size'), default: 64},
                 creditCharge: this.#fieldUInt16LE('creditCharge', 10, 'Credit Charge'),
                 //Status (response) / ChannelSequence+Reserved (request) — a 4-byte LE field either way.
                 status: this.#fieldUInt32LE('status', 12, 'Status/ChannelSequence'),
@@ -193,14 +204,15 @@ export class SMB2 extends BaseHeader {
 
     public readonly nickname: string = 'SMB2'
 
-    public readonly matchKeys: string[] = ['tcpport:445']
+    //SMB2 rides TCP port 445 (Direct TCP) and 139 (over NBSS); 445 first, the key the editor hints.
+    public readonly matchKeys: string[] = ['tcpport:445', 'tcpport:139']
 
     public match(): boolean {
-        //SMB2 rides on TCP port 445 (selected via the tcpport:445 bucket). Require the 4-byte transport
-        //prefix + the 0xFE 'S' 'M' 'B' (fe534d42) ProtocolId magic at offset 4 — a strong 4-byte content
-        //signature — so non-SMB2 445 traffic (and legacy SMB1's 0xFF 'S' 'M' 'B') falls through to raw.
-        //Selection stays port-bucketed (matchKeys, no heuristicFallback) like the other length-bounded
-        //TCP payload codecs.
+        //SMB2 rides on TCP port 445 / 139 (selected via the tcpport buckets; on 139 NBSS leaves a session
+        //message carrying a whole SMB2 header to this codec). Require the 4-byte transport prefix + the
+        //0xFE 'S' 'M' 'B' (fe534d42) ProtocolId magic at offset 4 — a strong 4-byte content signature — so
+        //non-SMB2 445 traffic (and legacy SMB1's 0xFF 'S' 'M' 'B') falls through to raw. Selection stays
+        //port-bucketed (matchKeys, no heuristicFallback) like the other length-bounded TCP payload codecs.
         if (!this.prevCodecModule || this.prevCodecModule.id !== 'tcp') return false
         if (this.packet.length - this.startPos < 8) return false
         return BufferToHex(this.readBytes(4, 4)) === 'fe534d42'

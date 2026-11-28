@@ -119,6 +119,13 @@ export class SMB1 extends BaseHeader {
                         this.instance.streamProtocolLength.setValue((b[0] << 16) | (b[1] << 8) | b[2])
                     },
                     encode: function (this: SMB1): void {
+                        //A message with its command, body and length left out is a NEGOTIATE request (0x72)
+                        //offering the one dialect "NT LM 0.12" (WordCount 0, ByteCount 12), so a layer added
+                        //with defaults is a request tshark reads; a message given any of them keeps its own.
+                        if (this.isLeftOut(this.instance.streamProtocolLength) && this.isLeftOut(this.instance.command) && this.isLeftOut(this.instance.body)) {
+                            this.instance.command.setValue(0x72)
+                            this.instance.body.setValue('000c00024e54204c4d20302e313200')
+                        }
                         const provided: number | undefined = this.instance.streamProtocolLength.getValue()
                         let value: number = (provided !== undefined && provided !== null)
                             ? provided
@@ -193,11 +200,12 @@ export class SMB1 extends BaseHeader {
     public readonly matchKeys: string[] = ['tcpport:445', 'tcpport:139']
 
     public match(): boolean {
-        //SMB1 rides on TCP port 445 / 139 (selected via the tcpport buckets). Require the 4-byte transport
-        //prefix + the 0xFF 'S' 'M' 'B' (ff534d42) Protocol magic at offset 4 — a strong 4-byte content
-        //signature — so non-SMB1 445/139 traffic (and SMB2's 0xFE 'S' 'M' 'B') falls through to raw. The
-        //magic gate makes SMB1 and SMB2 mutually exclusive in the shared port buckets. Selection stays
-        //port-bucketed (matchKeys, no heuristicFallback) like the other length-bounded TCP payload codecs.
+        //SMB1 rides on TCP port 445 / 139 (selected via the tcpport buckets; on 139 NBSS leaves a session
+        //message carrying a whole SMB1 header to this codec). Require the 4-byte transport prefix + the
+        //0xFF 'S' 'M' 'B' (ff534d42) Protocol magic at offset 4 — a strong 4-byte content signature — so
+        //non-SMB1 445/139 traffic (and SMB2's 0xFE 'S' 'M' 'B') falls through to raw. The magic gate makes
+        //SMB1 and SMB2 mutually exclusive in the shared port buckets. Selection stays port-bucketed
+        //(matchKeys, no heuristicFallback) like the other length-bounded TCP payload codecs.
         if (!this.prevCodecModule || this.prevCodecModule.id !== 'tcp') return false
         if (this.packet.length - this.startPos < 8) return false
         return BufferToHex(this.readBytes(4, 4)) === 'ff534d42'

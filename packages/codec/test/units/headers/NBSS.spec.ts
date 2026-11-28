@@ -19,15 +19,33 @@ test('NBSS Session Request: header + payload + byte-perfect round-trip', async (
     assert.strictEqual(nbss.payload, SR_PAYLOAD, 'Called + Calling encoded NetBIOS names, verbatim')
 })
 
-// A Session Message (type 0x00) carrying an SMB payload — the payload is kept verbatim and bounded by
-// the header length, and must reproduce byte-for-byte.
-test('NBSS Session Message: SMB payload kept verbatim + round-trip', async (): Promise<void> => {
+// A Session Message (type 0x00) carrying an SMB message is decoded by smb1, its 4 octets included (the
+// same framing as SMB over 445), and must reproduce byte-for-byte.
+test('NBSS Session Message carrying SMB decodes as SMB1 + round-trip', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('nbss/session_message').buffer)
+    AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'smb1'])
+    const smb1: any = Layer(decoded, 'smb1').data
+    assert.strictEqual(smb1.transportType, 0x00, 'Session Message')
+    assert.strictEqual(smb1.streamProtocolLength, 35, 'SMB1 header byte count')
+    assert.strictEqual(smb1.protocolId, 'ff534d42', '\\xffSMB')
+    assert.strictEqual(smb1.command, 0x72, 'Negotiate')
+})
+
+// A Session Message whose payload is not a whole SMB header stays NBSS, its payload verbatim.
+test('NBSS Session Message without an SMB header stays NBSS + round-trip', async (): Promise<void> => {
+    const packet: Buffer = LoadPacket('nbss/session_message').buffer
+    const nbssAt: number = packet.length - 39
+    const other: Buffer = Buffer.concat([packet.subarray(0, nbssAt), Buffer.from('00000004deadbeef', 'hex')])
+    other.writeUInt16BE(other.length - 14, 16)
+    const tcpAt: number = 14 + (other[14] & 0x0f) * 4
+    other.writeUInt16BE(0, tcpAt + 16)
+    other.writeUInt16BE(0, 24)
+    const decoded: CodecDecodeResult[] = await codec.decode(other)
     AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'nbss'])
     const nbss: any = Layer(decoded, 'nbss').data
-    assert.strictEqual(nbss.type, 0x00, 'Session Message')
-    assert.strictEqual(nbss.length, 35, 'SMB1 header byte count')
-    assert.ok(nbss.payload.startsWith('ff534d42'), 'payload is an SMB message (\\xffSMB)')
+    assert.strictEqual(nbss.type, 0x00)
+    assert.strictEqual(nbss.payload, 'deadbeef')
+    assert.ok(Buffer.from((await codec.encode(decoded)).packet).equals(other))
 })
 
 // Crafting: a Session Keep Alive (type 0x85, empty payload) with the Length auto-computed from the

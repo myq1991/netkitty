@@ -60,12 +60,23 @@
     "errors": []
   },
   {
-    "id": "nbss",
+    "id": "smb1",
     "data": {
-      "type": 0,
-      "flags": 0,
-      "length": 35,
-      "payload": "ff534d4272000000001853c80000000000000000000000000000fffe00004000000000"
+      "transportType": 0,
+      "streamProtocolLength": 35,
+      "protocolId": "ff534d42",
+      "command": 114,
+      "status": 0,
+      "flags": 24,
+      "flags2": 51283,
+      "pidHigh": 0,
+      "securitySignature": "0000000000000000",
+      "reserved": "0000",
+      "tid": 0,
+      "pidLow": 65279,
+      "uid": 0,
+      "mid": 64,
+      "body": "000000"
     },
     "errors": []
   }

@@ -162,6 +162,7 @@
       "ldp",
       "lpd",
       "nbss",
+      "smb2",
       "smb1",
       "openvpn",
       "pptp",
@@ -173,7 +174,6 @@
       "openflow",
       "rsync",
       "slmp",
-      "smb2",
       "smpp",
       "elasticsearch",
       "nats",
@@ -1639,6 +1639,10 @@
         "field": "dstport",
         "value": 139
       },
+      "smb2": {
+        "field": "dstport",
+        "value": 445
+      },
       "smb1": {
         "field": "dstport",
         "value": 445
@@ -1682,10 +1686,6 @@
       "slmp": {
         "field": "dstport",
         "value": 5007
-      },
-      "smb2": {
-        "field": "dstport",
-        "value": 445
       },
       "smpp": {
         "field": "dstport",

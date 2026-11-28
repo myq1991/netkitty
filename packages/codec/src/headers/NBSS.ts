@@ -15,6 +15,13 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 const NBSS_TYPES: ReadonlySet<number> = new Set([0x00, 0x81, 0x82, 0x83, 0x84, 0x85])
 
 /**
+ * The fixed header octet count of the SMB message a Session Message may carry, by its 4-octet protocol
+ * magic: 32 for SMB1 (0xFF 'S' 'M' 'B', MS-CIFS §2.2.3.1), 64 for SMB2/SMB3 (0xFE 'S' 'M' 'B', MS-SMB2
+ * §2.2.1). A Session Message carrying a whole one of these headers is left to smb1 / smb2 (see match()).
+ */
+const SMB_HEADER_LENGTHS: ReadonlyMap<string, number> = new Map([['ff534d42', 32], ['fe534d42', 64]])
+
+/**
  * NBSS — NetBIOS Session Service (RFC 1002), TCP port 139. Every session-service PDU begins with a fixed
  * 4-byte header:
  *
@@ -34,8 +41,9 @@ const NBSS_TYPES: ReadonlySet<number> = new Set([0x00, 0x81, 0x82, 0x83, 0x84, 0
  * round-trip exactly) + the 16-bit length, and keep the payload verbatim as `payload` hex bounded by the
  * 17-bit length. The length is honored when supplied (a crafted PDU may lie) else derived from the actual
  * payload byte count; the payload is bounded by the length so a second pipelined PDU or Ethernet padding is
- * left to the codec's recursion / RawData. Sub-decoding the SMB payload / the NetBIOS names is a later
- * enrichment. A well-formed PDU round-trips byte-for-byte.
+ * left to the codec's recursion / RawData. A Session Message carrying a whole SMB1 / SMB2 header is not
+ * claimed here: the smb1 / smb2 headers decode it, these 4 octets included (see match()). Sub-decoding the
+ * NetBIOS names is a later enrichment. A well-formed PDU round-trips byte-for-byte.
  */
 export class NBSS extends BaseHeader {
 
@@ -53,6 +61,21 @@ export class NBSS extends BaseHeader {
         const flags: number = this.readBytes(1, 1, true)[0]
         const low16: number = BufferToUInt16(this.readBytes(2, 2, true))
         return ((flags & 0x01) * 0x10000) + low16
+    }
+
+    /**
+     * True when this is a Session Message (type 0x00, reserved FLAGS bits clear) whose payload starts with
+     * a whole SMB1 or SMB2 header, both within the declared length and the captured bytes. smb1 / smb2
+     * model these same 4 octets as their transport prefix (a zero type + a 24-bit length, which equals the
+     * 17-bit NBSS length while the reserved bits are clear), so they decode the message with its SMB
+     * fields and re-encode it byte-for-byte.
+     */
+    #carriesSMB(): boolean {
+        const lead: Buffer = this.readBytes(0, 8, true)
+        if (lead.length < 8 || lead[0] !== 0x00 || (lead[1] & 0xfe) !== 0) return false
+        const smbHeaderLength: number | undefined = SMB_HEADER_LENGTHS.get(BufferToHex(lead.subarray(4, 8)))
+        if (smbHeaderLength === undefined) return false
+        return this.#declaredLength() >= smbHeaderLength && this.packet.length - this.startPos >= 4 + smbHeaderLength
     }
 
     static #buildSchema(): ProtocolJSONSchema {
@@ -129,14 +152,16 @@ export class NBSS extends BaseHeader {
         //NBSS rides on TCP port 139 (selected via the tcpport:139 bucket). This stays a port-bucket
         //protocol: matchKeys only, NO heuristicFallback — a single valid type byte is too weak a signature
         //to claim NBSS off port 139, and non-NBSS traffic on 139 must fall through to raw. Require the full
-        //4-byte header within the captured bytes and a recognized packet type.
+        //4-byte header within the captured bytes and a recognized packet type. A Session Message carrying a
+        //whole SMB1 / SMB2 header is declined so smb1 / smb2, later in the tcpport:139 bucket, decode it as
+        //they do on 445; keep-alives, session requests/responses and every other payload stay NBSS.
         if (!this.prevCodecModule || this.prevCodecModule.id !== 'tcp') return false
         if (this.packet.length - this.startPos < 4) return false
         const type: number = this.readBytes(0, 1, true)[0]
-        return NBSS_TYPES.has(type)
+        return NBSS_TYPES.has(type) && !this.#carriesSMB()
     }
 
-    //A leaf header — the SMB payload / the encoded NetBIOS names are kept verbatim for now.
+    //A leaf header — a non-SMB session payload / the encoded NetBIOS names are kept verbatim for now.
     public readonly demuxProducers: DemuxProducer[] = []
 
 }
