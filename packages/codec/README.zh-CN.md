@@ -58,7 +58,9 @@ rebuilt.equals(packet)   // 对于结构完好的报文为 true —— 解码/�
 ```
 
 想从零构造一个报文,只要按从外到内的顺序给 `encode` 传一组 `{id, data}` 输入即可;没填的字段会用
-schema 里的默认值补齐,表单传来的字符串也会被自动转换成对应类型。没填的长度、计数和校验和会自动计算;
+schema 里的默认值补齐,表单传来的字符串也会被自动转换成对应类型。默认值取常用值(IPv4 TTL 和 IPv6 Hop
+Limit 为 64,TCP 窗口为 65535);后面没有下一层时,IPv6、Hop-by-Hop、AH 的下一头部为 59(No Next Header),
+802.1Q、HSR、GRE、GENEVE 的 EtherType 为 88B5(IEEE 802 Local Experimental,Ethernet 仍为 0000)。没填的长度、计数和校验和会自动计算;
 上一层用来区分下一层的字段如果没填(`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap` 的 EtherType、IPv4 的
 `protocol`、IPv6 的 `nxt`),会按后面那一层自动填写(eth 后面接 LLC 时填 IEEE 802.3 长度)。显式填写的值
 (包括 0)总是原样写出,所以可以有意构造错误的校验和或长度。想让某个字段自动计算,就不要传它:整数字段传
@@ -144,8 +146,12 @@ type CodecErrorInfo = {
 畸形报文本身就是合法输入。某个字段的字节被截断或取值非法时,会通过 `recordError()` 记录一条错误(即该
 层 `errors` 上的一条 `{id, path, message, severity}`),并把值收敛到一个尽力而为的结果——而不是抛异常。
 因此解码总能返回一份完整的、尽力而为的分层结果,外加一份用字段路径定位的错误清单,供界面高亮问题。解码
-返回的任何结果 `encode` 都能接受(字段无法复原的协议头,比如 IHL 为 0 的 IPv4、被截断的头部,会直接留给
-`raw`),所以"读取 → 编辑 → 重新写出"不会卡住。
+返回的任何结果 `encode` 都能接受,并且无论报文是否畸形,都能逐字节写回抓到的原样。协议头会把字段没有建模的
+内容原样保留(见"保留抓包里的编码形式");某一层仍然无法复原自己的字节时(IHL 为 0 的 IPv4、被截断的头部、
+字段会重新计算的长度),解码会在任一层记了错误时试编码一次,从第一个写不回原样的层开始全部留给 `raw`。
+这层 `raw` 的错误会说明它替换了哪个协议头、原因是什么(`'GENEVE could not hold these bytes, kept as raw:
+optLen: Option region of 252 octets runs past the 84 present'`)。所以"读取 → 编辑 → 重新写出"不会卡住,
+也不会改动你没有编辑的字节。
 
 `severity` 给每条错误分级:解码错误一律是 `error`;编码时,没填而用了默认值的字段(`'Not Found'`)是
 `info`,编码器调整或标记过、但仍然写出的值(超范围被钳位、IPv4 version 不是 4、没有 IP 层算不了校验和)
@@ -185,7 +191,12 @@ IPv4(Total Length)、IPv6(Payload Length)、Ethernet / 802.1Q 的 802.3 长度�
 
 同一个值在协议里有多种字节写法时,解码会记下抓包实际用的那种,重新编码时照样写出。GOOSE 会把非最简的
 BER 长度形式和 INTEGER 宽度记在隐藏的 `encoding` 节点里(`goosePdu` 和每个 `allData` 项上都有);编码时
-只要值还放得下就沿用,放不下就退回最简形式;不带这些节点的树按最简形式编码。BER 无法严格解析的 GOOSE / SV
+只要值还放得下就沿用,放不下就退回最简形式;不带这些节点的树按最简形式编码。编码器本来会写成别的样子的内容
+——写成 FF 的 BOOLEAN TRUE(BER 允许任意非 0 字节,`simulation`、`ndsCom` 和数据项都一样)、空的 INTEGER 或
+BIT STRING、1 字节的 CODED-ENUM、不是 8 字节的 TimeStamp——也记在这里,值没变就原样写回;字符串按给定的写出,
+为空或超过 IEC 61850-8-1 表 8 的长度也照写(记一条 warning)。LDAP 和 SNMP 同样保留长形式长度(Active Directory
+的每条 LDAP 消息都是 `30 84 …`),SNMPv3 把 `msgVersion` 之后的全部内容原样保留在 `v3Message`,GTP-U 的备用标志位、
+IEC 104 的保留位这类字段只在置位时出现(隐藏)。BER 无法严格解析的 GOOSE / SV
 PDU 整体保留为 `raw`(并记一条错误),不再解一半。GOOSE 不按字段解码的 `allData` 项类型(binary-time、bcd、
 mMSString、array 等)保留为 `{dataType: 'Unknown', tag: '<标识字节 hex>', value: '<内容 hex>'}`,Structure
 里嵌套的项也一样,所以能原样写回,也能按 hex 修改。
@@ -220,7 +231,8 @@ decode 处理器按先进先出执行(内层语义依赖外层上下文,例如 T
 靠自身内容识别的协议(802.3 帧后的 LLC、TPKT 后的 COTP、COTP 后的 S7comm / ISO-Session / RDP、
 ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuristicParents` 声明——通常区分字段为
 `null`(无需设置),或给出它需要的上一层取值(RDP 需要 COTP `pduType` 为 0xE0)。一个协议在同一命名空间有多个键时
-(SMB1 的 TCP 445 和 139),给出它自己声明在最前面的那个。列出的每一层从零添加后重新打开时都仍是这一层:签名字段
+(SMB1、SMB2 的 TCP 445 和 139),给出它自己声明在最前面的那个。139 端口上携带 SMB 头的 NetBIOS 会话消息解码为
+`smb1` / `smb2`,和 445 上一样包含那 4 个字节;其他 NBSS PDU 仍是 `nbss`。列出的每一层从零添加后重新打开时都仍是这一层:签名字段
 默认就是协议常量,自由格式的报文默认是一条最小的合法报文(HTTP 请求行、STOMP 的 CONNECT 帧、LLDP 的必选 TLV、
 MPLS 的一个标签项、SSH 的标识行……),按 EtherType 识别的协议在所有带 EtherType 的父层下都能识别
 (802.1Q、HSR、SNAP、GRE、GENEVE)。

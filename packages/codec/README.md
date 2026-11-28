@@ -61,6 +61,9 @@ rebuilt.equals(packet)   // true for a well-formed packet — decode/encode roun
 
 Build a packet from scratch by handing `encode` an array of `{id, data}` inputs in outer-to-inner
 order; any field you omit is filled from the schema's defaults, and form-string values are coerced.
+Defaults are the usual values (IPv4 TTL and IPv6 Hop Limit 64, TCP window 65535); a next header with
+nothing after it (IPv6, Hop-by-Hop, AH) is 59, No Next Header, and an EtherType with nothing after it
+under 802.1Q, HSR, GRE or GENEVE is 88B5, IEEE 802 Local Experimental (Ethernet keeps 0000).
 Lengths, counts and checksums you leave out are computed, and a parent's demux field you leave out — an
 EtherType (`eth`/`vlan`/`hsr`/`gre`/`geneve`/`snap`), the IPv4 `protocol`, the IPv6 `nxt` — is filled
 from the layer that follows (eth before LLC gets the IEEE 802.3 length instead). A value you do supply,
@@ -153,8 +156,13 @@ Malformed packets are first-class input. A field whose bytes are truncated or in
 via `recordError()` (a `{id, path, message, severity}` entry on the layer's `errors`) and clamps to a
 best-effort value — it does not throw. Decode therefore always returns a full best-effort layer list plus
 a field-path-addressed error list you can use to highlight problems in a UI. Whatever decode returns is
-accepted by `encode` (a header its fields could not reproduce — IPv4 with IHL 0, a header cut short — is
-left to `raw` instead), so read → edit → re-emit never dead-ends.
+accepted by `encode` and re-encodes to the captured bytes, byte for byte, malformed or not. A header keeps
+what its fields do not model as captured (see Captured encodings); when a layer still cannot reproduce
+its bytes — IPv4 with IHL 0, a header cut short, a length its fields would recompute — decode, which
+tries encoding the layers whenever one of them recorded an error, leaves everything from that layer on to
+`raw`. The `raw` layer's errors then say which header it replaced and why (`'GENEVE could not hold these
+bytes, kept as raw: optLen: Option region of 252 octets runs past the 84 present'`). So read → edit →
+re-emit never dead-ends and never changes a byte you did not edit.
 
 `severity` grades each entry: every decode error is `error`; on encode, a field left out that fell back to
 its default (`'Not Found'`) is `info`, a value encode adjusted or flagged but still wrote (clamped to its
@@ -200,7 +208,14 @@ after every computed length and checksum, so a left-out length or checksum never
 Where a protocol allows more than one byte form for the same value, decode keeps what the capture used
 so re-encode reproduces it. GOOSE records BER length forms and INTEGER widths that are not minimal in a
 hidden `encoding` node (on `goosePdu` and on each `allData` item); encode uses them while the value still
-fits and falls back to the minimal form otherwise, and a tree without them encodes minimal. A GOOSE or SV
+fits and falls back to the minimal form otherwise, and a tree without them encodes minimal. Content encode
+would write otherwise — a BOOLEAN TRUE as FF (BER allows any non-zero octet; `simulation`, `ndsCom` and
+items alike), an empty INTEGER or BIT STRING, a 1-octet CODED-ENUM, a TimeStamp not 8 octets long — is
+kept there too and written back while it still holds the value; strings are written as given, empty or
+longer than IEC 61850-8-1 Table 8 says (flagged with a warning). LDAP and SNMP keep long-form lengths the
+same way (Active Directory writes every LDAP message as `30 84 …`), SNMPv3 keeps everything after
+`msgVersion` verbatim (`v3Message`), and fields such as the GTP-U spare flag bit or IEC 104 reserved bits
+appear, hidden, only when set. A GOOSE or SV
 PDU whose BER cannot be walked strictly is kept as `raw` (with an error) instead of being decoded partway.
 An `allData` item of a type GOOSE does not decode by field (binary-time, bcd, mMSString, array, …) is kept
 as `{dataType: 'Unknown', tag: '<identifier hex>', value: '<content hex>'}`, also inside a Structure, so it
@@ -241,8 +256,9 @@ describe and validate which layer may follow which.
 routes to it. Children decode recognizes by their own bytes (LLC after an 802.3 frame, COTP after TPKT,
 S7comm / ISO-Session / RDP after COTP, MMS after ISO-Session, RTPS, BitTorrent) are listed too — a header
 declares them with `heuristicParents` — usually with a `null` discriminator (nothing to set), or with the
-parent value they need (RDP: COTP `pduType` 0xE0). A child keyed more than once (SMB1 on TCP 445 and 139)
-is listed with the key it declares first. Every listed layer re-opens as that layer when added from scratch:
+parent value they need (RDP: COTP `pduType` 0xE0). A child keyed more than once (SMB1 and SMB2 on TCP 445
+and 139) is listed with the key it declares first. On 139 a NetBIOS Session Message carrying an SMB
+header decodes as `smb1` / `smb2`, its 4 octets included as over 445; any other NBSS PDU stays `nbss`. Every listed layer re-opens as that layer when added from scratch:
 signature fields default to the protocol constants, and a free-form message defaults to a minimal valid one
 (an HTTP request line, a STOMP CONNECT frame, the LLDP mandatory TLVs, an MPLS label entry, the SSH
 identification line, …), and an EtherType payload matches under every parent that carries an EtherType
