@@ -132,7 +132,7 @@ declaration plays four parts at once:
    and `anyOf` + `const` discriminators describe how a form should render each field. An item variant
    requires its discriminator (`option` of a TCP option, `dataType` of a GOOSE `allData` item, `type` of
    a Hop-by-Hop option), so an item is validated against the variant it names and no other; a TCP
-   option without a named variant is `{kind, data}` and has no `option`. IEC 104 information objects
+   option without a named variant is `{kind, data}` and has no `option`, and a named one has no `kind`. IEC 104 information objects
    carry no discriminator: the frame's `messageTypeId` selects their variant through one standard
    (draft-07) `if`/`then` per type in the frame schema's `allOf`, so each object is checked against its
    own type's variant (`IOA[i].VTI`, say), and a `messageTypeId` given as a string still selects it. Three optional
@@ -164,7 +164,9 @@ could not be encoded as given (an internal failure, an unknown name such as a TL
 The only deliberate fast-fail is the Ajv shape check at the `encode` entry point. It throws a
 `CodecSchemaValidateError` that names the input: `layerId` and `layerIndex` (its position in the `encode`
 array), `path` (same dotted form as `errors[].path`) and `errors` (Ajv's error objects); `message` is
-Ajv's message for the most specific failure.
+Ajv's message for the most specific failure, except that a variant discriminator lists the values its
+variants accept (`must be one of 'EOL', 'NOP', …`) and a property the variant does not have reads `must
+not be present`.
 
 ```ts
 try {

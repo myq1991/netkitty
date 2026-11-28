@@ -195,6 +195,8 @@ test('TCP options: the reported path and keyword are those of the offending fiel
         [{option: 'TS', tsval: -1, tsecr: 0}, 'options[1].tsval', 'minimum'],
         [{option: 'UTO', timeout: 40000, granularity: 0}, 'options[1].timeout', 'maximum'],
         [{option: 'Mss', mss: 1460}, 'options[1].option', 'const'],
+        [{option: 'SACK', kind: 5}, 'options[1].kind', 'not'],
+        [{option: 'TCP-AO', kind: 29, data: '00'}, 'options[1].kind', 'not'],
         [{mss: 1460}, 'options[1].option', 'required'],
         [{}, 'options[1].option', 'required']
     ]
@@ -204,6 +206,19 @@ test('TCP options: the reported path and keyword are those of the offending fiel
         const primary: {keyword: string} | undefined = error.errors.find((issue: {path: string}): boolean => issue.path === error.path)
         assert.deepStrictEqual([error.layerId, error.path, primary?.keyword], ['tcp', path, keyword], JSON.stringify(option))
     }
+    //The messages say what is wrong: the values a discriminator accepts, a property a variant does not have.
+    const messages: [CodecEncodeInput[], string, string][] = [
+        [stack({option: 'Mss', mss: 1460}), 'options[1].option', 'must be one of \'EOL\', \'NOP\', \'MSS\', \'Window-Scale\', \'SACK-Permitted\', \'SACK\', \'TS\', \'UTO\', \'TCP-AO\''],
+        [stack({option: 'SACK', kind: 5}), 'options[1].kind', 'must not be present'],
+        [[{id: 'eth', data: {}}, {id: 'ipv6', data: {}}, {id: 'ipv6-hopopt', data: {items: [{type: 'Foo'}]}}], 'items[0].type', 'must be one of \'Pad1\', \'PadN\', \'Tunnel-Encapsulation-Limit\', \'Router-Alert\', \'CALIPSO\', \'SMF_DPD\', \'MPL-Option\', \'ILNP-Nonce\', \'Line-Identification-Option\', \'IPv6-DFF-Header\', \'Endpoint-Identification\' or integer']
+    ]
+    for (const [inputs, path, message] of messages) {
+        const error: CodecSchemaValidateError | undefined = await Rejection(codec, inputs)
+        assert.deepStrictEqual([error?.path, error?.message], [path, message])
+    }
+    const goose: CodecSchemaValidateError | undefined = await Rejection(codec, [{id: 'eth', data: {}}, {id: 'goose', data: {goosePdu: {allData: [{dataType: 'Structure', value: [{dataType: 'Foo'}]}]}}}])
+    assert.strictEqual(goose?.path, 'goosePdu.allData[0].value[0].dataType')
+    assert.match(goose?.message ?? '', /^must be one of 'Boolean', 'INT8', .*'Unknown'$/)
     //A generic option is still written as its kind (one octet for 0 and 1), length and data.
     for (const [option, octets] of [[{kind: 30}, '1e02'], [{kind: 30, data: 'abcd'}, '1e04abcd'], [{kind: 1}, '01'], [{option: 'Window-Scale', shift: 200}, '0303c8']] as [any, string][]) {
         const {packet}: {packet: Buffer} = await codec.encode(stack(option))

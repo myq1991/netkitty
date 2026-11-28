@@ -123,6 +123,23 @@ export function AjvErrorFieldPath(error: ErrorObject): string {
     return path
 }
 
+/**
+ * The message for the reported failure. Ajv's, except where it does not say what is wrong:
+ * - a variant discriminator (TCP `option`, GOOSE `dataType`…): every variant reports its own constant at
+ *   the same field ("must be equal to constant"), so the message lists the values the variants accept;
+ * - a property a variant does not allow (`{not: {}}`, a named TCP option's `kind`): "must not be present".
+ */
+function PrimaryMessage(primary: CodecSchemaValidationIssue, errors: CodecSchemaValidationIssue[]): string {
+    if (primary.keyword === 'not' && /\/properties\/[^/]+\/not$/.test(primary.schemaPath)) return 'must not be present'
+    const allowed: string[] = errors
+        .filter((issue: CodecSchemaValidationIssue): boolean => issue.keyword === 'const' && issue.instancePath === primary.instancePath)
+        .map((issue: CodecSchemaValidationIssue): string => (typeof issue.params.allowedValue === 'string' ? `'${issue.params.allowedValue}'` : String(issue.params.allowedValue)))
+    if (allowed.length < 2) return primary.message ? primary.message : 'Unknown Error'
+    const values: string = `must be one of ${[...new Set(allowed)].join(', ')}`
+    //A sibling variant whose discriminator is not a constant (Hop-by-Hop Custom's numeric type) adds its own form
+    return primary.keyword === 'const' ? values : `${values} or ${primary.message.replace(/^must be /, '')}`
+}
+
 /** Build the thrown error for a failed validation, carrying the layer, the field path and Ajv's errors. */
 export function SchemaValidateErrorOf(layerId: string, ajvErrors: ErrorObject[] | null | undefined): CodecSchemaValidateError {
     const errors: CodecSchemaValidationIssue[] = (ajvErrors ? ajvErrors : []).map((error: ErrorObject): CodecSchemaValidationIssue => ({
@@ -140,7 +157,7 @@ export function SchemaValidateErrorOf(layerId: string, ajvErrors: ErrorObject[] 
     //otherwise keep Ajv's order, so a plain (non-anyOf) failure reports exactly Ajv's first error.
     const score: (issue: CodecSchemaValidationIssue) => number = (issue: CodecSchemaValidationIssue): number => issue.instancePath.split('/').length * 2 + (issue.keyword === 'const' ? 0 : 1)
     const primary: CodecSchemaValidationIssue | undefined = errors.reduce((best: CodecSchemaValidationIssue | undefined, issue: CodecSchemaValidationIssue): CodecSchemaValidationIssue => (!best || score(issue) > score(best) ? issue : best), undefined)
-    return new CodecSchemaValidateError(primary && primary.message ? primary.message : 'Unknown Error', {
+    return new CodecSchemaValidateError(primary ? PrimaryMessage(primary, errors) : 'Unknown Error', {
         layerId: layerId,
         path: primary ? primary.path : '',
         errors: errors

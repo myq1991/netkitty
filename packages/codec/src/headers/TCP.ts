@@ -460,8 +460,8 @@ export class TCP extends BaseHeader {
                 type: 'array',
                 byteAlignment: 4,
                 label: 'Options',
-                //Each named branch requires its `option` and Default excludes it, so an item is
-                //validated against the branch its option names and nothing else.
+                //Each named branch requires its `option` and has no `kind`, and Default requires `kind` and
+                //excludes `option`, so an item is validated against the branch it names and nothing else.
                 items: {
                     anyOf: [
                         //Kind = 0 (End of Option List, EOL)
@@ -470,6 +470,8 @@ export class TCP extends BaseHeader {
                             label: 'End of Option List',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -485,6 +487,8 @@ export class TCP extends BaseHeader {
                             label: 'No-Operation',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -500,6 +504,8 @@ export class TCP extends BaseHeader {
                             label: 'Maximum Segment Size',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -521,6 +527,8 @@ export class TCP extends BaseHeader {
                             label: 'Window Scale',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -544,6 +552,8 @@ export class TCP extends BaseHeader {
                             label: 'Selective Acknowledgment Permitted',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -559,6 +569,8 @@ export class TCP extends BaseHeader {
                             label: 'Selective Acknowledgment',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -584,6 +596,8 @@ export class TCP extends BaseHeader {
                             label: 'Timestamp',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -611,6 +625,8 @@ export class TCP extends BaseHeader {
                             label: 'User Timeout',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -637,6 +653,8 @@ export class TCP extends BaseHeader {
                             label: 'TCP Authentication Option',
                             required: ['option'],
                             properties: {
+                                //A named option has no kind: {option, kind} is neither this variant nor the generic one
+                                kind: {label: 'Kind (not with a named option)', hidden: true, not: {}},
                                 option: {
                                     type: 'string',
                                     label: 'Option',
@@ -715,7 +733,7 @@ export class TCP extends BaseHeader {
                     if (!options && !trailing) return
                     const optionItems: OptionItem[] = options ? options : []
                     let optionOffset: number = this.length
-                    optionItems.forEach((optionItem: OptionItem): void => {
+                    optionItems.forEach((optionItem: OptionItem, index: number): void => {
                         const namedOptionItem: OPTION_EOL | OPTION_NOP | OPTION_MSS | OPTION_WINDOW_SCALE | OPTION_SACK_PERMITTED | OPTION_SACK | OPTION_TS | OPTION_UTO | OPTION_TCP_AO = optionItem as any
                         switch (namedOptionItem.option) {
                             case TCPOption.End_of_Option_List: {
@@ -743,6 +761,8 @@ export class TCP extends BaseHeader {
                             }
                             case TCPOption.Window_Scale: {
                                 const optionWS: OPTION_WINDOW_SCALE = optionItem as OPTION_WINDOW_SCALE
+                                //Written as given (decode keeps such a value too), flagged as RFC 7323 caps it at 14
+                                if ((optionWS.shift ?? 0) > 14) this.recordError(this.instance.options.getPath(index), 'Window Scale option TLV value should between 0 and 14', 'warning')
                                 const wsBuffer: Buffer = Buffer.concat([
                                     UInt8ToBuffer(3),
                                     UInt8ToBuffer(3),

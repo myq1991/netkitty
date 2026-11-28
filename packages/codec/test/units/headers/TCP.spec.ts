@@ -118,8 +118,9 @@ test('TCP options whose length does not fit keep their octets, with an error, an
         const layer: any = Layer(await AssertRoundTrip(packet), 'tcp')
         assert.deepStrictEqual([layer.data.options, layer.data.optionsTrailing, layer.errors.map((error: {message: string}): string => error.message)], [options, trailing, [message]])
     }
-    //Window Scale above 14 (RFC 7323) decodes with an error and re-encodes as captured.
-    const {packet}: {packet: Buffer} = await codec.encode(stack({options: [{option: 'Window-Scale', shift: 200}]}))
+    //Window Scale above 14 (RFC 7323) is written as given with a warning, decodes with an error and re-encodes as captured.
+    const {packet, errors}: {packet: Buffer, errors: {path: string, message: string, severity?: string}[]} = await codec.encode(stack({options: [{option: 'Window-Scale', shift: 200}]}))
+    assert.deepStrictEqual(errors.filter((error: {severity?: string}): boolean => error.severity === 'warning').map((error: {path: string, message: string}): string => `${error.path}: ${error.message}`), ['options[0]: Window Scale option TLV value should between 0 and 14'])
     const scale: any = Layer(await AssertRoundTrip(packet), 'tcp')
     assert.deepStrictEqual(scale.data.options[0], {option: 'Window-Scale', shift: 200})
     assert.deepStrictEqual(scale.errors.map((error: {message: string}): string => error.message), ['Window Scale option TLV value should between 0 and 14'])
