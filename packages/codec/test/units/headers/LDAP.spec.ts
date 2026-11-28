@@ -3,6 +3,7 @@ import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, LayerIds, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
+import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
 
 // Real LDAPv3 bindRequest (simple auth, cn=admin,dc=example,dc=org), captured from ldapwhoami against
 // osixia/openldap on loopback. RFC 4511, ASN.1 BER: SEQUENCE { messageID INTEGER, protocolOp }.
@@ -104,4 +105,21 @@ test('LDAP negative messageID (malformed signed BER INTEGER) round-trips without
     assert.strictEqual(ldap.messageID, -1, 'the signed BER INTEGER decodes to -1')
     // Re-encode must not throw and must reproduce the malformed frame byte-for-byte.
     assert.strictEqual((await codec.encode(decoded)).packet.toString('hex'), packet.toString('hex'), 'negative messageID re-encodes faithfully')
+})
+
+// Active Directory writes every LDAPMessage with a 4-octet long-form length (30 84 …), legal BER where the
+// short form would do. The length forms are kept (hidden), so the message re-encodes as captured.
+test('LDAP long-form lengths (30 84 …) re-encode as captured', async (): Promise<void> => {
+    const op: string = (Layer(await codec.decode(LoadPacket('ldap/bind').buffer), 'ldap').data as any).protocolOpData
+    const message: Buffer = Buffer.concat([Buffer.from('3084', 'hex'), Buffer.alloc(4), Buffer.from('02840000000101', 'hex'), Buffer.from(`60${op}`, 'hex')])
+    message.writeUInt32BE(message.length - 6, 2)
+    const {packet}: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'tcp', data: {srcport: 40000, dstport: 389}}, {id: 'raw', data: {data: message.toString('hex')}}])
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(packet)
+    AssertLayers(decoded, ['eth', 'ipv4', 'tcp', 'ldap'])
+    const ldap: CodecDecodeResult = Layer(decoded, 'ldap')
+    assert.strictEqual((ldap.data as any).messageID, 1)
+    assert.deepStrictEqual((ldap.data as any).encoding, {lengthOctets: 5, messageIdLengthOctets: 5})
+    assert.deepStrictEqual(ldap.errors, [])
+    //A minimal message records no encoding
+    assert.strictEqual((Layer(await codec.decode(LoadPacket('ldap/bind').buffer), 'ldap').data as any).encoding, undefined)
 })

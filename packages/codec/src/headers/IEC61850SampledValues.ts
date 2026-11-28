@@ -8,7 +8,7 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToUInt16, BufferToUInt32, BufferToUInt64, BufferToUInt8} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
-import {MalformedBER} from '../lib/BERElement'
+import {BERElement, MalformedBER, ReadBERElement, ReadBERElements, MinimalBERLengthOctets} from '../lib/BERElement'
 
 type ASDUItem = {
     svID: string
@@ -27,6 +27,65 @@ export class IEC61850SampledValues extends BaseHeader {
     protected TLVInstance: TLV
 
     protected TLVChild: TLV[] = []
+
+    //Content octets encode writes for the fixed-width ASDU attributes: smpCnt [2], confRev [3], refrTm [4],
+    //smpSynch [5], smpRate [6] and smpMod [8]
+    static readonly #ASDU_WIDTHS: ReadonlyMap<number, number> = new Map([[0x82, 2], [0x83, 4], [0x84, 8], [0x85, 1], [0x86, 2], [0x88, 2]])
+
+    /**
+     * Why the savPdu cannot be rebuilt from its fields as captured, or undefined when it can. Encode writes
+     * one savPdu (60) filling Length, holding noASDU (80) then seqASDU (a2); each ASDU (30) holds its
+     * attributes svID [0] to smpMod [8] in order, each at most once, the fixed-width ones at their width.
+     * The optional security [1] is not decoded. A long-form length where the short form would do is legal
+     * BER, but node-tlv writes every length minimal, so such a savPdu is kept raw too.
+     * Called once the BER is well-formed.
+     * @param buffer the savPdu region Length bounds
+     */
+    static #unexpectedElement(buffer: Buffer): string | undefined {
+        const hex: (tag: number) => string = (tag: number): string => tag.toString(16).padStart(2, '0')
+        const savPdu: BERElement | undefined = ReadBERElement(buffer, 0)
+        if (!savPdu || savPdu.tag !== 0x60) return `the savPdu tag is ${savPdu ? hex(savPdu.tag) : 'missing'}, not 60`
+        if (savPdu.end !== buffer.length) return `${buffer.length - savPdu.end} octets follow the savPdu`
+        const longForm: (element: BERElement, what: string) => string | undefined = (element: BERElement, what: string): string | undefined => element.lengthOctets !== MinimalBERLengthOctets(element.value.length) ? `the ${what} (${hex(element.tag)}) length takes ${element.lengthOctets} octets where ${MinimalBERLengthOctets(element.value.length)} do` : undefined
+        const savPduForm: string | undefined = longForm(savPdu, 'savPdu')
+        if (savPduForm) return savPduForm
+        const children: BERElement[] = ReadBERElements(savPdu.value)
+        if (children.length !== 2 || children[0].tag !== 0x80 || children[1].tag !== 0xa2) return `the savPdu elements ${children.map((child: BERElement): string => hex(child.tag)).join(' ')} are not noASDU (80) then seqASDU (a2)`
+        const childForm: string | undefined = longForm(children[0], 'noASDU') ?? longForm(children[1], 'seqASDU')
+        if (childForm) return childForm
+        const noASDU: string = children[0].value.toString('hex')
+        const noASDUEncoded: string = UInt16ToBERHex(HexToUInt16(noASDU))
+        if (noASDU !== noASDUEncoded) return `noASDU content ${noASDU} re-encodes as ${noASDUEncoded}`
+        for (const asdu of ReadBERElements(children[1].value)) {
+            if (asdu.tag !== 0x30) return `the ASDU tag is ${hex(asdu.tag)}, not 30`
+            const asduForm: string | undefined = longForm(asdu, 'ASDU')
+            if (asduForm) return asduForm
+            const attributes: BERElement[] = ReadBERElements(asdu.value)
+            if (!attributes.length) return 'an ASDU has no attributes'
+            let previous: number = -1
+            for (const attribute of attributes) {
+                if (attribute.tag < 0x80 || attribute.tag > 0x88 || attribute.tag <= previous) return `ASDU element ${hex(attribute.tag)} is not an ASDU attribute, or is repeated or out of order`
+                previous = attribute.tag
+                const attributeForm: string | undefined = longForm(attribute, 'ASDU attribute')
+                if (attributeForm) return attributeForm
+                const width: number | undefined = IEC61850SampledValues.#ASDU_WIDTHS.get(attribute.tag)
+                if (width !== undefined && attribute.value.length !== width) return `ASDU element ${hex(attribute.tag)} has ${attribute.value.length} content octets, not ${width}`
+            }
+        }
+        return undefined
+    }
+
+    /**
+     * The text of a VisibleString attribute. An octet above 0x7f is no VisibleString character; it is kept
+     * (latin1, which encode writes back as the same octet) rather than losing its top bit, and recorded
+     * @param content
+     * @param path
+     */
+    #visibleString(content: Buffer, path: string): string {
+        const invalid: number = content.findIndex((octet: number): boolean => octet > 0x7f)
+        if (invalid >= 0) this.recordError(path, `Octet 0x${content[invalid].toString(16)} at ${invalid} is not a VisibleString character`, 'warning')
+        return content.toString('latin1')
+    }
 
     /**
      * True when decode preserved an unparsed raw svPdu region and the caller has not
@@ -141,7 +200,7 @@ export class IEC61850SampledValues extends BaseHeader {
                         //node-tlv clips an element that runs past the octets available instead of failing,
                         //so a savPdu truncated by Length decoded with a shortened last field and lost
                         //octets on re-encode. Only BER that fills Length exactly is parsed into fields.
-                        const malformed: string | undefined = MalformedBER(buffer)
+                        const malformed: string | undefined = MalformedBER(buffer) ?? IEC61850SampledValues.#unexpectedElement(buffer)
                         if (malformed) throw new Error(malformed)
                         this.TLVInstance = svPduTLV
                         this.TLVChild = this.TLVInstance.getChild()
@@ -268,14 +327,14 @@ export class IEC61850SampledValues extends BaseHeader {
                                 //svID
                                 const svIDTLV: TLV | undefined = ASDUAttributeTLVs.find((tlv: TLV): boolean => tlv.getTag('number') === 0x80)
                                 if (svIDTLV) {
-                                    svID = svIDTLV.getValue('buffer').toString('ascii')
+                                    svID = this.#visibleString(svIDTLV.getValue('buffer'), `${errorNodePath}.svID`)
                                 } else {
                                     this.recordError(errorNodePath, 'svID Not Found')
                                 }
                                 //dataSet (optional)
                                 const dataSetTLV: TLV | undefined = ASDUAttributeTLVs.find((tlv: TLV): boolean => tlv.getTag('number') === 0x81)
                                 if (dataSetTLV) {
-                                    dataSet = dataSetTLV.getValue('buffer').toString('ascii')
+                                    dataSet = this.#visibleString(dataSetTLV.getValue('buffer'), `${errorNodePath}.dataSet`)
                                 }
                                 //smpCnt
                                 const smpCntTLV: TLV | undefined = ASDUAttributeTLVs.find((tlv: TLV): boolean => tlv.getTag('number') === 0x82)

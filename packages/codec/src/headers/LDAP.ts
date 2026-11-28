@@ -2,9 +2,13 @@ import {BaseHeader} from '../abstracts/BaseHeader'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {EncodeBERElement, MinimalBERLengthOctets} from '../lib/BERElement'
 
-/** One parsed BER TLV within a buffer: its tag byte, where its content starts, its length, and the offset just past it. */
-type BerTLV = {tag: number, contentStart: number, contentLen: number, next: number}
+/**
+ * One parsed BER TLV within a buffer: its tag byte, where its content starts, its length (clamped to the
+ * buffer), the offset just past it, and the length it declared.
+ */
+type BerTLV = {tag: number, contentStart: number, contentLen: number, next: number, declaredLen: number}
 
 /**
  * LDAP — Lightweight Directory Access Protocol (RFC 4511), over TCP port 389. Each LDAPMessage is a
@@ -16,13 +20,14 @@ type BerTLV = {tag: number, contentStart: number, contentLen: number, next: numb
  * Minimal slice (byte-perfect): the outer SEQUENCE and its length are decoded, the messageID INTEGER is
  * decoded as a signed integer, and the protocolOp is split into its TAG (one byte, e.g. 0x60) plus its
  * BODY — the protocolOp length/content and any trailing controls — kept verbatim as `protocolOpData`
- * hex. Re-encode rebuilds the SEQUENCE with minimal-definite lengths, re-emits the messageID with
- * minimal two's-complement BER, and appends the protocolOp tag + verbatim body. So any operation
+ * hex. Re-encode rebuilds the SEQUENCE and re-emits the messageID with minimal two's-complement BER, and
+ * appends the protocolOp tag + verbatim body. So any operation
  * round-trips exactly without a per-op encoder. Full BER structuring of each operation (bind DN/auth,
  * search filter/attributes, result codes …) is a later, separate slice.
  *
- * Non-minimal BER lengths (long-form where short-form would do) regularize to minimal form on re-encode,
- * exactly like SNMP — standard LDAP servers emit minimal lengths, so real traffic is byte-perfect.
+ * A long-form length where the short form would do (Active Directory writes every message as 30 84 …)
+ * is kept as the length-octet count in the hidden `encoding`, so it re-encodes as captured. A message these fields cannot hold (cut short, an inconsistent length, a non-minimal messageID, no
+ * protocolOp) records a decode error instead, and the codec keeps it as raw.
  */
 export class LDAP extends BaseHeader {
 
@@ -36,7 +41,7 @@ export class LDAP extends BaseHeader {
 
     /** Read one TLV at `pos`; defensive against truncation (always advances, clamps to buffer). */
     static #readTLV(buf: Buffer, pos: number): BerTLV {
-        if (pos >= buf.length) return {tag: 0, contentStart: pos, contentLen: 0, next: pos + 1}
+        if (pos >= buf.length) return {tag: 0, contentStart: pos, contentLen: 0, next: pos + 1, declaredLen: 0}
         const tag: number = buf[pos]
         let p: number = pos + 1
         let len: number = p < buf.length ? buf[p] : 0
@@ -52,7 +57,37 @@ export class LDAP extends BaseHeader {
         const contentStart: number = p
         //Clamp the content to what is actually present so a lying length cannot read out of bounds.
         const contentLen: number = Math.min(len, Math.max(0, buf.length - contentStart))
-        return {tag: tag, contentStart: contentStart, contentLen: contentLen, next: contentStart + contentLen}
+        return {tag: tag, contentStart: contentStart, contentLen: contentLen, next: contentStart + contentLen, declaredLen: len}
+    }
+
+    /**
+     * Why the TLV read at `pos` (`tlv`) cannot re-encode as captured inside a parent ending at `end`, or
+     * undefined when it can. Encode writes a one-octet tag, a definite length and the content, so a missing
+     * TLV, another tag than `tag`, an indefinite or cut-short length field and content running past the
+     * parent all come back different. (A non-minimal length is BER and regularizes.)
+     * @param buf
+     * @param tlv
+     * @param pos
+     * @param end
+     * @param what the element, as the message names it
+     * @param tag the tag the element must have
+     */
+    static #tlvProblem(buf: Buffer, tlv: BerTLV, pos: number, end: number, what: string, tag: number): string | undefined {
+        if (pos >= end) return `Missing ${what}`
+        if (tlv.tag !== tag) return `Invalid ${what} tag 0x${tlv.tag.toString(16).padStart(2, '0')}, expected 0x${tag.toString(16).padStart(2, '0')}`
+        if (pos + 1 >= end) return `Truncated ${what}: no length octets`
+        if (buf[pos + 1] === 0x80) return `Unsupported indefinite length of ${what}`
+        if (tlv.contentStart > end) return `Truncated ${what}: length octets cut short`
+        if (tlv.contentStart + tlv.declaredLen > end) return `Truncated ${what}: ${tlv.declaredLen} octets declared, ${end - tlv.contentStart} present`
+        return undefined
+    }
+
+    /** Why an INTEGER content does not re-encode as captured (#intToBer writes the minimal form), or undefined. */
+    static #intProblem(content: Buffer, what: string): string | undefined {
+        if (LDAP.#intToBer(LDAP.#berInt(content)).equals(content)) return undefined
+        if (!content.length) return `Empty ${what} INTEGER`
+        if (content.length > 1 && ((content[0] === 0x00 && !(content[1] & 0x80)) || (content[0] === 0xff && content[1] & 0x80))) return `${what} INTEGER is not in minimal form`
+        return `${what} INTEGER exceeds the range of a number`
     }
 
     /** Decode a BER INTEGER content (big-endian two's-complement, signed). */
@@ -82,23 +117,6 @@ export class LDAP extends BaseHeader {
             if (!(bytes[0] & 0x80)) bytes.unshift(0xff)
         }
         return Buffer.from(bytes)
-    }
-
-    /** Encode a definite length in minimal form (short form < 128, else long form). */
-    static #encodeLength(length: number): Buffer {
-        if (length < 0x80) return Buffer.from([length])
-        const bytes: number[] = []
-        let v: number = length
-        while (v > 0) {
-            bytes.unshift(v & 0xff)
-            v = Math.floor(v / 256)
-        }
-        return Buffer.from([0x80 | bytes.length, ...bytes])
-    }
-
-    /** Build a complete TLV: tag + minimal length + content. */
-    static #tlv(tag: number, content: Buffer): Buffer {
-        return Buffer.concat([Buffer.from([tag]), this.#encodeLength(content.length), content])
     }
 
     /**
@@ -147,15 +165,44 @@ export class LDAP extends BaseHeader {
                         const peek: Buffer = this.readBytes(0, available < 8 ? available : 8, true)
                         const declaredTotal: number = LDAP.#outerMessageLength(peek)
                         const total: number = Math.min(declaredTotal > 0 ? declaredTotal : available, available)
+                        //Encode rebuilds the SEQUENCE and the messageID from the fields, so a message cut
+                        //short, an inconsistent length or a non-minimal messageID cannot come back: it is
+                        //recorded (the first reason only), and the codec keeps it as raw.
+                        const whole: Buffer = this.readBytes(0, available, true)
+                        let problem: string | undefined = LDAP.#tlvProblem(whole, LDAP.#readTLV(whole, 0), 0, available, 'LDAP message', 0x30)
+                        let problemPath: string = ''
                         const buf: Buffer = this.readBytes(0, total > 0 ? total : 0)
                         const message: BerTLV = LDAP.#readTLV(buf, 0)
                         let p: number = message.contentStart
                         const messageIdTLV: BerTLV = LDAP.#readTLV(buf, p)
-                        this.instance.messageID.setValue(LDAP.#berInt(buf.subarray(messageIdTLV.contentStart, messageIdTLV.next)))
+                        const messageIdContent: Buffer = buf.subarray(messageIdTLV.contentStart, messageIdTLV.next)
+                        if (!problem) {
+                            problemPath = this.instance.messageID.getPath()
+                            problem = LDAP.#tlvProblem(buf, messageIdTLV, p, message.next, 'messageID', 0x02) ?? LDAP.#intProblem(messageIdContent, 'messageID')
+                        }
+                        this.instance.messageID.setValue(LDAP.#berInt(messageIdContent))
+                        //A long-form length where the short one would do is legal BER (Active Directory writes
+                        //every LDAPMessage as 30 84 …): keep how many length octets the SEQUENCE and the
+                        //messageID used, so encode writes them back.
+                        const lengthOctets: number = message.contentStart - 1
+                        const messageIdLengthOctets: number = messageIdTLV.contentStart - p - 1
+                        const encoding: {lengthOctets?: number, messageIdLengthOctets?: number} = {}
+                        if (lengthOctets !== MinimalBERLengthOctets(message.contentLen)) encoding.lengthOctets = lengthOctets
+                        if (messageIdLengthOctets !== MinimalBERLengthOctets(messageIdTLV.contentLen)) encoding.messageIdLengthOctets = messageIdLengthOctets
+                        if (!problem && (lengthOctets > 5 || messageIdLengthOctets > 5)) {
+                            problemPath = lengthOctets > 5 ? '' : this.instance.messageID.getPath()
+                            problem = `Length of ${lengthOctets > 5 ? lengthOctets : messageIdLengthOctets} octets is longer than encode writes (5 at most)`
+                        }
+                        if (Object.keys(encoding).length) this.instance.encoding.setValue(encoding)
                         p = messageIdTLV.next
                         //protocolOp: its TAG is one byte (e.g. 0x60 bindRequest); its BODY — the op's own
                         //length/content plus any trailing controls, all the way to the end of the outer
                         //SEQUENCE — is kept verbatim so any operation round-trips without a per-op encoder.
+                        if (!problem && p >= message.next) {
+                            problemPath = this.instance.protocolOpTag.getPath()
+                            problem = 'Missing protocolOp'
+                        }
+                        if (problem) this.recordError(problemPath, problem)
                         if (p >= message.next) return
                         this.instance.protocolOpTag.setValue(buf[p])
                         this.instance.protocolOpData.setValue(buf.subarray(p + 1, message.next).toString('hex'))
@@ -168,10 +215,10 @@ export class LDAP extends BaseHeader {
                             Buffer.from([protocolOpTag & 0xff]),
                             Buffer.from(protocolOpData, 'hex')
                         ])
-                        const message: Buffer = LDAP.#tlv(0x30, Buffer.concat([
-                            LDAP.#tlv(0x02, LDAP.#intToBer(messageID)),
+                        const message: Buffer = EncodeBERElement(0x30, Buffer.concat([
+                            EncodeBERElement(0x02, LDAP.#intToBer(messageID), this.instance.encoding.messageIdLengthOctets.getValue()),
                             protocolOp
-                        ]))
+                        ]), this.instance.encoding.lengthOctets.getValue())
                         this.writeBytes(0, message)
                     }
                 },
@@ -180,7 +227,18 @@ export class LDAP extends BaseHeader {
                 //0x68 addRequest, 0x69 addResponse, 0x4a delRequest, 0x42 unbindRequest, 0x73 extendedReq …
                 protocolOpTag: {type: 'integer', label: 'Protocol Op Tag', minimum: 0, maximum: 255, default: 0x60},
                 //The protocolOp body (op length/content + any controls) kept verbatim as hex — see decode.
-                protocolOpData: {type: 'string', label: 'Protocol Op Data', contentEncoding: StringContentEncodingEnum.HEX}
+                protocolOpData: {type: 'string', label: 'Protocol Op Data', contentEncoding: StringContentEncodingEnum.HEX},
+                //How many length octets the SEQUENCE and the messageID used, when not the minimal count (see
+                //decode); encode uses them while the content still fits. No codec of its own.
+                encoding: {
+                    type: 'object',
+                    label: 'Encoding',
+                    hidden: true,
+                    properties: {
+                        lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets', hidden: true},
+                        messageIdLengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'messageID Length Octets', hidden: true}
+                    }
+                }
             }
         }
     }

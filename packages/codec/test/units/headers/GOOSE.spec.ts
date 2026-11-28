@@ -221,10 +221,11 @@ test('BUG5 GOOSE allData wire INTEGER encodings: sign byte kept, fixed width pre
     await AssertRoundTrip(GooseFrameWithAllData('850200c8' + '860100' + '860200c8' + '8603010000' + '8503fe7960' + '86020005' + '850500000000c8' + '850400000002'))
 })
 
-test('BUG5 GOOSE allData empty / over-wide INTEGERs are kept and reported, not dropped', async (): Promise<void> => {
-    const goose: CodecDecodeResult = Layer(await AssertDecodeSurvives(GooseFrameWithAllData('8500' + '86050100000000')), 'goose')
+test('BUG5 GOOSE allData empty / over-wide INTEGERs are kept, reported and re-encoded as captured', async (): Promise<void> => {
+    const goose: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithAllData('8500' + '86050100000000')), 'goose')
     assert.deepStrictEqual((goose.data as any).goosePdu.allData, [
-        {dataType: 'INT8', value: 0},
+        //The empty content is kept (hidden) and written back while the value stays 0
+        {dataType: 'INT8', value: 0, encoding: {content: ''}},
         {dataType: 'INT32U', value: 4294967296}
     ])
     assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu.allData[0]' && e.message.includes('Empty INTEGER')), JSON.stringify(goose.errors))
@@ -255,21 +256,22 @@ test('BUG6 GOOSE allData Quality bit strings must keep every bit through encode 
     }
 })
 
-test('BUG6 GOOSE allData wire BIT STRINGs of any length are kept, empty is reported', async (): Promise<void> => {
-    const goose: CodecDecodeResult = Layer(await AssertDecodeSurvives(GooseFrameWithAllData(
+test('BUG6 GOOSE allData wire BIT STRINGs of any length are kept and re-encoded as captured, empty is reported', async (): Promise<void> => {
+    const goose: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithAllData(
         '840103' + '84020340' + '8403030000' + '840400000001' + '8400'
     )), 'goose')
     assert.deepStrictEqual((goose.data as any).goosePdu.allData, [
-        {dataType: 'CODED-ENUM', value: 3},
+        //Encode writes a CODED-ENUM in 2 octets: the 1-octet and empty contents are kept (hidden)
+        {dataType: 'CODED-ENUM', value: 3, encoding: {content: '03'}},
         {dataType: 'CODED-ENUM', value: 0x0340},
         {dataType: 'Quality', value: '000000110000000000000000'},
         {dataType: 'Quality', value: '0'.repeat(31) + '1'},
-        {dataType: 'CODED-ENUM', value: 0}
+        {dataType: 'CODED-ENUM', value: 0, encoding: {content: ''}}
     ])
     const allDataErrors = goose.errors.filter((e): boolean => e.path.startsWith('goosePdu.allData'))
-    assert.strictEqual(allDataErrors.length, 1, JSON.stringify(allDataErrors))
-    assert.strictEqual(allDataErrors[0].path, 'goosePdu.allData[4]')
-    assert.ok(allDataErrors[0].message.includes('Empty BIT STRING'))
+    assert.deepStrictEqual(allDataErrors.map((e): string => e.path), ['goosePdu.allData[0]', 'goosePdu.allData[4]'], JSON.stringify(allDataErrors))
+    assert.ok(allDataErrors[0].message.includes('1 octet'))
+    assert.ok(allDataErrors[1].message.includes('Empty BIT STRING'))
     //Canonical-width items are byte-perfect through decode -> encode.
     await AssertRoundTrip(GooseFrameWithAllData('84020340' + '8403030000' + '840400000001' + '84028000'))
 })
@@ -531,4 +533,46 @@ test('GOOSE Unknown items can be edited as hex; an invalid tag or value fails va
     await assert.rejects(codec.encode(decoded), (error: any): boolean => error.path === 'goosePdu.allData[0].value' && /format "hex"/.test(error.message))
     goose.goosePdu.allData = [{dataType: 'Unknown', tag: 'zz', value: '00'}]
     await assert.rejects(codec.encode(decoded), /pattern/, 'a malformed tag fails the schema pattern')
+})
+
+// BER TRUE is any non-zero octet (DER writes FF): simulation and ndsCom sent as FF decode as true and
+// re-encode as captured; edited to false they write 00.
+test('GOOSE simulation / ndsCom TRUE as FF decode as true and re-encode as captured', async (): Promise<void> => {
+    const hex: string = LoadPacket('goose/baseline').buffer.toString('hex')
+    assert.strictEqual(hex.split('870100').length, 2)
+    assert.strictEqual(hex.split('890100').length, 2)
+    const frame: Buffer = Buffer.from(hex.replace('870100', '8701ff').replace('890100', '8901ff'), 'hex')
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(frame)
+    const goosePdu: any = (Layer(decoded, 'goose').data as any).goosePdu
+    assert.strictEqual(goosePdu.simulation, true)
+    assert.strictEqual(goosePdu.ndsCom, true)
+    assert.deepStrictEqual(Layer(decoded, 'goose').errors, [])
+    goosePdu.simulation = false
+    const edited: string = Buffer.from((await codec.encode(decoded)).packet).toString('hex')
+    assert.ok(edited.includes('870100') && edited.includes('8901ff'), edited)
+})
+
+// Items are written as given: an OCTET STRING over 20 octets, a VisibleString over 35 characters (Ed2
+// VisString255), empty ones and an empty allData all re-encode as captured instead of being cut or dropped.
+test('GOOSE long, empty and absent-content items re-encode as captured', async (): Promise<void> => {
+    const octets: string = 'ab'.repeat(30)
+    const visible: string = Buffer.from('v'.repeat(80), 'latin1').toString('hex')
+    const goose: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithAllData(`891e${octets}8a50${visible}89008a00`)), 'goose')
+    assert.deepStrictEqual((goose.data as any).goosePdu.allData, [
+        {dataType: 'OCTET-STRING', value: octets},
+        {dataType: 'VISIBLE-STRING', value: 'v'.repeat(80)},
+        {dataType: 'OCTET-STRING', value: ''},
+        {dataType: 'VISIBLE-STRING', value: ''}
+    ])
+    assert.deepStrictEqual((Layer(await AssertRoundTrip(GooseFrameWithAllData('')), 'goose').data as any).goosePdu.allData, [])
+})
+
+// Encode writes the goosePdu tag [APPLICATION 1] (61): a goosePdu under another tag is kept raw.
+test('GOOSE whose goosePdu tag is not 61 keeps it raw and re-encodes as captured', async (): Promise<void> => {
+    const frame: Buffer = Buffer.from(LoadPacket('goose/baseline').buffer)
+    assert.strictEqual(frame[22], 0x61)
+    frame[22] = 0x62
+    const goose: CodecDecodeResult = Layer(await AssertRoundTrip(frame), 'goose')
+    assert.strictEqual((goose.data as any).goosePdu.raw, frame.subarray(22).toString('hex'))
+    assert.ok(goose.errors.some((error): boolean => error.message.includes('the goosePdu tag is 62, not 61')), JSON.stringify(goose.errors))
 })

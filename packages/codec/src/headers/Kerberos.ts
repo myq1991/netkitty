@@ -7,8 +7,11 @@ import {BufferToUInt32} from '../helper/BufferToNumber'
 import {UInt32ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
-/** One parsed BER TLV: its tag byte, where its content starts, its length, and the offset just past it. */
-type BerTLV = {tag: number, contentStart: number, contentLen: number, next: number}
+/**
+ * One parsed BER TLV: its tag byte, where its content starts, its length (clamped to the buffer), the
+ * offset just past it, the length it declared, and the octets its length field takes.
+ */
+type BerTLV = {tag: number, contentStart: number, contentLen: number, next: number, declaredLen: number, lengthOctets: number}
 
 /**
  * The set of Kerberos v5 application tags (RFC 4120 §5.4/5.5/5.9): AS-REQ [APPLICATION 10] = 0x6a,
@@ -30,13 +33,19 @@ const KERBEROS_APP_TAGS: ReadonlySet<number> = new Set([0x6a, 0x6b, 0x6c, 0x6d, 
  *
  * Byte-perfect strategy (minimal slice): structure the application tag (msgType) + the message's BER
  * length, and keep the body verbatim as `body` hex, bounded by the decoded BER length. The BER length is
- * re-derived in minimal definite form on encode (matching what KDCs emit), and the TCP recordLength is
- * honored when supplied else derived as the encoded message length. Parsing the KDC-REQ / KDC-REP /
- * KRB-ERROR body (pvno, padata, req-body, etc.) is a later enrichment.
+ * re-derived in minimal definite form on encode (matching what KDCs emit, DER), and the TCP recordLength
+ * is honored when supplied else derived as the encoded message length. A message cut short, or with a
+ * length encode would not write, records a decode error, and the codec keeps it as raw. Parsing the
+ * KDC-REQ / KDC-REP / KRB-ERROR body (pvno, padata, req-body, etc.) is a later enrichment.
  */
 export class Kerberos extends BaseHeader {
 
     static #schemaCache: ProtocolJSONSchema | undefined
+
+    //The KDC-REQ body (RFC 4120 §5.4.1) an AS-REQ encodes when its body is left out, in DER: pvno 5,
+    //msg-type 10, req-body {kdc-options 0, cname user, realm EXAMPLE.COM, sname krbtgt/EXAMPLE.COM, till
+    //20370913024805Z, nonce 0, etype aes256-cts-hmac-sha1-96}
+    static readonly #DEFAULT_AS_REQ_BODY: string = '307aa103020105a20302010aa46e306ca00703050000000000a111300fa003020101a10830061b0475736572a20d1b0b4558414d504c452e434f4da320301ea003020102a11730151b066b72627467741b0b4558414d504c452e434f4da511180f32303337303931333032343830355aa703020100a8053003020112'
 
     public get SCHEMA(): ProtocolJSONSchema {
         return (Kerberos.#schemaCache ??= Kerberos.#buildSchema())
@@ -46,13 +55,15 @@ export class Kerberos extends BaseHeader {
 
     /** Read one TLV at `pos`; defensive against truncation (always advances, clamps to buffer). */
     static #readTLV(buf: Buffer, pos: number): BerTLV {
-        if (pos >= buf.length) return {tag: 0, contentStart: pos, contentLen: 0, next: pos + 1}
+        if (pos >= buf.length) return {tag: 0, contentStart: pos, contentLen: 0, next: pos + 1, declaredLen: 0, lengthOctets: 0}
         const tag: number = buf[pos]
         let p: number = pos + 1
         let len: number = p < buf.length ? buf[p] : 0
+        let lengthOctets: number = 1
         p += 1
         if (len & 0x80) {
             const lengthBytes: number = len & 0x7f
+            lengthOctets += lengthBytes
             len = 0
             for (let i: number = 0; i < lengthBytes; i++) {
                 len = len * 256 + (p < buf.length ? buf[p] : 0)
@@ -62,7 +73,24 @@ export class Kerberos extends BaseHeader {
         const contentStart: number = p
         //Clamp the content to what is actually present so a lying length cannot read out of bounds.
         const contentLen: number = Math.min(len, Math.max(0, buf.length - contentStart))
-        return {tag: tag, contentStart: contentStart, contentLen: contentLen, next: contentStart + contentLen}
+        return {tag: tag, contentStart: contentStart, contentLen: contentLen, next: contentStart + contentLen, declaredLen: len, lengthOctets: lengthOctets}
+    }
+
+    /**
+     * Why the message `tlv` read off the octets present (`buf`) cannot re-encode as captured, or undefined
+     * when it can. Encode writes the minimal definite length (DER, RFC 4120 §5.1.1) and the body, so an
+     * indefinite, cut-short or non-minimal length and a body shorter than declared all come back different.
+     * @param buf
+     * @param tlv
+     */
+    static #lengthProblem(buf: Buffer, tlv: BerTLV): string | undefined {
+        if (buf.length < 2) return 'Truncated Kerberos message: no length octets'
+        if (buf[1] === 0x80) return 'Unsupported indefinite length of the Kerberos message'
+        if (tlv.contentStart > buf.length) return 'Truncated Kerberos message: length octets cut short'
+        if (tlv.contentStart + tlv.declaredLen > buf.length) return `Truncated Kerberos message: ${tlv.declaredLen} octets declared, ${buf.length - tlv.contentStart} present`
+        const minimal: number = Kerberos.#encodeLength(tlv.declaredLen).length
+        if (tlv.lengthOctets !== minimal) return `Non-minimal length of the Kerberos message: ${tlv.lengthOctets} length octets where ${minimal} do`
+        return undefined
     }
 
     /** Encode a definite length in minimal form (short form < 128, else long form). */
@@ -141,29 +169,20 @@ export class Kerberos extends BaseHeader {
                         const messageOffset: number = this.#messageOffset()
                         const available: number = this.packet.length - this.startPos - messageOffset
                         if (available <= 0) return
-                        //Read enough to cover the tag + BER length header, then the whole message so
-                        //headerLength/endPos span exactly this Kerberos message (the TCP prefix included).
-                        const headerPeek: number = available < 6 ? available : 6
-                        const peek: Buffer = this.readBytes(messageOffset, headerPeek, true)
-                        this.instance.msgType.setValue(peek.length > 0 ? peek[0] : 0)
-                        //Parse the BER length from the peek (unclamped — the peek is only the header, so
-                        //#readTLV's content clamp would wrongly cap the total message length).
-                        let lp: number = 1
-                        let declaredLength: number = lp < peek.length ? peek[lp] : 0
-                        lp += 1
-                        if (declaredLength & 0x80) {
-                            const lengthBytes: number = declaredLength & 0x7f
-                            declaredLength = 0
-                            for (let i: number = 0; i < lengthBytes; i++) {
-                                declaredLength = declaredLength * 256 + (lp < peek.length ? peek[lp] : 0)
-                                lp += 1
-                            }
-                        }
-                        const total: number = Math.min(lp + declaredLength, available)
+                        //Read the tag + BER length header off the octets present (the length unclamped),
+                        //then the whole message so headerLength/endPos span exactly this Kerberos message
+                        //(the TCP prefix included).
+                        const present: Buffer = this.readBytes(messageOffset, available, true)
+                        this.instance.msgType.setValue(present[0])
+                        const header: BerTLV = Kerberos.#readTLV(present, 0)
+                        const total: number = Math.min(header.contentStart + header.declaredLen, available)
                         //Read the full message (non-dry-run) to set headerLength; then split off the body.
                         const message: Buffer = this.readBytes(messageOffset, total > 0 ? total : 0)
                         const tlv: BerTLV = Kerberos.#readTLV(message, 0)
                         this.instance.body.setValue(BufferToHex(message.subarray(tlv.contentStart, tlv.next)))
+                        //A message the length and body cannot re-encode as captured is kept as raw by the codec
+                        const problem: string | undefined = Kerberos.#lengthProblem(present, header)
+                        if (problem) this.recordError(this.instance.body.getPath(), problem)
                     },
                     encode: function (this: Kerberos): void {
                         const messageOffset: number = this.#messageOffset()
@@ -177,7 +196,11 @@ export class Kerberos extends BaseHeader {
                             msgType = 0
                         }
                         this.instance.msgType.setValue(msgType)
-                        const body: Buffer = HexToBuffer(this.instance.body.getValue(''))
+                        //Left out, an AS-REQ body is a well-formed KDC-REQ, so a layer built from defaults is a
+                        //message a dissector reads. An encode-time default rather than a schema one: it would
+                        //otherwise come with every other message type too. Decode always sets the body.
+                        const bodyHex: string = this.instance.body.isUndefined() && msgType === 0x6a ? Kerberos.#DEFAULT_AS_REQ_BODY : this.instance.body.getValue('')
+                        const body: Buffer = HexToBuffer(bodyHex)
                         const message: Buffer = Buffer.concat([
                             Buffer.from([msgType]),
                             Kerberos.#encodeLength(body.length),

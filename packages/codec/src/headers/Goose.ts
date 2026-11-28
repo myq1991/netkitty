@@ -292,7 +292,9 @@ export class Goose extends BaseHeader {
                     //runs past its parent, none is unreadable) and its elements are goosePdu fields in
                     //order, each once. Otherwise the whole region up to Length stays raw (its own end is
                     //as unreliable as the rest) and re-emits as captured.
-                    const malformed: string | undefined = pdu && pdu.constructed ? MalformedBER(region.subarray(0, pdu.end)) ?? Goose.#unexpectedField(ReadBERElements(pdu.value)) : undefined
+                    //Encode writes the goosePdu tag [APPLICATION 1] (61) whatever was captured, so another tag stays raw too.
+                    const wrongTag: string | undefined = pdu && pdu.constructed && pdu.tag !== 0x61 ? `the goosePdu tag is ${pdu.tag.toString(16).padStart(2, '0')}, not 61` : undefined
+                    const malformed: string | undefined = pdu && pdu.constructed ? wrongTag ?? MalformedBER(region.subarray(0, pdu.end)) ?? Goose.#unexpectedField(ReadBERElements(pdu.value)) : undefined
                     if (malformed) this.recordError(this.instance.goosePdu.getPath(), `Malformed goosePdu, kept as raw: ${malformed}`)
                     this.#elements = pdu && pdu.constructed && !malformed ? ReadBERElements(pdu.value) : []
                     //Otherwise consume exactly the goosePdu element's own span (tag + length + value).
@@ -339,8 +341,7 @@ export class Goose extends BaseHeader {
                         decode: (): void => {
                             const gocbRefElement: BERElement | undefined = this.#findElement(0x80)
                             if (!gocbRefElement) return this.recordError(this.instance.goosePdu.gocbRef.getPath(), 'Not Found')
-                            this.instance.goosePdu.gocbRef.setValue(gocbRefElement.value.toString('ascii'))
-                            this.#recordFieldEncoding('gocbRef', gocbRefElement)
+                            this.#decodeVisibleStringField('gocbRef', gocbRefElement, 129)
                         },
                         encode: (): void => {
                             const gocbRefValue: string = this.instance.goosePdu.gocbRef.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -379,8 +380,7 @@ export class Goose extends BaseHeader {
                         decode: (): void => {
                             const datSetElement: BERElement | undefined = this.#findElement(0x82)
                             if (!datSetElement) return this.recordError(this.instance.goosePdu.datSet.getPath(), 'Not Found')
-                            this.instance.goosePdu.datSet.setValue(datSetElement.value.toString('ascii'))
-                            this.#recordFieldEncoding('datSet', datSetElement)
+                            this.#decodeVisibleStringField('datSet', datSetElement, 129)
                         },
                         encode: (): void => {
                             const datSetValue: string = this.instance.goosePdu.datSet.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -401,8 +401,7 @@ export class Goose extends BaseHeader {
                         decode: (): void => {
                             const goIDElement: BERElement | undefined = this.#findElement(0x83)
                             if (!goIDElement) return this.recordError(this.instance.goosePdu.goID.getPath(), 'Not Found')
-                            this.instance.goosePdu.goID.setValue(goIDElement.value.toString('ascii'))
-                            this.#recordFieldEncoding('goID', goIDElement)
+                            this.#decodeVisibleStringField('goID', goIDElement, 65)
                         },
                         encode: (): void => {
                             const goIDValue: string = this.instance.goosePdu.goID.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
@@ -422,6 +421,8 @@ export class Goose extends BaseHeader {
                         decode: (): void => {
                             const tElement: BERElement | undefined = this.#findElement(0x84)
                             if (!tElement || !tElement.value.length) return this.recordError(this.instance.goosePdu.t.getPath(), 'Not Found')
+                            //Encode writes the 8 octets of a UtcTime
+                            if (tElement.value.length !== 8) this.recordError(this.instance.goosePdu.t.getPath(), 'This UtcTime shall have a size of 8 octets')
                             this.instance.goosePdu.t.setValue(BigInt(`0x${tElement.value.toString('hex')}`).toString())
                             this.#recordFieldEncoding('t', tElement)
                         },
@@ -478,15 +479,19 @@ export class Goose extends BaseHeader {
                         decode: (): void => {
                             const simulationElement: BERElement | undefined = this.#findElement(0x87)
                             if (!simulationElement || !simulationElement.value.length) return this.recordError(this.instance.goosePdu.simulation.getPath(), 'Not Found')
-                            const simulationNum: number = parseInt(simulationElement.value.toString('hex'), 16)
-                            if (simulationNum > 1) this.recordError(this.instance.goosePdu.simulation.getPath(), 'This Boolean shall have a range of TRUE, FALSE')
+                            //BER TRUE is any non-zero octet (DER writes FF): one encode does not write itself (01) is kept
+                            const simulationNum: number = simulationElement.value.some((octet: number): boolean => octet !== 0) ? 1 : 0
+                            if (simulationElement.value.length !== 1) this.recordError(this.instance.goosePdu.simulation.getPath(), 'This Boolean shall have a size of 1 octet')
                             this.instance.goosePdu.simulation.setValue(!!simulationNum)
-                            this.#recordFieldEncoding('simulation', simulationElement)
+                            this.#recordFieldEncoding('simulation', simulationElement, undefined, simulationElement.value.length === 1 && simulationElement.value[0] === simulationNum ? undefined : simulationElement.value.toString('hex'))
                         },
                         encode: (): void => {
                             const simulationValue: boolean | undefined = this.instance.goosePdu.simulation.getValue(undefined, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             if (simulationValue === undefined) return
-                            this.#encodeField('simulation', 0x87, Buffer.from([simulationValue ? 1 : 0]))
+                            //The captured content (TRUE as FF, say) goes out as captured while it still holds the value
+                            const captured: string | undefined = this.#fieldEncoding('simulation').content
+                            const capturedContent: Buffer | undefined = typeof captured === 'string' ? Buffer.from(captured, 'hex') : undefined
+                            this.#encodeField('simulation', 0x87, capturedContent && capturedContent.some((octet: number): boolean => octet !== 0) === simulationValue ? capturedContent : Buffer.from([simulationValue ? 1 : 0]))
                         }
                     },
                     confRev: {
@@ -511,15 +516,19 @@ export class Goose extends BaseHeader {
                         decode: (): void => {
                             const ndsComElement: BERElement | undefined = this.#findElement(0x89)
                             if (!ndsComElement || !ndsComElement.value.length) return this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'Not Found')
-                            const ndsComNum: number = parseInt(ndsComElement.value.toString('hex'), 16)
-                            if (ndsComNum > 1) this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'This Boolean shall have a range of TRUE, FALSE')
+                            //BER TRUE is any non-zero octet (DER writes FF): one encode does not write itself (01) is kept
+                            const ndsComNum: number = ndsComElement.value.some((octet: number): boolean => octet !== 0) ? 1 : 0
+                            if (ndsComElement.value.length !== 1) this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'This Boolean shall have a size of 1 octet')
                             this.instance.goosePdu.ndsCom.setValue(!!ndsComNum)
-                            this.#recordFieldEncoding('ndsCom', ndsComElement)
+                            this.#recordFieldEncoding('ndsCom', ndsComElement, undefined, ndsComElement.value.length === 1 && ndsComElement.value[0] === ndsComNum ? undefined : ndsComElement.value.toString('hex'))
                         },
                         encode: (): void => {
                             const ndsComValue: boolean | undefined = this.instance.goosePdu.ndsCom.getValue(undefined, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             if (ndsComValue === undefined) return
-                            this.#encodeField('ndsCom', 0x89, Buffer.from([ndsComValue ? 1 : 0]))
+                            //The captured content (TRUE as FF, say) goes out as captured while it still holds the value
+                            const captured: string | undefined = this.#fieldEncoding('ndsCom').content
+                            const capturedContent: Buffer | undefined = typeof captured === 'string' ? Buffer.from(captured, 'hex') : undefined
+                            this.#encodeField('ndsCom', 0x89, capturedContent && capturedContent.some((octet: number): boolean => octet !== 0) === ndsComValue ? capturedContent : Buffer.from([ndsComValue ? 1 : 0]))
                         }
                     },
                     numDatSetEntries: {
@@ -557,7 +566,7 @@ export class Goose extends BaseHeader {
                                             type: 'boolean',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema()
+                                        encoding: Goose.#encodingSchema(false, true)
                                     }
                                 },
                                 {
@@ -576,7 +585,7 @@ export class Goose extends BaseHeader {
                                             type: 'integer',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema(true)
+                                        encoding: Goose.#encodingSchema(true, true)
                                     }
                                 },
                                 {
@@ -595,7 +604,7 @@ export class Goose extends BaseHeader {
                                             type: 'integer',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema(true)
+                                        encoding: Goose.#encodingSchema(true, true)
                                     }
                                 },
                                 {
@@ -614,7 +623,7 @@ export class Goose extends BaseHeader {
                                             type: 'integer',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema(true)
+                                        encoding: Goose.#encodingSchema(true, true)
                                     }
                                 },
                                 {
@@ -634,7 +643,7 @@ export class Goose extends BaseHeader {
                                             label: 'Value',
                                             contentEncoding: StringContentEncodingEnum.BIGINT
                                         },
-                                        encoding: Goose.#encodingSchema(true)
+                                        encoding: Goose.#encodingSchema(true, true)
                                     }
                                 },
                                 {
@@ -653,7 +662,7 @@ export class Goose extends BaseHeader {
                                             type: 'integer',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema(true)
+                                        encoding: Goose.#encodingSchema(true, true)
                                     }
                                 },
                                 {
@@ -672,7 +681,7 @@ export class Goose extends BaseHeader {
                                             type: 'integer',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema(true)
+                                        encoding: Goose.#encodingSchema(true, true)
                                     }
                                 },
                                 {
@@ -691,7 +700,7 @@ export class Goose extends BaseHeader {
                                             type: 'integer',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema(true)
+                                        encoding: Goose.#encodingSchema(true, true)
                                     }
                                 },
                                 {
@@ -729,7 +738,7 @@ export class Goose extends BaseHeader {
                                             type: 'integer',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema()
+                                        encoding: Goose.#encodingSchema(false, true)
                                     }
                                 },
                                 {
@@ -788,7 +797,7 @@ export class Goose extends BaseHeader {
                                             type: 'string',
                                             label: 'Value'
                                         },
-                                        encoding: Goose.#encodingSchema()
+                                        encoding: Goose.#encodingSchema(false, true)
                                     }
                                 },
                                 {
@@ -885,14 +894,14 @@ export class Goose extends BaseHeader {
                             const allDataElement: BERElement | undefined = this.#findElement(0xAB)
                             if (!allDataElement) return
                             const allData: DataItem[] = this.decodeDataTLVItem(ReadBERElements(allDataElement.value), this.instance.goosePdu.allData.getPath())
-                            if (!allData.length) return
+                            //An empty allData (ab 00) is kept too, so it re-encodes as captured
                             this.instance.goosePdu.allData.setValue(allData)
                             this.#recordFieldEncoding('allData', allDataElement)
                         },
                         encode: (): void => {
                             const allData: DataItem[] = this.instance.goosePdu.allData.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             const dataItemElements: Buffer[] = this.encodeDataTLVItem(allData)
-                            if (dataItemElements.length) this.#encodeField('allData', 0xAB, Buffer.concat(dataItemElements))
+                            if (dataItemElements.length || !this.instance.goosePdu.allData.isUndefined()) this.#encodeField('allData', 0xAB, Buffer.concat(dataItemElements))
                         }
                     },
                     raw: {
@@ -915,9 +924,9 @@ export class Goose extends BaseHeader {
                             t: Goose.#encodingSchema(),
                             stNum: Goose.#encodingSchema(true),
                             sqNum: Goose.#encodingSchema(true),
-                            simulation: Goose.#encodingSchema(),
+                            simulation: Goose.#encodingSchema(false, true),
                             confRev: Goose.#encodingSchema(true),
-                            ndsCom: Goose.#encodingSchema(),
+                            ndsCom: Goose.#encodingSchema(false, true),
                             numDatSetEntries: Goose.#encodingSchema(true),
                             allData: Goose.#encodingSchema()
                         }
@@ -1010,8 +1019,22 @@ export class Goose extends BaseHeader {
      * @param signed
      */
     static #encodeIntegerItem(tag: number, value: bigint, minimalHex: string, encoding: ElementEncoding, signed: boolean): Buffer {
+        //A content kept as captured goes out as captured while it still holds the value
+        const captured: Buffer | undefined = typeof encoding.content === 'string' ? Buffer.from(encoding.content, 'hex') : undefined
+        if (captured && Goose.#integerOf(captured, signed) === value) return EncodeBERElement(tag, captured, encoding.lengthOctets)
         const content: Buffer = Goose.#fixedWidthContent(value, encoding.width, signed) ?? Buffer.from(minimalHex, 'hex')
         return EncodeBERElement(tag, content, encoding.lengthOctets)
+    }
+
+    /**
+     * The value of INTEGER content octets (0 when empty)
+     * @param content
+     * @param signed two's complement
+     */
+    static #integerOf(content: Buffer, signed: boolean): bigint {
+        if (!content.length) return 0n
+        const value: bigint = BigInt(`0x${content.toString('hex')}`)
+        return signed && content[0] & 0x80 ? value - (1n << BigInt(content.length * 8)) : value
     }
 
     /**
@@ -1028,8 +1051,8 @@ export class Goose extends BaseHeader {
      * @param element
      * @param width
      */
-    #recordFieldEncoding(field: string, element: BERElement, width?: number): void {
-        const encoding: ElementEncoding | undefined = Goose.#elementEncoding(element, {width: width})
+    #recordFieldEncoding(field: string, element: BERElement, width?: number, content?: string): void {
+        const encoding: ElementEncoding | undefined = Goose.#elementEncoding(element, {width: width, content: content})
         if (encoding) this.#decodedEncoding[field] = encoding
     }
 
@@ -1049,6 +1072,31 @@ export class Goose extends BaseHeader {
         this.instance.goosePdu[field].setValue(value)
         this.#recordFieldEncoding(field, element, Goose.#integerWidth(BigInt(value), UInt32ToBERBuffer(value), element.value, false))
         return value
+    }
+
+    /**
+     * Decode a VisibleString goosePdu field of at most `maximumSize` octets (encode writes no more)
+     * @param field
+     * @param element
+     * @param maximumSize
+     */
+    #decodeVisibleStringField(field: string, element: BERElement, maximumSize: number): void {
+        const path: string = this.instance.goosePdu[field].getPath()
+        this.instance.goosePdu[field].setValue(this.#visibleString(element.value, path))
+        if (element.value.length > maximumSize) this.recordError(path, `This VisibleString shall have a maximum size of ${maximumSize} octets`)
+        this.#recordFieldEncoding(field, element)
+    }
+
+    /**
+     * The text of a VisibleString content. An octet above 0x7f is no VisibleString character; it is kept
+     * (latin1, which encode writes back as the same octet) rather than losing its top bit, and recorded
+     * @param content
+     * @param path
+     */
+    #visibleString(content: Buffer, path: string): string {
+        const invalid: number = content.findIndex((octet: number): boolean => octet > 0x7f)
+        if (invalid >= 0) this.recordError(path, `Octet 0x${content[invalid].toString(16)} at ${invalid} is not a VisibleString character`, 'warning')
+        return content.toString('latin1')
     }
 
     /**
@@ -1100,22 +1148,32 @@ export class Goose extends BaseHeader {
                         dataType: ItemDataType.Boolean,
                         value: !!parseInt(value.toString('hex'), 16)
                     }
+                    //BER TRUE is any non-zero octet: one encode does not write (01) is kept as captured
+                    if (value.length !== 1 || value[0] > 1) encoding.content = value.toString('hex')
+                    if (value.length !== 1) this.recordError(itemPath, 'BOOLEAN content shall be 1 octet')
                 }
                     break
                 case 0x84: {
                     dataItem = this.decodeBitStringItem(value, itemPath)
+                    //Encode writes a CODED-ENUM in 2 octets: an empty or 1-octet one is kept as captured
+                    if (value.length < 2) encoding.content = value.toString('hex')
                 }
                     break
                 case 0x85: {
                     dataItem = this.decodeSignedIntegerItem(value, itemPath)
                     const intValue: bigint = BigInt(dataItem.value as number | string)
-                    encoding.width = Goose.#integerWidth(intValue, Buffer.from(Int64ToBERHex(intValue), 'hex'), value, true)
+                    const minimal: Buffer = Buffer.from(Int64ToBERHex(intValue), 'hex')
+                    encoding.width = Goose.#integerWidth(intValue, minimal, value, true)
+                    //A content no width reproduces (empty, wider than 9 octets) is kept as captured
+                    if (encoding.width === undefined && !minimal.equals(value)) encoding.content = value.toString('hex')
                 }
                     break
                 case 0x86: {
                     dataItem = this.decodeUnsignedIntegerItem(value, itemPath)
                     const uintValue: bigint = BigInt(dataItem.value as number)
-                    encoding.width = Goose.#integerWidth(uintValue, Buffer.from(UInt64ToBERHex(uintValue), 'hex'), value, false)
+                    const minimal: Buffer = Buffer.from(UInt64ToBERHex(uintValue), 'hex')
+                    encoding.width = Goose.#integerWidth(uintValue, minimal, value, false)
+                    if (encoding.width === undefined && !minimal.equals(value)) encoding.content = value.toString('hex')
                 }
                     break
                 case 0x87: {
@@ -1135,11 +1193,16 @@ export class Goose extends BaseHeader {
                 case 0x8a: {
                     dataItem = {
                         dataType: ItemDataType.VISIBLESTRING,
-                        value: value.toString('ascii')
+                        value: this.#visibleString(value, itemPath)
                     }
                 }
                     break
                 case 0x91: {
+                    //Encode writes the 8 octets of a UtcTime
+                    if (value.length !== 8) {
+                        this.recordError(itemPath, 'TimeStamp content shall be 8 octets')
+                        encoding.content = value.toString('hex')
+                    }
                     dataItem = {
                         dataType: ItemDataType.TimeStamp,
                         //BigInt to preserve full 64-bit precision (parseInt would round above 2^53).
@@ -1185,6 +1248,8 @@ export class Goose extends BaseHeader {
             this.recordError(path, 'Empty BIT STRING content, decoded as 0')
             return {dataType: ItemDataType.CODEDENUM, value: 0}
         }
+        //Encode writes a CODED-ENUM in 2 octets
+        if (value.length === 1) this.recordError(path, 'BIT STRING of 1 octet (no bits) decoded as a CODED-ENUM')
         if (value.length <= 2) return {dataType: ItemDataType.CODEDENUM, value: parseInt(value.toString('hex'), 16)}
         return {
             dataType: ItemDataType.Quality,
@@ -1269,6 +1334,9 @@ export class Goose extends BaseHeader {
                 const encoding: ElementEncoding = dataItem.encoding && typeof dataItem.encoding === 'object' ? dataItem.encoding : {}
                 switch (dataItem.dataType) {
                     case ItemDataType.Boolean: {
+                        //A form encode does not write itself (TRUE as another octet than 01) goes out as captured while it still holds the value
+                        const captured: Buffer | undefined = typeof encoding.content === 'string' ? Buffer.from(encoding.content, 'hex') : undefined
+                        if (captured && captured.some((octet: number): boolean => octet !== 0) === !!dataItem.value) return EncodeBERElement(0x83, captured, encoding.lengthOctets)
                         return EncodeBERElement(0x83, Buffer.from([dataItem.value ? 1 : 0]), encoding.lengthOctets)
                     }
                     case ItemDataType.INT8: {
@@ -1341,31 +1409,30 @@ export class Goose extends BaseHeader {
                             this.recordError(errorNodePath, 'Invalid CODED-ENUM value')
                             codedEnumValue = Math.min(Math.max(codedEnumValue, 0), 65535)
                         }
+                        //A 0- or 1-octet content kept as captured goes out as captured while it holds the value
+                        const capturedEnum: Buffer | undefined = typeof encoding.content === 'string' ? Buffer.from(encoding.content, 'hex') : undefined
+                        if (capturedEnum && capturedEnum.length < 2 && (capturedEnum.length ? capturedEnum[0] : 0) === codedEnumValue) return EncodeBERElement(0x84, capturedEnum, encoding.lengthOctets)
                         //A BIT STRING, not an INTEGER: always 2 octets and never sign-padded, so it
                         //re-decodes as CODED-ENUM (a 1-octet or 00-padded 3-octet form did not).
                         return EncodeBERElement(0x84, Buffer.from(UInt16ToHex(codedEnumValue), 'hex'), encoding.lengthOctets)
                     }
                     case ItemDataType.OCTETSTRING: {
-                        const hexText: string = dataItem.value
-                        if (!hexText) {
-                            this.recordError(errorNodePath, 'Empty OCTET-STRING, ignored')
-                            return null
-                        }
-                        if (hexText.length > 40) this.recordError(errorNodePath, 'OCTET-STRING too long')
-                        return EncodeBERElement(0x89, Buffer.from(hexText, 'hex').subarray(0, 20), encoding.lengthOctets)
+                        //Written as given, empty or longer than the 20 octets of IEC 61850-8-1 Table 8 (flagged), so
+                        //a decoded item re-encodes as captured
+                        const hexText: string = dataItem.value ? dataItem.value : ''
+                        if (hexText.length > 40) this.recordError(errorNodePath, 'OCTET-STRING longer than 20 octets', 'warning')
+                        return EncodeBERElement(0x89, Buffer.from(hexText, 'hex'), encoding.lengthOctets)
                     }
                     case ItemDataType.VISIBLESTRING: {
-                        const asciiText: string = dataItem.value
-                        if (!asciiText) {
-                            this.recordError(errorNodePath, 'Empty VISIBLE-STRING, ignored')
-                            return null
-                        }
-                        if (asciiText.length > 35) this.recordError(errorNodePath, 'VISIBLE-STRING too long')
+                        //Written as given, empty or longer than 35 characters (flagged; IEC 61850 Ed2 VisString
+                        //types run to 255), so a decoded item re-encodes as captured
+                        const asciiText: string = dataItem.value ? dataItem.value : ''
+                        if (asciiText.length > 35) this.recordError(errorNodePath, 'VISIBLE-STRING longer than 35 characters', 'warning')
                         //VISIBLE-STRING is variable length (max 35 ASCII bytes); emit the ASCII
                         //bytes directly. The previous padStart(35*2) used a space fill, so
                         //Buffer.from(<space-prefixed hex>,'hex') stopped at the first space and
                         //produced an empty buffer for any string shorter than 35 chars.
-                        return EncodeBERElement(0x8a, Buffer.from(asciiText, 'ascii').subarray(0, 35), encoding.lengthOctets)
+                        return EncodeBERElement(0x8a, Buffer.from(asciiText, 'latin1'), encoding.lengthOctets)
                     }
                     case ItemDataType.TimeStamp: {
                         //Use BigInt + padStart(16,'0') like the top-level goosePdu.t field: a
@@ -1377,6 +1444,8 @@ export class Goose extends BaseHeader {
                         } catch (e) {
                             this.recordError(errorNodePath, 'Invalid TimeStamp value')
                         }
+                        const capturedTime: Buffer | undefined = typeof encoding.content === 'string' ? Buffer.from(encoding.content, 'hex') : undefined
+                        if (capturedTime && (capturedTime.length ? BigInt(`0x${capturedTime.toString('hex')}`) : 0n) === timestamp) return EncodeBERElement(0x91, capturedTime, encoding.lengthOctets)
                         return EncodeBERElement(0x91, Buffer.from(timestamp.toString(16).padStart(8 * 2, '0'), 'hex'), encoding.lengthOctets)
                     }
                     case ItemDataType.Quality: {

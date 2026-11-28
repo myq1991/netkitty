@@ -76,3 +76,44 @@ test('SNMP truncated mid-message: decode survives without throwing', async (): P
     const full: Buffer = LoadPacket('snmp/get-response').buffer
     await AssertDecodeSurvives(full.subarray(0, full.length - 6))
 })
+
+/** A BER TLV with its length in `octets` length octets (1: the short form). */
+function SnmpTLV(tag: string, content: string, octets: number): string {
+    const length: number = content.length / 2
+    return `${tag}${octets === 1 ? length.toString(16).padStart(2, '0') : (0x80 | (octets - 1)).toString(16) + length.toString(16).padStart((octets - 1) * 2, '0')}${content}`
+}
+
+/** An Ethernet/IPv4/UDP packet to the SNMP agent port carrying `message`. */
+async function SnmpPacket(message: string): Promise<Buffer> {
+    return (await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'udp', data: {srcport: 40000, dstport: 161}}, {id: 'raw', data: {data: message}}])).packet
+}
+
+// RFC 3417 permits a long-form length where the short form would do: every TLV's length form is kept
+// (hidden, per binding too), so such a message re-encodes as captured.
+test('SNMP long-form lengths re-encode as captured', async (): Promise<void> => {
+    for (const octets of [2, 3, 5]) {
+        const binding: string = SnmpTLV('30', SnmpTLV('06', '2b06010201010100', octets) + SnmpTLV('05', '', octets), octets)
+        const pdu: string = SnmpTLV('a0', SnmpTLV('02', '01', octets) + SnmpTLV('02', '00', octets) + SnmpTLV('02', '00', octets) + SnmpTLV('30', binding, octets), octets)
+        const message: string = SnmpTLV('30', SnmpTLV('02', '01', octets) + SnmpTLV('04', Buffer.from('public').toString('hex'), octets) + pdu, octets)
+        const snmp: CodecDecodeResult = Layer(await AssertRoundTrip(await SnmpPacket(message)), 'snmp')
+        const data: any = snmp.data
+        assert.strictEqual(data.community, 'public', `${octets} octets`)
+        assert.strictEqual(data.variableBindings[0].oid, '1.3.6.1.2.1.1.1.0')
+        assert.deepStrictEqual(data.variableBindings[0].encoding, {binding: octets, oid: octets, value: octets})
+        assert.strictEqual(data.encoding.message, octets)
+        assert.deepStrictEqual(snmp.errors, [])
+    }
+})
+
+// SNMPv3 (RFC 3412): msgGlobalData, msgSecurityParameters and msgData follow msgVersion and are kept
+// verbatim, so a v3 message (a discovery request here) is SNMP and re-encodes as captured.
+test('SNMPv3 keeps the message after msgVersion verbatim and round-trips', async (): Promise<void> => {
+    const globalData: string = SnmpTLV('30', SnmpTLV('02', '22e7a3b0', 1) + SnmpTLV('02', '00ffe3', 1) + SnmpTLV('04', '04', 1) + SnmpTLV('02', '03', 1), 1)
+    const usm: string = SnmpTLV('04', SnmpTLV('30', SnmpTLV('04', '', 1) + SnmpTLV('02', '00', 1) + SnmpTLV('02', '00', 1) + SnmpTLV('04', '', 1) + SnmpTLV('04', '', 1) + SnmpTLV('04', '', 1), 1), 1)
+    const scopedPdu: string = SnmpTLV('30', SnmpTLV('04', '', 1) + SnmpTLV('04', '', 1) + SnmpTLV('a0', SnmpTLV('02', '1df0e2c9', 1) + SnmpTLV('02', '00', 1) + SnmpTLV('02', '00', 1) + SnmpTLV('30', '', 1), 1), 1)
+    const rest: string = globalData + usm + scopedPdu
+    const snmp: CodecDecodeResult = Layer(await AssertRoundTrip(await SnmpPacket(SnmpTLV('30', SnmpTLV('02', '03', 1) + rest, 1))), 'snmp')
+    assert.strictEqual((snmp.data as any).version, 3)
+    assert.strictEqual((snmp.data as any).v3Message, rest)
+    assert.deepStrictEqual(snmp.errors, [])
+})
