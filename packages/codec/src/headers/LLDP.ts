@@ -34,9 +34,12 @@ export class LLDP extends BaseHeader {
             type: 'object',
             summary: 'LLDP ${tlvs.length} TLVs',
             properties: {
+                //Default: the mandatory TLVs of IEEE 802.1AB (Chassis ID as a MAC address, Port ID as a locally
+                //assigned "1", TTL 120 s, End Of LLDPDU), so an LLDP layer added with defaults is a valid LLDPDU.
                 tlvs: {
                     type: 'array',
                     label: 'TLVs',
+                    default: [{type: 1, value: '04000000000000'}, {type: 2, value: '0731'}, {type: 3, value: '0078'}, {type: 0, value: ''}],
                     items: {
                         type: 'object',
                         label: 'TLV',

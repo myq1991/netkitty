@@ -61,12 +61,15 @@ export class DHCPFailover extends BaseHeader {
                         this.writeBytes(0, UInt16ToBuffer(value))
                     }
                 },
-                type: this.fieldUInt('type', 2, 1, 'Message Type'),
+                //Default: 11, CONTACT, the keep-alive a failover peer sends (see payload).
+                type: {...this.fieldUInt('type', 2, 1, 'Message Type'), default: 11},
                 //Everything after the Message Type (payload-offset, time, xid, and the option TLVs), kept
                 //verbatim. Bounded by the Message Length (the message ends at offset Length) and the
                 //captured bytes, so trailing / pipelined data is left to the codec's recursion / RawData.
+                //Default: with type CONTACT: payload offset 12, time 0, transaction id 1, so a layer added with defaults is a message this decoder recognizes.
                 payload: {
                     type: 'string',
+                    default: '0c0000000000000001',
                     label: 'Payload',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: DHCPFailover): void {

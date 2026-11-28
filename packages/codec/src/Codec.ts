@@ -589,18 +589,32 @@ export class Codec {
         const seen: Set<string> = new Set()
         for (const producer of this.#producersOf(parentLayerId)) {
             const prefix: string = `${producer.namespace}:`
+            //A child keyed several times in this namespace (SMB1 on tcp:445 and tcp:139) is hinted with the
+            //key it lists first in its own matchKeys, the one its author prefers: the first key met in the
+            //dispatch table can be a port another child claims first on decode (139 is NBSS's).
+            const keyed: Map<string, {key: string, codecModuleConstructor: CodecModuleConstructor}> = new Map()
             for (const [key, constructors] of this.#dispatchTable) {
                 if (!key.startsWith(prefix)) continue
+                for (const codecModuleConstructor of constructors) {
+                    const id: string = codecModuleConstructor.PROTOCOL_ID
+                    const known: {key: string, codecModuleConstructor: CodecModuleConstructor} | undefined = keyed.get(id)
+                    const rank: (candidate: string) => number = (candidate: string): number => {
+                        const index: number = codecModuleConstructor.MATCH_KEYS.indexOf(candidate)
+                        return index < 0 ? Number.MAX_SAFE_INTEGER : index
+                    }
+                    if (!known) keyed.set(id, {key: key, codecModuleConstructor: codecModuleConstructor})
+                    else if (rank(key) < rank(known.key)) known.key = key
+                }
+            }
+            for (const [id, {key, codecModuleConstructor}] of keyed) {
+                //Dedup by protocol id: a parent with two producers in one namespace (TCP's src+dst
+                //port) must not list the same child twice. The first producer encountered wins the
+                //discriminator hint (refining src-vs-dst direction is a later step).
+                if (seen.has(id)) continue
+                seen.add(id)
                 const raw: string = key.substring(prefix.length)
                 const value: string | number = producer.kind === 'uint' ? Number(raw) : raw
-                for (const codecModuleConstructor of constructors) {
-                    //Dedup by protocol id: a parent with two producers in one namespace (TCP's src+dst
-                    //port) must not list the same child twice. The first producer encountered wins the
-                    //discriminator hint (refining src-vs-dst direction is a later step).
-                    if (seen.has(codecModuleConstructor.PROTOCOL_ID)) continue
-                    seen.add(codecModuleConstructor.PROTOCOL_ID)
-                    result.push({id: codecModuleConstructor.PROTOCOL_ID, name: codecModuleConstructor.PROTOCOL_NAME, discriminator: {field: producer.field, value: value}})
-                }
+                result.push({id: id, name: codecModuleConstructor.PROTOCOL_NAME, discriminator: {field: producer.field, value: value}})
             }
             //Range-keyed children in this namespace: hint the low end of the range as the discriminator.
             const ranges: {lo: number, codecModuleConstructor: CodecModuleConstructor}[] | undefined = this.#rangeTable.get(producer.namespace)

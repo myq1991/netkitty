@@ -105,8 +105,10 @@ export class RTSP extends BaseHeader {
                 //The whole raw message is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any RTSP message). The start-line + CSeq are
                 //parsed into the display-only metadata below, which carry no codec of their own.
+                //Default: an OPTIONS request, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('OPTIONS rtsp://localhost/ RTSP/1.0\r\nCSeq: 1\r\n\r\n', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: RTSP): void {

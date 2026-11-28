@@ -72,7 +72,9 @@ export class Syslog extends BaseHeader {
                 //severity = PRI&7.
                 facility: {type: 'integer', label: 'Facility', readOnly: true, minimum: 0, maximum: 23},
                 severity: {type: 'integer', label: 'Severity', readOnly: true, minimum: 0, maximum: 7},
-                message: {type: 'string', label: 'Message'}
+                //Default: an RFC 5424 message body. pri has no default: a datagram without a PRI decodes without
+                //one, and a default would add it on re-encode.
+                message: {type: 'string', label: 'Message', default: '1 - localhost netkitty - - - netkitty'}
             }
         }
     }

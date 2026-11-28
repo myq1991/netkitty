@@ -86,8 +86,10 @@ export class SIP extends BaseHeader {
                 //The whole raw message is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any SIP message). The start-line is parsed into
                 //the display-only metadata below, which carry no codec of their own.
+                //Default: an OPTIONS request with the headers RFC 3261 requires, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('OPTIONS sip:localhost SIP/2.0\r\nVia: SIP/2.0/UDP localhost;branch=z9hG4bK0\r\nMax-Forwards: 70\r\nFrom: <sip:netkitty@localhost>;tag=0\r\nTo: <sip:localhost>\r\nCall-ID: 0@localhost\r\nCSeq: 1 OPTIONS\r\nContent-Length: 0\r\n\r\n', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: SIP): void {

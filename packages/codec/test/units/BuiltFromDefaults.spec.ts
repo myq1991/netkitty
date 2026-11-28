@@ -19,59 +19,12 @@ import {CodecSchema} from '../../src/types/CodecSchema'
 
 type Stack = string[]
 
-const EMPTY: string = 'an empty message writes no bytes'
-
 /**
  * Headers that do not re-decode as themselves when built from {}. Keyed by layer id; each entry says why.
  */
 const NOT_REBUILT_FROM_DEFAULTS: {[id: string]: string} = {
-    //Nothing is written: a free-form message, text or binary, has no bytes to default, and no bytes
-    //are an empty transport payload.
+    //Nothing is written: no bytes are an empty transport payload.
     'raw': 'no bytes to carry',
-    'bsap': EMPTY,
-    'collectd': EMPTY,
-    'finger': EMPTY,
-    'ftp': EMPTY,
-    'gelf': EMPTY,
-    'git': EMPTY,
-    'gopher': EMPTY,
-    'http': EMPTY,
-    'ident': EMPTY,
-    'imap': EMPTY,
-    'irc': EMPTY,
-    'lpd': EMPTY,
-    'megaco': EMPTY,
-    'memcached': EMPTY,
-    'mgcp': EMPTY,
-    'nats': EMPTY,
-    'nntp': EMPTY,
-    'pop3': EMPTY,
-    'redis': EMPTY,
-    'rfb': EMPTY,
-    'rlogin': EMPTY,
-    'rsync': EMPTY,
-    'rtsp': EMPTY,
-    'sip': EMPTY,
-    'smtp': EMPTY,
-    'ssdp': EMPTY,
-    'statsd': EMPTY,
-    'stomp': EMPTY,
-    'syslog': EMPTY,
-    'telnet': EMPTY,
-    'teredo': EMPTY,
-    'whois': EMPTY,
-    'wsdiscovery': EMPTY,
-    'xmpp': EMPTY,
-    'lldp': 'an empty TLV list writes no bytes',
-    'mpls': 'an empty label stack writes no bytes',
-    //Bytes are written, but match() needs content an empty message has no single value for.
-    'dhcpfo': 'an empty message writes length and type only; match() needs the 8-octet header, whose rest is in the free-form payload',
-    'lisp': 'an empty message writes the type octet only; match() needs 4 octets',
-    'pgsql': 'a left-out messageType means a startup message, whose protocol version is in the free-form body',
-    'socks5': 'an empty message writes the version octet only; every SOCKS5 message has at least 2',
-    'ssh': 'a binary packet has no signature; match() needs at least 4 octets of padding, which an empty packet lacks',
-    //The demux hint for tcp → smb1 is port 139, where NBSS claims the bytes first; on port 445 it re-decodes.
-    'smb1': 'childDiscriminator hints tcp port 139, where NBSS claims the session header first',
     //Decode places a trailer only after a length field that ends before the bytes do; a trailer built
     //from {} carries no bytes.
     'trailer': 'no bytes to carry'

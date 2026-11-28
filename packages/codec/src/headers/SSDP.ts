@@ -93,8 +93,10 @@ export class SSDP extends BaseHeader {
                 //The whole raw message is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any SSDP message). The start-line is parsed into
                 //the display-only metadata below, which carry no codec of their own.
+                //Default: an M-SEARCH for ssdp:all, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: SSDP): void {

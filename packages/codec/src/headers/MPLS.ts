@@ -39,9 +39,12 @@ export class MPLS extends BaseHeader {
             type: 'object',
             summary: 'MPLS ${entries.length} labels',
             properties: {
+                //Default: one bottom-of-stack entry (label 16, the first unreserved one; TTL 64), so an MPLS layer
+                //added with defaults is a label stack.
                 entries: {
                     type: 'array',
                     label: 'Label Stack',
+                    default: [{label: 16, tc: 0, s: 1, ttl: 64}],
                     items: {
                         type: 'object',
                         label: 'Label Stack Entry',

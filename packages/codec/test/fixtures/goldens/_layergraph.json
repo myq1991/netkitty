@@ -1641,7 +1641,7 @@
       },
       "smb1": {
         "field": "dstport",
-        "value": 139
+        "value": 445
       },
       "openvpn": {
         "field": "dstport",
@@ -1994,7 +1994,7 @@
       },
       "rtcp": {
         "field": "dstport",
-        "value": 5007
+        "value": 5005
       },
       "collectd": {
         "field": "dstport",

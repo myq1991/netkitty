@@ -89,8 +89,10 @@ export class Megaco extends BaseHeader {
                 //The whole raw message is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any Megaco message). The header line is parsed
                 //into the display-only metadata below, which carry no codec of their own.
+                //Default: an AuditValue of ROOT in compact text, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('MEGACO/1 [127.0.0.1]:2944\r\nT=1{C=-{AV=ROOT{AT{}}}}\r\n', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: Megaco): void {

@@ -41,8 +41,10 @@ export class BSAPIP extends BaseHeader {
                 //The whole UDP payload, kept verbatim. No public on-wire layout exists to sub-decode it,
                 //so it is carried as opaque hex. Bounded by the captured bytes (= the UDP datagram, since
                 //the codec advanced startPos past the UDP header), so trailing frames are not absorbed.
+                //Default: one zero octet: there is no public BSAP-IP layout to build a message from, so a layer added with defaults is a message this decoder recognizes.
                 payload: {
                     type: 'string',
+                    default: '00',
                     label: 'Payload',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: BSAPIP): void {

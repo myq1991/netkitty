@@ -154,11 +154,12 @@ export class Telnet extends BaseHeader {
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any Telnet payload). The leading IAC command run is
                 //parsed into the display-only metadata above, which carry no codec of their own.
+                //Default: IAC DO SUPPRESS-GO-AHEAD, the negotiation a session opens with, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    default: '',
+                    default: 'fffd03',
                     decode: function (this: Telnet): void {
                         const available: number = this.#payloadLength()
                         if (available <= 0) {

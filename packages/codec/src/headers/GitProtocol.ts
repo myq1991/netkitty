@@ -87,8 +87,10 @@ export class GitProtocol extends BaseHeader {
                 //The whole segment payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any git segment). The first pkt-line is parsed
                 //into the display-only metadata below, which carry no codec of their own.
+                //Default: the pkt-line request git-upload-pack /project.git, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('0030git-upload-pack /project.git\0host=localhost\0', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: GitProtocol): void {

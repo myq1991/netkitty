@@ -90,8 +90,10 @@ export class XMPP extends BaseHeader {
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any XMPP fragment). The fragment head is parsed
                 //into the display-only metadata below, which carry no codec of their own.
+                //Default: the client stream header, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('<?xml version=\'1.0\'?><stream:stream to=\'localhost\' xmlns=\'jabber:client\' xmlns:stream=\'http://etherx.jabber.org/streams\' version=\'1.0\'>', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: XMPP): void {

@@ -78,7 +78,9 @@ export class SOCKS5 extends BaseHeader {
                     type: 'string',
                     label: 'Message Type',
                     enum: ['greeting', 'other'],
-                    default: 'other',
+                    //Default: the client greeting offering "no authentication" (05 01 00), the message a SOCKS5
+                    //connection opens with, so a layer added with defaults is one this decoder recognizes.
+                    default: 'greeting',
                     decode: function (this: SOCKS5): void {
                         this.instance.messageType.setValue(this.#isGreeting() ? 'greeting' : 'other')
                     }
@@ -115,7 +117,7 @@ export class SOCKS5 extends BaseHeader {
                     label: 'Number of Methods',
                     minimum: 0,
                     maximum: 255,
-                    default: 0,
+                    default: 1,
                     decode: function (this: SOCKS5): void {
                         if ((this.instance.messageType.getValue('other') as string) !== 'greeting') {
                             this.instance.nMethods.setValue(0)
@@ -145,7 +147,7 @@ export class SOCKS5 extends BaseHeader {
                     type: 'string',
                     label: 'Methods',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    default: '',
+                    default: '00',
                     decode: function (this: SOCKS5): void {
                         if ((this.instance.messageType.getValue('other') as string) !== 'greeting') {
                             this.instance.methods.setValue('')

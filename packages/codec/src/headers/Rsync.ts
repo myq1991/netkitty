@@ -71,8 +71,10 @@ export class Rsync extends BaseHeader {
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any rsync segment). The greeting line, when
                 //present, is parsed into the display-only metadata below, which carry no codec.
+                //Default: the daemon greeting @RSYNCD: 31.0, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('@RSYNCD: 31.0\n', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: Rsync): void {

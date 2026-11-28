@@ -210,8 +210,10 @@ export class GELF extends BaseHeader {
                 },
                 //Uncompressed form: the GELF JSON document as text (or a zlib-deflated body). Kept verbatim
                 //as hex and bounded by the UDP payload, so any body round-trips byte-for-byte.
+                //Default: an uncompressed GELF 1.1 message, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('{"version":"1.1","host":"localhost","short_message":"netkitty"}', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: GELF): void {

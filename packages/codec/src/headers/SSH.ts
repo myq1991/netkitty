@@ -88,10 +88,11 @@ export class SSH extends BaseHeader {
                 //Discriminator between the two on-wire shapes (see class doc). Decoded from the payload
                 //signature; on encode it is supplied by the input (default false = a Binary Packet) and
                 //read by every field below to decide which bytes it owns.
+                //Default: the identification line, the first message of every SSH connection (see message).
                 isIdentification: {
                     type: 'boolean',
                     label: 'Is Identification',
-                    default: false,
+                    default: true,
                     decode: function (this: SSH): void {
                         this.instance.isIdentification.setValue(this.#isIdentification())
                     }
@@ -106,11 +107,12 @@ export class SSH extends BaseHeader {
                 //IDENTIFICATION shape: the whole line kept verbatim (byte-perfect) and re-emitted
                 //untouched. The display metadata above is parsed from it on decode; encode never
                 //reconstructs the line from that metadata.
+                //Default: the identification string SSH-2.0-netkitty, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    default: '',
+                    default: Buffer.from('SSH-2.0-netkitty\r\n', 'latin1').toString('hex'),
                     decode: function (this: SSH): void {
                         if (!this.instance.isIdentification.getValue(false)) {
                             //Binary Packet shape: no verbatim line; clear the identification metadata.

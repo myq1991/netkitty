@@ -165,8 +165,10 @@ export class PostgreSQL extends BaseHeader {
                 //message the body (version/code + params) is at offset 4 and the message ends at length.
                 //Bounded by the length field and the captured bytes, so trailing/pipelined data is left to
                 //the codec's recursion / RawData.
+                //Default: a protocol 3.0 startup message for user postgres, so a layer added with defaults is a message this decoder recognizes.
                 body: {
                     type: 'string',
+                    default: '000300007573657200706f7374677265730000',
                     label: 'Body',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: PostgreSQL): void {

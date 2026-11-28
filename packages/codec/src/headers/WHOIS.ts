@@ -78,11 +78,12 @@ export class WHOIS extends BaseHeader {
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any WHOIS payload). The first line is parsed into
                 //the display-only metadata above, which carry no codec of their own.
+                //Default: a query for example.com, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    default: '',
+                    default: Buffer.from('example.com\r\n', 'latin1').toString('hex'),
                     decode: function (this: WHOIS): void {
                         const available: number = this.#payloadLength()
                         if (available <= 0) {

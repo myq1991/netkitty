@@ -27,11 +27,12 @@ test('DHCPFO faithfully encodes a crafted POOLRESP and auto-computes the Length'
         {id: 'dhcpfo', data: {type: 2}}
     ])
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
-    // 3 bytes of dhcpfo payload is below the match guard (8 bytes), so it falls through to raw — assert
-    // the crafted bytes and the auto-computed Length directly, and round-trip byte-for-byte.
+    // The payload left out is its default (payload offset 12, time 0, transaction id 1), so the message is
+    // a whole 12-octet header and decodes as dhcpfo; the Length is computed and the bytes round-trip.
     const encoded: string = (await codec.encode(decoded)).packet.toString('hex')
     assert.strictEqual(encoded, packet.toString('hex'), 'byte-perfect')
-    assert.ok(packet.toString('hex').endsWith('000302'), 'auto-computed Length 3 (header only) + type 2')
+    assert.ok(packet.toString('hex').endsWith('000c020c0000000000000001'), 'auto-computed Length 12 + type 2 + the default payload')
+    assert.strictEqual(decoded[decoded.length - 1].id, 'dhcpfo')
 })
 
 // honor-else-derive Length: a crafted CONNECT supplies an explicit Length — it must be honored verbatim

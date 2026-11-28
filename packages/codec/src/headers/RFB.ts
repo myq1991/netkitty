@@ -93,8 +93,10 @@ export class RFB extends BaseHeader {
                 //re-emitted untouched (byte-perfect for any RFB payload). When it is a ProtocolVersion
                 //handshake the leading line is parsed into the display-only metadata below, which carry
                 //no codec of their own.
+                //Default: the ProtocolVersion message RFB 003.008, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('RFB 003.008\n', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: RFB): void {

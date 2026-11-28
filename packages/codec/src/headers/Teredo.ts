@@ -207,8 +207,10 @@ export class Teredo extends BaseHeader {
                 //The inner IPv6 packet (and anything after the indications), kept verbatim. Bounded by
                 //the parent UDP payload, so trailing padding is left to the codec's recursion / RawData.
                 //Not recursed into (would need an IPv6.match change) — a later serial step.
+                //Default: a bubble: an IPv6 header with no payload (Next Header 59), so a layer added with defaults is a message this decoder recognizes.
                 payload: {
                     type: 'string',
+                    default: '6000000000003bff0000000000000000000000000000000000000000000000000000000000000000',
                     label: 'Payload',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: Teredo): void {

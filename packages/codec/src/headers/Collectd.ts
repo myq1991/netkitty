@@ -40,8 +40,10 @@ export class Collectd extends BaseHeader {
             type: 'object',
             summary: 'collectd ${parts.length} parts',
             properties: {
+                //Default: a Host part (localhost), so a layer added with defaults is a message this decoder recognizes.
                 parts: {
                     type: 'array',
+                    default: [{type: 0, value: Buffer.from('localhost\0', 'latin1').toString('hex')}],
                     label: 'Parts',
                     items: {
                         type: 'object',

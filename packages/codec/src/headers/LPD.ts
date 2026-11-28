@@ -93,8 +93,10 @@ export class LPD extends BaseHeader {
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any LPD message). The command byte + operand line
                 //are parsed into the display-only metadata below, which carry no codec of their own.
+                //Default: Send queue state (short) for queue lp, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('\x03lp\n', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: LPD): void {

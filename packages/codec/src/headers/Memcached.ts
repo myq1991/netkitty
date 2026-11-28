@@ -223,11 +223,12 @@ export class Memcached extends BaseHeader {
                 summaryInfo: {type: 'string', label: 'Summary', readOnly: true, hidden: true, default: ''},
                 //TEXT payload: the whole message kept verbatim (byte-perfect) and re-emitted untouched. The
                 //leading token is parsed into `command` on decode; encode never reconstructs from it.
+                //Default: the text command version, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    default: '',
+                    default: Buffer.from('version\r\n', 'latin1').toString('hex'),
                     decode: function (this: Memcached): void {
                         if (this.instance.isBinary.getValue(false)) {
                             //Binary shape: no verbatim text; clear the text metadata (summary set by body).

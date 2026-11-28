@@ -79,8 +79,10 @@ export class StatsD extends BaseHeader {
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any datagram). The first metric line is parsed
                 //into the display-only metadata below, which carry no codec of their own.
+                //Default: the counter netkitty.count:1|c, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
+                    default: Buffer.from('netkitty.count:1|c', 'latin1').toString('hex'),
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
                     decode: function (this: StatsD): void {

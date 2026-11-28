@@ -183,7 +183,11 @@ async function BuildAndDecode(ids: string[]): Promise<string[]> {
         const discriminator: {field: string, value: string | number} | null = discriminatorOf(ids[i - 1], ids[i])
         if (discriminator) inputs[i - 1].data[discriminator.field] = discriminator.value
     }
-    const decoded: CodecDecodeResult[] = await codec.decode((await codec.encode(inputs)).packet)
+    const packet: Buffer = (await codec.encode(inputs)).packet
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
+    //The packet a default-built stack makes re-encodes as itself once decoded, like a captured one.
+    const again: Buffer = (await codec.encode(decoded.map((layer: CodecDecodeResult): {id: string, data: any} => ({id: layer.id, data: layer.data})))).packet
+    if (!again.equals(packet)) return [...decoded.map((layer: CodecDecodeResult): string => layer.id), '(does not re-encode as built)']
     return decoded.map((layer: CodecDecodeResult): string => layer.id).slice(0, ids.length)
 }
 
@@ -194,19 +198,22 @@ test('layers added through the newly listed edges re-decode as the same stack', 
         ['eth', 'llc'], ['eth', 'llc', 'stp'], ['eth', 'llc', 'snap'], ['eth', 'llc', 'snap', 'cdp'], ['eth', 'llc', 'isis'], ['eth', 'vlan', 'llc', 'stp'],
         ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp'], ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 's7comm'], ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 'iso-session'],
         ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 'iso-session', 'mms'], ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 'rdp'],
-        ['eth', 'ipv4', 'udp', 'rtps'], ['eth', 'ipv4', 'tcp', 'bittorrent']
+        ['eth', 'ipv4', 'udp', 'rtps'], ['eth', 'ipv4', 'tcp', 'bittorrent'], ['eth', 'ipv6', 'ah', 'ospfv3'],
+        ['eth', 'vlan', 'pnio'], ['eth', 'ipv4', 'gre', 'goose'], ['eth', 'ipv4', 'tcp', 'smb1'], ['eth', 'lldp']
     ]
     for (const ids of stacks) assert.deepStrictEqual(await BuildAndDecode(ids), ids)
 })
 
-test('known gap: many pre-existing edges do not re-decode when built from defaults alone', {todo: true}, async (): Promise<void> => {
-    //e.g. tcp→http (an empty message encodes no bytes), eth→lldp/lacp (no default TLVs / subtype),
-    //ipv4→ipv6-hopopt / ipv4→icmpv6 (listed via the shared ipproto namespace, rejected by match()).
+// Every layer the editor offers, added with its defaults under the parent it is offered for (with the
+// stack above, as the editor asks), re-opens as that layer: EtherType payloads match under every parent
+// that carries an EtherType (802.1Q, HSR, SNAP, GRE, GENEVE), and every header's defaults are a message
+// its decoder recognizes (an HTTP request line, the LLDP mandatory TLVs, an MPLS label entry, …).
+test('every edge of the layer graph re-decodes when built from defaults alone', async (): Promise<void> => {
     const route: Map<string, string[]> = new Map([['eth', ['eth']]])
     const queue: string[] = ['eth']
     while (queue.length) {
         const parent: string = queue.shift()!
-        for (const next of codec.allowedNextLayers(parent)) {
+        for (const next of codec.allowedNextLayers(parent, {ancestors: route.get(parent)!.slice(0, -1)})) {
             if (next.id !== 'raw' && next.id !== 'trailer' && !route.has(next.id)) {
                 route.set(next.id, [...route.get(parent)!, next.id])
                 queue.push(next.id)
@@ -214,14 +221,17 @@ test('known gap: many pre-existing edges do not re-decode when built from defaul
         }
     }
     const failing: string[] = []
+    let edges: number = 0
     for (const [parent, ids] of route) {
-        for (const next of codec.allowedNextLayers(parent)) {
+        for (const next of codec.allowedNextLayers(parent, {ancestors: ids.slice(0, -1)})) {
             if (next.id === 'raw' || next.id === 'trailer') continue
+            edges++
             const built: string[] = [...ids, next.id]
             const decoded: string[] = await BuildAndDecode(built).catch((): string[] => [])
             if (decoded.join('/') !== built.join('/')) failing.push(`${parent}→${next.id}`)
         }
     }
+    assert.ok(edges > 300, `only ${edges} edges`)
     assert.deepStrictEqual(failing, [])
 })
 

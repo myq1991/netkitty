@@ -119,11 +119,12 @@ export class STOMP extends BaseHeader {
                 //The whole raw payload is the single source of truth: decoded verbatim to hex and
                 //re-emitted untouched (byte-perfect for any STOMP frame). The COMMAND line and common
                 //headers are parsed into the display-only metadata above, which carry no codec of their own.
+                //Default: a STOMP 1.2 CONNECT frame, so a layer added with defaults is a message this decoder recognizes.
                 message: {
                     type: 'string',
                     label: 'Message',
                     contentEncoding: StringContentEncodingEnum.HEX,
-                    default: '',
+                    default: Buffer.from('CONNECT\naccept-version:1.2\nhost:localhost\n\n\0', 'latin1').toString('hex'),
                     decode: function (this: STOMP): void {
                         const available: number = this.#payloadLength()
                         if (available <= 0) {
