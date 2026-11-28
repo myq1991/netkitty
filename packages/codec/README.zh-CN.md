@@ -151,7 +151,9 @@ type CodecErrorInfo = {
 `info`,编码器调整或标记过、但仍然写出的值(超范围被钳位、IPv4 version 不是 4、没有 IP 层算不了校验和)
 是 `warning`,无法按给定值编码的(内部异常、TLS 告警级别这类不认识的名称)是 `error`。
 
-唯一刻意的快速失败,是 `encode` 入口处的 Ajv 形状校验。它抛出的 `CodecSchemaValidateError` 会指明是哪一项
+唯一刻意的快速失败,是 `encode` 入口处的校验:先是 Ajv 形状校验,再是协议头声明的、schema 表达不了的规则
+(IPv6 Hop-by-Hop 选项必须装得进 8 位长度字段允许的 2048 字节首部,这类失败的 `keyword` 是 `maxHeaderLength`)。
+它抛出的 `CodecSchemaValidateError` 会指明是哪一项
 输入:`layerId` 和 `layerIndex`(在 `encode` 数组里的位置)、`path`(与 `errors[].path` 同样的点分形式),
 以及 `errors`(Ajv 的原始错误对象);`message` 是最具体那一条失败的 Ajv 信息,只有两种情况例外:判别字段的值不对时,
 列出各变体接受的值(`must be one of 'EOL', 'NOP', …`);变体里不该有的属性(声明为 `{not: {}}`,如具名 TCP 选项的 `kind`),报 `must not be present`。
@@ -217,8 +219,11 @@ decode 处理器按先进先出执行(内层语义依赖外层上下文,例如 T
 `allowedNextLayers(parent)` 列出每个可接的下一层,以及要在上一层设置的 `{field, value}`,解码才会走到它。
 靠自身内容识别的协议(802.3 帧后的 LLC、TPKT 后的 COTP、COTP 后的 S7comm / ISO-Session / RDP、
 ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuristicParents` 声明——通常区分字段为
-`null`(无需设置),或给出它需要的上一层取值(RDP 需要 COTP `pduType` 为 0xE0)。这些协议的签名字段默认就是
-协议常量,所以从零添加的一层重新打开时仍是这一层。
+`null`(无需设置),或给出它需要的上一层取值(RDP 需要 COTP `pduType` 为 0xE0)。一个协议在同一命名空间有多个键时
+(SMB1 的 TCP 445 和 139),给出它自己声明在最前面的那个。列出的每一层从零添加后重新打开时都仍是这一层:签名字段
+默认就是协议常量,自由格式的报文默认是一条最小的合法报文(HTTP 请求行、STOMP 的 CONNECT 帧、LLDP 的必选 TLV、
+MPLS 的一个标签项、SSH 的标识行……),按 EtherType 识别的协议在所有带 EtherType 的父层下都能识别
+(802.1Q、HSR、SNAP、GRE、GENEVE)。
 
 只承载在一种 IP 版本上的协议——IPv4 上的 ICMP,IPv6 上的 ICMPv6、OSPFv3 和 IPv6 Hop-by-Hop 头——只在对应版本下
 列出(Hop-by-Hop 只在 `ipv6` 的正下方列出)。像 AH 这种本身看不出下面是哪个 IP 版本的层,可以把它下面的各层传进来:

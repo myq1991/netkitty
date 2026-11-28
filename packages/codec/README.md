@@ -161,7 +161,9 @@ its default (`'Not Found'`) is `info`, a value encode adjusted or flagged but st
 range, IPv4 version ≠ 4, a checksum with no IP layer to compute it from) is `warning`, and a value that
 could not be encoded as given (an internal failure, an unknown name such as a TLS alert level) is `error`.
 
-The only deliberate fast-fail is the Ajv shape check at the `encode` entry point. It throws a
+The only deliberate fast-fail is the validation at the `encode` entry point: the Ajv shape check, then
+any rule a header states that its schema cannot (IPv6 Hop-by-Hop options must fit the 2048-octet header
+its 8-bit length allows; such a failure has `keyword` `maxHeaderLength`). It throws a
 `CodecSchemaValidateError` that names the input: `layerId` and `layerIndex` (its position in the `encode`
 array), `path` (same dotted form as `errors[].path`) and `errors` (Ajv's error objects); `message` is
 Ajv's message for the most specific failure, except that a variant discriminator lists the values its
@@ -239,8 +241,12 @@ describe and validate which layer may follow which.
 routes to it. Children decode recognizes by their own bytes (LLC after an 802.3 frame, COTP after TPKT,
 S7comm / ISO-Session / RDP after COTP, MMS after ISO-Session, RTPS, BitTorrent) are listed too — a header
 declares them with `heuristicParents` — usually with a `null` discriminator (nothing to set), or with the
-parent value they need (RDP: COTP `pduType` 0xE0). Their signature fields default to the protocol
-constants, so a layer added from scratch re-opens as that layer.
+parent value they need (RDP: COTP `pduType` 0xE0). A child keyed more than once (SMB1 on TCP 445 and 139)
+is listed with the key it declares first. Every listed layer re-opens as that layer when added from scratch:
+signature fields default to the protocol constants, and a free-form message defaults to a minimal valid one
+(an HTTP request line, a STOMP CONNECT frame, the LLDP mandatory TLVs, an MPLS label entry, the SSH
+identification line, …), and an EtherType payload matches under every parent that carries an EtherType
+(802.1Q, HSR, SNAP, GRE, GENEVE).
 
 Headers that run over one IP version only — ICMP over IPv4; ICMPv6, OSPFv3 and the IPv6 Hop-by-Hop header
 over IPv6 — are listed only under that version (Hop-by-Hop only directly under `ipv6`). Under a layer that
