@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.11.0](https://github.com/myq1991/netkitty/compare/netkitty@2.10.0...netkitty@2.11.0) (2026-11-28)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.11.0 and @netkitty/analysis 2.11.0.
+  - `netkitty/codec` re-encodes every decoded packet byte for byte, malformed or not: a layer its fields
+    cannot reproduce is kept as `raw`, with the reason.
+  - LDAP, SNMP, Sampled Values and GOOSE keep the BER forms the capture used; SNMPv3 decodes; SMB over
+    NetBIOS on TCP 139 decodes as SMB.
+  - Layers built from defaults get usual values (TTL 64, TCP window 65535, Next Header 59, EtherType
+    88B5 under 802.1Q/HSR/GRE/GENEVE) and are messages tshark reads as well-formed.
+
+
+
+
+
 # [2.10.0](https://github.com/myq1991/netkitty/compare/netkitty@2.9.0...netkitty@2.10.0) (2026-11-28)
 
 ### Dependencies

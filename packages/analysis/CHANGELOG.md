@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.11.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.10.0...@netkitty/analysis@2.11.0) (2026-11-28)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.11.0. The analysis API is unchanged. Decoded `Frame.layers` change where
+  the codec now keeps a layer as `raw` because its fields could not re-encode its bytes (the `raw` layer
+  says why), and on TCP 139, where a NetBIOS Session Message carrying SMB is now `smb1` / `smb2`
+  instead of `nbss` (24 of the 2.68 million local frames). SNMPv3 is now `snmp`. See the
+  @netkitty/codec changelog.
+
+
+
+
+
 # [2.10.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.9.0...@netkitty/analysis@2.10.0) (2026-11-28)
 
 ### Dependencies

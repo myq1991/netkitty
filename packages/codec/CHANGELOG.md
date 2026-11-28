@@ -3,6 +3,66 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.11.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.10.0...@netkitty/codec@2.11.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **codec:** build every layer the editor offers as a well-formed message ([8095af0](https://github.com/myq1991/netkitty/commit/8095af07f01e064255c3a0f732de7faff153a900))
+* **codec:** decode SMB carried by NetBIOS on TCP 139 as SMB ([fc43a92](https://github.com/myq1991/netkitty/commit/fc43a922bb5f3319eca31be033c35b78ae8379e3))
+* **codec:** keep the BER forms LDAP, SNMP and GOOSE captures use ([408baa7](https://github.com/myq1991/netkitty/commit/408baa74e02900959e2439c4d7511d20dd9f98ed))
+* **codec:** keep the long-form lengths of a Sampled Values savPdu ([b5d289e](https://github.com/myq1991/netkitty/commit/b5d289eb03ae2b6c7f200394083d47989c82296a))
+* **codec:** leave a layer whose fields cannot re-encode its bytes to raw ([71f8a27](https://github.com/myq1991/netkitty/commit/71f8a277b07bf0eda9b19f3056f043eaab767e40))
+* **codec:** name the real cause on a raw layer that replaced a header ([e9a9667](https://github.com/myq1991/netkitty/commit/e9a96674c8d2dd09436a0caf09adbb306d8d0403))
+* **codec:** record SNMP and MQTT lengths encode cannot write back ([16761f2](https://github.com/myq1991/netkitty/commit/16761f27eeea3ed1aa328baa7548b20837ccfdd6))
+* **codec:** record what a header cannot hold instead of rewriting it ([a6c79bf](https://github.com/myq1991/netkitty/commit/a6c79bf1777e1a4ec701e728574066960683c43a))
+
+### Upgrade note
+
+- **Decode → encode is byte-exact for every packet, malformed or not.** When a layer's fields cannot
+  reproduce its bytes (a header cut short, a length its fields would recompute, a form they do not model),
+  decode keeps everything from that layer on as `raw`. That `raw` layer carries one error at path `data`
+  naming the header it replaced and why, for example
+  `'GENEVE could not hold these bytes, kept as raw: optLen: Option region of 252 octets runs past the 84 present'`.
+  Over 68,450 malformed variants of the fixtures, no layer that 2.10.0 re-encoded byte for byte becomes
+  raw; the ones that do were re-encoded differently from the capture before. Decode of a frame that
+  recorded an error encodes it once to check; the first such check of a protocol in a `Codec` compiles
+  its validator, which is a one-time cost. Steady-state decode speed is unchanged.
+- **Decode changes on valid traffic.** Of the 2.68 million frames in the local captures, 24 decode
+  differently: a NetBIOS Session Message on TCP 139 carrying SMB is now `smb1` / `smb2` (its 4 octets
+  included, as over 445) instead of `nbss`. Also:
+  - SNMPv3 decodes as `snmp` (`version` 3, the rest verbatim in `v3Message`) instead of `raw`;
+  - TLS server names and ALPN protocols keep octets above 0x7f (latin1);
+  - LDAP, SNMP and Sampled Values long-form lengths, GOOSE TRUE sent as FF, empty items and empty
+    `allData`, and the GTP-U spare flag bit now re-encode as captured.
+- **New hidden fields, present only when needed:**
+  - `encoding` on LDAP, SNMP (and each variable binding) and Sampled Values (`svPdu` and each ASDU),
+    holding length-octet counts;
+  - `encoding.content` on GOOSE `simulation`, `ndsCom` and `allData` items;
+  - `flags.reserved` on GTP-U.
+- **GOOSE encodes what it is given.** Strings are no longer cut at 20 octets / 35 characters (a
+  warning flags them); empty OCTET/VISIBLE STRING items are written instead of dropped; `allData: []`
+  writes `ab 00` instead of omitting allData.
+- **Encode changes only for input that leaves fields out:**
+  - IPv4 TTL and IPv6 Hop Limit default to 64 (were 0), the TCP window to 65535 (was 0);
+  - a Next Header with nothing after it (IPv6, Hop-by-Hop, AH) is 59, No Next Header (was 0);
+  - an EtherType with nothing after it under 802.1Q, HSR, GRE or GENEVE is 88B5, IEEE 802 Local
+    Experimental (was 0000, which reads as an 802.3 length). Ethernet keeps 0000;
+  - a layer built from `{}` changes bytes where the old default was not a message tshark accepts:
+    - DCCP is a 20-octet Request with X=1 (was 12 octets);
+    - TLS application data is a 28-octet AES-GCM record (was empty);
+    - an IEC 104 I-frame is a general interrogation, APDU length 14 (was 10);
+    - an IGMP Membership Query waits 100 (10 s);
+    - a COTP CR/CC gets its fixed part;
+    - protocol versions and signatures are filled for the industrial and messaging headers (ESP,
+      PTP, LACP, ISIS, RSVP, Kafka, OPC UA, OpenFlow, CQL, …).
+  Every layer the layer graph offers, built from defaults, now dissects in tshark with no malformed
+  packet and no error-level expert info. MPLS and VXLAN are the exception: they need a payload.
+
+
+
+
+
 # [2.10.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.9.0...@netkitty/codec@2.10.0) (2026-11-28)
 
 
