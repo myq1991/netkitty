@@ -1,4 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {HeaderTreeNode} from '../types/HeaderTreeNode'
+import {CodecInputIssue} from '../types/CodecInputIssue'
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToUInt8} from '../helper/BufferToNumber'
@@ -98,6 +100,64 @@ export class IPv6HopByHopOptions extends BaseHeader {
     }
 
     /**
+     * The octets of one option item as encode writes it (type, length octet, value; Pad1 a single zero),
+     * or undefined for an item it does not write. Shared by encode and the header-size check.
+     */
+    static #optionBytes(item: IPv6HopByHopOptions['items'][number]): Buffer | undefined {
+        switch (item.type) {
+            case Type.Pad1: {
+                //Pad1 is a single zero octet with no Length/Value.
+                return Buffer.from([0x00])
+            }
+            case Type.PadN: {
+                const typedItem: PadN = {...item}
+                return IPv6HopByHopOptions.#option(0x01, Buffer.alloc(typedItem.n ?? 0, 0))
+            }
+            case Type.Tunnel_Encapsulation_Limit: {
+                const typedItem: Tunnel_Encapsulation_Limit = {...item}
+                return IPv6HopByHopOptions.#option(0x04, UInt8ToBuffer(typedItem.limit ?? 0))
+            }
+            case Type.Router_Alert: {
+                const typedItem: Router_Alert = {...item}
+                return IPv6HopByHopOptions.#option(0x05, UInt16ToBuffer(HexToUInt16(typedItem.alert ?? '0000')))
+            }
+            case Type.CALIPSO: {
+                const typedItem: CALIPSO = {...item}
+                return IPv6HopByHopOptions.#option(0x07, UInt64ToBuffer(HexToUInt64(typedItem.tag ?? '0000000000000000')))
+            }
+            case Type.SMF_DPD: {
+                const typedItem: SMF_DPD = {...item}
+                return IPv6HopByHopOptions.#option(0x08, Buffer.from(typedItem.hash ?? '', 'hex'))
+            }
+            case Type.MPL_Option: {
+                const typedItem: MPL_Option = {...item}
+                return IPv6HopByHopOptions.#option(0x0B, Buffer.from(typedItem.value ?? '', 'hex'))
+            }
+            case Type.ILNP_Nonce: {
+                const typedItem: ILNP_Nonce = {...item}
+                return IPv6HopByHopOptions.#option(0x0C, Buffer.from((typedItem.nonce ?? '').padStart(12, '0'), 'hex'))
+            }
+            case Type.Line_Identification_Option: {
+                const typedItem: Line_Identification_Option = {...item}
+                return IPv6HopByHopOptions.#option(0x0D, UInt32ToBuffer(HexToUInt32(typedItem.id ?? '00000000')))
+            }
+            case Type.IPv6_DFF_Header: {
+                const typedItem: IPv6_DFF_Header = {...item}
+                return IPv6HopByHopOptions.#option(0x1E, Buffer.from(typedItem.message ?? '', 'hex'))
+            }
+            case Type.Endpoint_Identification: {
+                const typedItem: Endpoint_Identification = {...item}
+                return IPv6HopByHopOptions.#option(0x8A, Buffer.from((typedItem.id ?? '').padStart(32, '0'), 'hex'))
+            }
+            default: {
+                if (typeof item.type !== 'number') return undefined
+                const customItem: Custom = {...item}
+                return IPv6HopByHopOptions.#option(customItem.type, Buffer.from(customItem.data ?? '', 'hex'))
+            }
+        }
+    }
+
+    /**
      * Map a decoded Hop-by-Hop option (type + length + hex value) to its structured item.
      * Unknown types become a Custom item so they still round-trip.
      */
@@ -177,7 +237,6 @@ export class IPv6HopByHopOptions extends BaseHeader {
                             //of 8 and HdrExtLen = totalOctets/8 - 1.
                             const totalOctets: number = 2 + this.paddedOptionsLength
                             const calcLength: number = Math.max(0, Math.ceil(totalOctets / 8) - 1)
-                            if (calcLength > 255) this.recordError(this.instance.items.getPath(), `Options too large: the header would be ${totalOctets} octets, at most 2048 fit its 8-bit Hdr Ext Len`)
                             this.instance.len.setValue(calcLength)
                             this.writeBytes(1, UInt8ToBuffer(calcLength))
                         })
@@ -484,70 +543,10 @@ export class IPv6HopByHopOptions extends BaseHeader {
                 encode: (): void => {
                     this.items = this.instance.items.getValue([])
                     const parts: Buffer[] = []
-                    this.items.forEach((item: IPv6HopByHopOptions['items'][number]): void => {
-                        switch (item.type) {
-                            case Type.Pad1: {
-                                //Pad1 is a single zero octet with no Length/Value.
-                                parts.push(Buffer.from([0x00]))
-                            }
-                                break
-                            case Type.PadN: {
-                                const typedItem: PadN = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x01, Buffer.alloc(typedItem.n ?? 0, 0)))
-                            }
-                                break
-                            case Type.Tunnel_Encapsulation_Limit: {
-                                const typedItem: Tunnel_Encapsulation_Limit = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x04, UInt8ToBuffer(typedItem.limit ?? 0)))
-                            }
-                                break
-                            case Type.Router_Alert: {
-                                const typedItem: Router_Alert = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x05, UInt16ToBuffer(HexToUInt16(typedItem.alert ?? '0000'))))
-                            }
-                                break
-                            case Type.CALIPSO: {
-                                const typedItem: CALIPSO = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x07, UInt64ToBuffer(HexToUInt64(typedItem.tag ?? '0000000000000000'))))
-                            }
-                                break
-                            case Type.SMF_DPD: {
-                                const typedItem: SMF_DPD = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x08, Buffer.from(typedItem.hash ?? '', 'hex')))
-                            }
-                                break
-                            case Type.MPL_Option: {
-                                const typedItem: MPL_Option = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x0B, Buffer.from(typedItem.value ?? '', 'hex')))
-                            }
-                                break
-                            case Type.ILNP_Nonce: {
-                                const typedItem: ILNP_Nonce = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x0C, Buffer.from((typedItem.nonce ?? '').padStart(12, '0'), 'hex')))
-                            }
-                                break
-                            case Type.Line_Identification_Option: {
-                                const typedItem: Line_Identification_Option = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x0D, UInt32ToBuffer(HexToUInt32(typedItem.id ?? '00000000'))))
-                            }
-                                break
-                            case Type.IPv6_DFF_Header: {
-                                const typedItem: IPv6_DFF_Header = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x1E, Buffer.from(typedItem.message ?? '', 'hex')))
-                            }
-                                break
-                            case Type.Endpoint_Identification: {
-                                const typedItem: Endpoint_Identification = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(0x8A, Buffer.from((typedItem.id ?? '').padStart(32, '0'), 'hex')))
-                            }
-                                break
-                            default: {
-                                if (typeof item.type !== 'number') return
-                                const customItem: Custom = {...item}
-                                parts.push(IPv6HopByHopOptions.#option(customItem.type, Buffer.from(customItem.data ?? '', 'hex')))
-                            }
-                        }
-                    })
+                    for (const item of this.items) {
+                        const bytes: Buffer | undefined = IPv6HopByHopOptions.#optionBytes(item)
+                        if (bytes) parts.push(bytes)
+                    }
                     let itemsBuffer: Buffer = Buffer.concat(parts)
                     //Pad the options area so the whole header (2 header bytes + options) is an
                     //integral multiple of 8 octets (RFC 8200 §4.3). Use a PadN option (type 0x01)
@@ -563,6 +562,18 @@ export class IPv6HopByHopOptions extends BaseHeader {
                 }
             }
         }
+    }
+
+    /**
+     * Options that make the header longer than 2048 octets, which its 8-bit Hdr Ext Len (8-octet units, less
+     * one) cannot state, fail encode at `items` instead of being written with a wrapped length.
+     */
+    protected inputIssues(headerTreeNode: HeaderTreeNode): CodecInputIssue[] {
+        const items: IPv6HopByHopOptions['items'] = Array.isArray(headerTreeNode.items) ? (headerTreeNode.items as unknown as IPv6HopByHopOptions['items']) : []
+        const optionOctets: number = items.reduce((total: number, item: IPv6HopByHopOptions['items'][number]): number => total + (IPv6HopByHopOptions.#optionBytes(item)?.length ?? 0), 0)
+        const headerOctets: number = Math.ceil((2 + optionOctets) / 8) * 8
+        if (headerOctets <= 2048) return []
+        return [{path: 'items', keyword: 'maxHeaderLength', params: {limit: 2048}, message: `must fit a header of at most 2048 octets (these options make ${headerOctets})`}]
     }
 
     public id: string = 'ipv6-hopopt'

@@ -115,3 +115,17 @@ test('IPv6 Hop-by-Hop options of 128 to 255 value octets keep a one-octet length
         await assert.rejects(codec.encode(stack([item])), (error: any): boolean => error.path === path && error.message === message, JSON.stringify(item).slice(0, 40))
     }
 })
+
+// The 8-bit Hdr Ext Len counts 8-octet units less one, so the header is at most 2048 octets. Options that
+// would make it longer fail encode at `items` (the length used to wrap, with an error, and the bytes were
+// wrong); options that fill it exactly encode and round-trip.
+test('IPv6 Hop-by-Hop options beyond a 2048-octet header fail validation; a full header round-trips', async (): Promise<void> => {
+    const stack: (items: any[]) => any[] = (items: any[]): any[] => [{id: 'eth', data: {}}, {id: 'ipv6', data: {sip: '::1', dip: '::2'}}, {id: 'ipv6-hopopt', data: {items: items}}, {id: 'raw', data: {data: 'aa'}}]
+    //7 options of 2 + 255 octets and one of 2 + 245: 2 + 1799 + 247 = 2048 octets
+    const full: any[] = [...Array(7).fill({type: 99, data: 'ab'.repeat(255)}), {type: 99, data: 'ab'.repeat(245)}]
+    const {packet}: {packet: Buffer} = await codec.encode(stack(full))
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(packet)
+    assert.strictEqual(Layer(decoded, 'ipv6-hopopt').data.len, 255)
+    const over: any[] = [...full.slice(0, 7), {type: 99, data: 'ab'.repeat(246)}]
+    await assert.rejects(codec.encode(stack(over)), (error: any): boolean => error.layerIndex === 2 && error.path === 'items' && error.errors[0].keyword === 'maxHeaderLength' && error.message === 'must fit a header of at most 2048 octets (these options make 2056)')
+})

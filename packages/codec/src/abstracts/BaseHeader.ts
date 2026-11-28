@@ -11,6 +11,8 @@ import {FlexibleObject} from '../lib/FlexibleObject'
 import {ValidateFunction} from 'ajv'
 import {HeaderTreeNode} from '../types/HeaderTreeNode'
 import {SchemaValidatorOf, SchemaValidateErrorOf, DeriveContentConstraints} from '../lib/SchemaValidator'
+import {CodecSchemaValidateError, CodecSchemaValidationIssue} from '../errors/CodecSchemaValidateError'
+import {CodecInputIssue} from '../types/CodecInputIssue'
 import {BufferToUInt8, BufferToUInt16, BufferToUInt32, BufferToInt8} from '../helper/BufferToNumber'
 import {UInt8ToBuffer, UInt16ToBuffer, UInt32ToBuffer, Int8ToBuffer} from '../helper/NumberToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -930,7 +932,34 @@ export abstract class BaseHeader {
     public validate(headerTreeNode: HeaderTreeNode): HeaderTreeNode {
         const validate: ValidateFunction = SchemaValidatorOf(this.constructor, this.SCHEMA)
         if (!validate(headerTreeNode)) throw SchemaValidateErrorOf(this.id, validate.errors)
+        const issues: CodecInputIssue[] = this.inputIssues(headerTreeNode)
+        if (issues.length) {
+            throw new CodecSchemaValidateError(issues[0].message, {
+                layerId: this.id,
+                path: issues[0].path,
+                errors: issues.map((issue: CodecInputIssue): CodecSchemaValidationIssue => ({
+                    instancePath: issue.path ? `/${issue.path.replace(/\[(\d+)\]/g, '.$1').split('.').join('/')}` : '',
+                    schemaPath: '',
+                    keyword: issue.keyword,
+                    params: issue.params,
+                    message: issue.message,
+                    path: issue.path
+                }))
+            })
+        }
         return headerTreeNode
+    }
+
+    /**
+     * What an input the schema accepts still cannot be encoded as, for a rule the schema cannot state
+     * (a total over items, say: IPv6 Hop-by-Hop options that do not fit its 8-bit length). Run by
+     * validate() after the schema passes, each failure fails encode the way a schema one does: a
+     * CodecSchemaValidateError at the field's path. None by default.
+     * @param headerTreeNode the validated input, defaults applied
+     * @protected
+     */
+    protected inputIssues(headerTreeNode: HeaderTreeNode): CodecInputIssue[] {
+        return []
     }
 
     /**
