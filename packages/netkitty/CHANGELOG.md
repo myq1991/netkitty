@@ -3,6 +3,24 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.7.0](https://github.com/myq1991/netkitty/compare/netkitty@2.6.0...netkitty@2.7.0) (2026-11-28)
+
+### Dependencies
+
+* Re-exports @netkitty/codec 2.7.0 and @netkitty/analysis 2.7.0.
+  - `netkitty/codec` encode now validates TCP option, GOOSE `allData` and Hop-by-Hop option items
+    against the variant their discriminator names, so a value that variant does not allow fails at its
+    field path instead of being written wrong.
+  - TCP decode now walks each option by its own length octet: options of a kind with no named item
+    (MPTCP, TCP Fast Open…) and options with a length that does not fit now decode correctly and
+    re-encode byte for byte, with unwalkable octets kept in the new `optionsTrailing`.
+
+  See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.6.0](https://github.com/myq1991/netkitty/compare/netkitty@2.5.0...netkitty@2.6.0) (2026-11-28)
 
 ### Dependencies

@@ -3,6 +3,99 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.7.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.6.0...@netkitty/codec@2.7.0) (2026-11-28)
+
+
+### Bug Fixes
+
+* **codec:** validate an item only against the variant it names ([99fe79d](https://github.com/myq1991/netkitty/commit/99fe79d20541d2e618d84e1c7401ddd78c02639a))
+* **codec:** walk TCP options by their length octet ([1c828d4](https://github.com/myq1991/netkitty/commit/1c828d4f4346dbe8b285ae29c86fc5442e9cad64))
+
+
+### Upgrade note
+
+Two changes, both in item arrays:
+
+- Encode now rejects TCP option, GOOSE `allData` and Hop-by-Hop option items that it used to accept
+  through another variant and then wrote wrong. Every item decode produces passes.
+- TCP decode now walks each option by its own length octet. This changes the decoded `options` only
+  for options of a kind with no named item (MPTCP, TCP Fast Open…) and for options whose length does not
+  fit, and such segments now re-encode byte for byte.
+
+The existing fixtures and the local captures decode and re-encode exactly as before.
+
+A template saved from an earlier decode of a segment with such options (MPTCP, TCP Fast Open…) holds the
+wrong `data` and an extra option that is not in the packet. It still encodes to the same wrong bytes, so
+import it again from the capture.
+
+### Behaviour changes (check before upgrading)
+
+#### Items are validated against the variant they name
+- **TCP `options`:** each named variant now requires `option`. The generic `{kind, data}` variant requires
+  `kind` and must not carry `option`.
+  - Before, a named item that failed its own variant was accepted by the generic one (which declares
+    neither `option` nor the item's fields), and a `{kind, data}` item that failed was accepted by a named
+    one. Encode then wrote them wrong, with no error:
+    - `{option: 'MSS', mss: 70000}` was written as MSS 4464;
+    - `{option: 'Window-Scale', shift: 300}` as shift 44;
+    - `{option: 'TS', tsval: -1}` as TSval 4294967295;
+    - `{kind: 99, data: 'zzzz'}` as `63 02`.
+  - `{option: 'SACK', blocks: ['zz']}` was dropped from the options with an encode error.
+  - All of these now fail validation at the field, for example `tcp.options[1].mss` (`must be <= 65535`),
+    `tcp.options[1].blocks[0]` and `tcp.options[1].data` (`must match format "hex"`).
+- **TCP items with neither `option` nor `kind`** (`{}`, `{mss: 1460}`) were written as an EOL (one zero
+  octet). They now fail with `must have required property 'option'` at `tcp.options[i].option`.
+  - A misspelt `option` (`'Mss'`) was also written as an EOL. It now fails at `tcp.options[i].option`.
+  - `{kind: N}` and `{kind: N, data}` are unchanged.
+- **TCP ranges:**
+  - `kind` is now 0–255, the width of its octet; 300 used to be written as 44.
+  - Window Scale `shift` is now 0–255, the width of its octet, instead of 0–14. Decode keeps a shift
+    above 14 and records an error, and such a value must still re-encode now that the range is enforced.
+    The schema therefore no longer shows the RFC 7323 limit of 14, and encode writes 15–255 with no
+    warning, as it did before.
+- **GOOSE `allData` items** (and the items nested in a Structure) now require `dataType`. Without it, an
+  item was accepted by whichever variant its value fitted and encoded with the warning `Invalid dataType,
+  ignored`. It now fails validation at `goosePdu.allData[i].dataType`.
+- **Hop-by-Hop option items** now require `type`, and a Custom item's numeric `type` is 0–255. An item
+  without `type` used to be left out of the bytes, with padding filling its place, and a Custom item with
+  type 300 was dropped. Both now fail validation.
+- **IEC 104 information objects are not covered yet.** Their variant comes from the frame's
+  `messageTypeId`, so an object that fails its own type's variant can still be accepted by another one.
+  This is recorded as a known gap.
+
+#### TCP options are walked by their length octet
+- **Options of a kind with no named item** (MPTCP 30, TCP Fast Open 34, experimental 253/254, any other)
+  now decode as `{kind, data}`, with `data` the length − 2 value octets, the way encode writes them.
+  - Before, `data` started at the length octet and stopped one octet short. That last octet was then read
+    as the next option's kind, which added an option that is not in the packet and usually an error.
+  - For example, `1e 0c 00 81 …` (MPTCP MP_CAPABLE) decoded as `{kind: 30, data: '0c0081…'}` followed by
+    a Timestamp, and re-encoded as `1e 0c 0c 00 81 …`.
+- **A named kind whose length octet is not its own size** now decodes as `{kind, data}` with an error,
+  which is what Hop-by-Hop options already do. It covers:
+  - MSS ≠ 4, Window Scale ≠ 3, SACK-Permitted ≠ 2, Timestamp ≠ 10 and UTO ≠ 4. These keep the error
+    message they already had (`MSS option TLV length should be 4`…).
+  - SACK that is not 2 plus 8 per block. This had no error before and now records `SACK option TLV
+    length should be 2 plus 8 per block`.
+
+  Before, the named item was read at its own size, so the walk lost its place.
+- **An option that cannot be walked** (no length octet, a length below 2, or a length that runs past the
+  end of the header) now ends the walk.
+  - It and the rest of the options area are kept verbatim in the new `tcp.optionsTrailing` (hex), with an
+    error at that path, and encode writes them after the options.
+  - Before, re-encode wrote such an option with length 2. An option that ran past the header also took
+    payload octets into its `data` and into the header.
+  - The error is now `Option kind <n> has no length octet` / `has TLV length <n>, less than 2` / `has TLV
+    length <n>, past the end of the options area (<m> octets left)`, followed by `: the remaining <m>
+    octets kept as trailing octets`, at `optionsTrailing`. It replaces these errors, which were recorded at
+    `options[i]` and are no longer produced:
+    - `Option TLV length should not less than 2`
+    - `SACK option block count should not less than 0`
+    - `TCP Authentication Option TLV length should not less than 2`
+
+
+
+
+
 # [2.6.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.5.0...@netkitty/codec@2.6.0) (2026-11-28)
 
 

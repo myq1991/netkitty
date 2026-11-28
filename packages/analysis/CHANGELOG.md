@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.7.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.6.0...@netkitty/analysis@2.7.0) (2026-11-28)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.7.0. The analysis API is unchanged. In decoded `Frame.layers`, the `tcp`
+  layer changes for some segments only, and every local capture decodes as before:
+  - `options` items change for options of a kind with no named item (MPTCP, TCP Fast Open…) and for
+    options whose length does not fit their kind;
+  - the new `optionsTrailing` keeps option octets that cannot be walked;
+  - where an option ran past the header, the header now ends at its header length and the octets after
+    it are the payload again.
+
+  Encode also validates TCP option, GOOSE `allData` and Hop-by-Hop option items against the variant
+  they name. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.6.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.5.0...@netkitty/analysis@2.6.0) (2026-11-28)
 
 ### Dependencies
