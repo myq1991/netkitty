@@ -101,6 +101,11 @@ type CodecErrorInfo = {
   path: string               // 层内的点分字段路径,如 'flags.df'、'options[0].kind'
   message: string            // 如 'Not Found'、'IPv4 version should be 4'
   severity?: 'error' | 'warning' | 'info'   // 内置编解码器总会填写,含义见下文
+  code?: CodecErrorCode      // 问题的类别,有类别的才有,见下文
+  layerIndex?: number        // 仅 encode():这一层在 encode() 输入数组里的下标
+  given?: number | string    // 仅 GIVEN_DIFFERS:给出的值
+  calculated?: number | string   // 仅 GIVEN_DIFFERS:encode 按实际写出的内容算出的值
+  tcpContinuation?: boolean  // 仅 GIVEN_DIFFERS:在 TCP 上,PDU 可能在下一段继续
 }
 ```
 
@@ -139,9 +144,12 @@ type CodecErrorInfo = {
      推断的分发字段);给出的任何值(包括 0)都按原样写入。例如 `ipv4.length`、`ipv4.checksum`、
      `tcp.hdrLen`、`ipv4.protocol`。给出的长度、计数或校验和与 encode 按实际写出的内容算出的值不同时,
      会在该字段路径上给一条 `warning`,保存前就能看到值已过时
-     (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`)。
+     (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`),
+     并带 `code: 'GIVEN_DIFFERS'`,两个值放在 `given` 和 `calculated` 里(数字,或与字段一致的 hex / 文本字符串;
+     不会是 bigint)。
      协议允许的、不同于计算值的取值不提示(IPv4 上 UDP 校验和为 0、RSVP 校验和为 0 等);IPv4 分片承载的层也不检查
-     (它的长度和校验和按整个数据报计)。TCP 上跨到下一段的 PDU 会提示:它的长度大于本帧携带的字节。显式给出的
+     (它的长度和校验和按整个数据报计)。TCP 上跨到下一段的 PDU 会提示:它的长度大于本帧携带的字节(`tcpContinuation: true`,message 末尾是
+     `(over TCP, the rest may follow in the next segment)`)。显式给出的
      分发字段(`etherType`、`protocol`、`nxt`、`protocolType`)也不提示:与下一层不符的由 `checkConsistency()` 报告。
    - `byteAlignment: N`——encode 会用 0 把该字段补齐到 N 字节的整数倍,例如 `ipv4.options`(4)、
      `tcp.options`(4)。
@@ -158,9 +166,29 @@ type CodecErrorInfo = {
 optLen: Option region of 252 octets runs past the 84 present'`)。所以"读取 → 编辑 → 重新写出"不会卡住,
 也不会改动你没有编辑的字节。
 
-`severity` 给每条错误分级:解码错误一律是 `error`;编码时,没填而用了默认值的字段(`'Not Found'`)是
-`info`,编码器调整或标记过、但仍然写出的值(超范围被钳位、IPv4 version 不是 4、没有 IP 层算不了校验和)
-是 `warning`,无法按给定值编码的(内部异常、TLS 告警级别这类不认识的名称)是 `error`。
+`severity` 给每条错误分级:解码错误一律是 `error`;编码时,没填的字段(`'Not Found'`)用了默认值,或是协议允许
+不出现、因而不写出的,是 `info`,编码器调整或标记过、但仍然写出的值(超范围被钳位、IPv4 version 不是 4、没有 IP 层
+算不了校验和)是 `warning`,无法按给定值编码的(内部异常、TLS 告警级别这类不认识的名称)是 `error`。
+
+`encode()` 返回的 `errors` 每一项用 `layerIndex` 标出所属的层,即它在输入数组里的下标(与 `CodecSchemaValidateError`
+的 `layerIndex` 相同),所以同一协议的两层(VXLAN 帧里内外两层 UDP)能分开;所有层编码完后才记录的问题(校验和等)
+也带。解码结果里,每层的问题本来就在该层里。`code` 给出有类别的问题的类别,调用方不必匹配 `message`(措辞可能会改,
+改动会写进 CHANGELOG);其他问题没有 `code`:
+
+| code | 问题 |
+| --- | --- |
+| `NOT_FOUND` | message 为 `'Not Found'`:编码输入里没填的字段,或解码时字节里没有的字段 |
+| `GIVEN_DIFFERS` | 给出的长度、计数或校验和与 encode 算出的值不同(`given`、`calculated`、`tcpContinuation`) |
+| `REQUIRED_LEFT_OUT` | 协议要求有、但编码输入没填因而没写出的字段:GOOSE `goosePdu` 的字段(`gocbRef`、`timeAllowedtoLive`、`datSet`、`t`、`stNum`、`sqNum`、`confRev`、`allData`;抓包里本来就没有 `numDatSetEntries` 时它也是),SV ASDU 的字段(`svID`、`smpCnt`、`confRev`、`smpSynch`、`sample`) |
+| `NO_OCTETS` | 编码输入里一个没写出任何字节的层(例如没有标签项的 MPLS),解码找不到它 |
+| `UNKNOWN_PROTOCOL` | 编码输入的 id 不对应任何编解码器 |
+| `EXCEPTION` | 字段的解码或编码抛了异常(`'Decode error: …'`、`'Encode error: …'`) |
+
+没填的字段要么被补上(默认值或 encode 算出的值),这一层能原样解回;要么 encode 说明为什么不能:上面的 GOOSE、SV
+字段(抓包里本来就缺的,重新编码仍按抓包写出)、没有 ASDU 的 savPdu、与 `messageType` 矛盾的 SOCKS4 `version`(不填时
+跟随它)、RFC 3416 PDU 类型下的 SNMP PDU Body、正文不是启动消息的 PostgreSQL 启动消息、解码不认的 ISO Session SPDU
+Identifier。GOOSE `numDatSetEntries` 不填时是写出的 `allData` 项数;IEC 61850-8-1 允许不出现的 `goID`、`simulation`、
+`ndsCom` 不填时不写出,解码没有它们的 goosePdu 也不报错。
 
 唯一刻意的快速失败,是 `encode` 入口处的校验:先是 Ajv 形状校验,再是协议头声明的、schema 表达不了的规则
 (IPv6 Hop-by-Hop 选项必须装得进 8 位长度字段允许的 2048 字节首部,这类失败的 `keyword` 是 `maxHeaderLength`)。
@@ -239,8 +267,11 @@ decode 处理器按先进先出执行(内层语义依赖外层上下文,例如 T
 
 `allowedNextLayers(parent)` 列出每个可接的下一层,以及要在上一层设置的 `{field, value}`,解码才会走到它。
 靠自身内容识别的协议(802.3 帧后的 LLC、TPKT 后的 COTP、COTP 后的 S7comm / ISO-Session / RDP、
-ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuristicParents` 声明——通常区分字段为
-`null`(无需设置),或给出它需要的上一层取值(RDP 需要 COTP `pduType` 为 0xE0)。一个协议在同一命名空间有多个键时
+ISO-Session 后的 MMS、RTPS、BitTorrent、VXLAN 里的以太网、GTP-U G-PDU 里的 IPv4 / IPv6、同一 TCP 段里前后相接的
+TLS 记录和 IEC 104 报文)也会列出——协议头用 `heuristicParents` 声明——通常区分字段为 `null`(无需设置),或给出
+它需要的上一层取值(RDP 需要 COTP `pduType` 为 0xE0;GRE、GENEVE 里的以太网需要 `protocolType` 为 6558;GTP-U 里的
+IP 需要 `msgType` 为 255,即 G-PDU)。上一层没填这个字段、而下一个输入层就是该协议时,encode 会填上。按上一层识别的
+协议头在 `match()` 里读的是同一份声明,所以列表与解码一致:夹具解码出的每一对相邻层都在列表里。一个协议在同一命名空间有多个键时
 (SMB1、SMB2 的 TCP 445 和 139),给出它自己声明在最前面的那个。139 端口上携带 SMB 头的 NetBIOS 会话消息解码为
 `smb1` / `smb2`,和 445 上一样包含那 4 个字节;其他 NBSS PDU 仍是 `nbss`。列出的每一层从零添加后重新打开时都仍是这一层:签名字段
 默认就是协议常量,自由格式的报文默认是一条最小的合法报文(HTTP 请求行、STOMP 的 CONNECT 帧、LLDP 的必选 TLV、
@@ -255,7 +286,8 @@ MPLS 的一个标签项、SSH 的标识行、ARP 请求、带一个数据集条�
 不在 GRE、GENEVE 下列出(在那里仍能解码;编码算不出 CRC,会给提示)。在标签或 SNAP 下,CRC 按帧的目的地址、
 源地址、EtherType 88CD 和报文类型、相位两个字节计算,不含标签:即交换机或 RedBox 去掉标签后报文应带的 CRC。
 Sercos III 规范没有描述带标签的报文,这是本编解码器的取法。`checkConsistency(layers)` 接受解码结果或编码输入,
-每个问题带 `kind`:`'discriminator'` 表示上一层的分发字段指向的不是后面这一层,`'carrier'` 表示这一层放在了它不支持的
+每个问题带 `kind`:`'discriminator'` 表示上一层的分发字段指向的不是后面这一层(或不是按内容识别的下一层所需的取值:
+以太网前的 GRE `protocolType` 不是 6558、IP 前的 GTP-U `msgType` 不是 255),`'carrier'` 表示这一层放在了它不支持的
 IP 版本上(例如 IPv4 上的 OSPFv3)、Hop-by-Hop 没有紧跟在 IPv6 头后面,或 Sercos III 不在自己的以太网帧内。
 
 ## 内置协议头

@@ -106,6 +106,11 @@ type CodecErrorInfo = {
   path: string               // dotted field path inside the layer, e.g. 'flags.df', 'options[0].kind'
   message: string            // e.g. 'Not Found', 'IPv4 version should be 4'
   severity?: 'error' | 'warning' | 'info'   // always set by the built-in codec, see below
+  code?: CodecErrorCode      // the kind of problem, for the kinds that have one, see below
+  layerIndex?: number        // encode() only: the index of the layer in the encode() input array
+  given?: number | string    // GIVEN_DIFFERS only: the value given
+  calculated?: number | string   // GIVEN_DIFFERS only: the value encode calculates for what is written
+  tcpContinuation?: boolean  // GIVEN_DIFFERS only: over TCP, the PDU may go on in the next segment
 }
 ```
 
@@ -149,11 +154,14 @@ declaration plays four parts at once:
      as given. E.g. `ipv4.length`, `ipv4.checksum`, `tcp.hdrLen`, `ipv4.protocol`. A given length, count
      or checksum that differs from the value encode calculates for what is actually written gets a
      `warning` at its path, so a stale value is visible before the frame is saved
-     (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`).
+     (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`),
+     with `code: 'GIVEN_DIFFERS'` and the two values as `given` and `calculated` (a number, or a hex or
+     text string as the field holds it; never a bigint).
      Values a protocol allows besides the calculated one are not flagged (a UDP checksum of 0 over IPv4,
      an RSVP checksum of 0, …), nor is anything in a layer an IPv4 fragment carries (its lengths and
      checksums count the whole datagram). A PDU over TCP that continues in the next segment is flagged:
-     its length counts more than the frame carries. A demux field (`etherType`, `protocol`, `nxt`,
+     its length counts more than the frame carries (`tcpContinuation: true`, and the message ends with
+     `(over TCP, the rest may follow in the next segment)`). A demux field (`etherType`, `protocol`, `nxt`,
      `protocolType`) given explicitly is not flagged either: `checkConsistency()` reports one that does not
      route to the next layer.
    - `byteAlignment: N` — encode zero-pads the field to a multiple of N bytes, e.g. `ipv4.options`
@@ -173,10 +181,35 @@ tries encoding the layers whenever one of them recorded an error, leaves everyth
 bytes, kept as raw: optLen: Option region of 252 octets runs past the 84 present'`). So read → edit →
 re-emit never dead-ends and never changes a byte you did not edit.
 
-`severity` grades each entry: every decode error is `error`; on encode, a field left out that fell back to
-its default (`'Not Found'`) is `info`, a value encode adjusted or flagged but still wrote (clamped to its
-range, IPv4 version ≠ 4, a checksum with no IP layer to compute it from) is `warning`, and a value that
-could not be encoded as given (an internal failure, an unknown name such as a TLS alert level) is `error`.
+`severity` grades each entry: every decode error is `error`; on encode, a field left out (`'Not Found'`)
+that fell back to its default, or that the protocol lets be absent and is not written, is `info`, a value
+encode adjusted or flagged but still wrote (clamped to its range, IPv4 version ≠ 4, a checksum with no IP
+layer to compute it from) is `warning`, and a value that could not be encoded as given (an internal
+failure, an unknown name such as a TLS alert level) is `error`.
+
+The entries of `encode()`'s `errors` name their layer by `layerIndex`, the index in the input array (the
+one a `CodecSchemaValidateError` gives), so two layers of one protocol (the outer and the inner UDP of a
+VXLAN frame) are told apart; those recorded after every layer is encoded, such as checksums, carry it
+too. A decode result keeps each layer's problems in that layer. `code` names the kind of problem where it
+has one, so a caller need not match `message`, whose wording may change (a change is noted in the
+changelog); problems of other kinds have none:
+
+| code | problem |
+| --- | --- |
+| `NOT_FOUND` | message `'Not Found'`: a field left out of an encode input, or missing from the decoded bytes |
+| `GIVEN_DIFFERS` | a given length, count or checksum differs from the value encode calculates (`given`, `calculated`, `tcpContinuation`) |
+| `REQUIRED_LEFT_OUT` | a field the protocol requires, left out of an encode input and not written: a GOOSE `goosePdu` field (`gocbRef`, `timeAllowedtoLive`, `datSet`, `t`, `stNum`, `sqNum`, `confRev`, `allData`; `numDatSetEntries` too when the goosePdu was captured without it) or an SV ASDU field (`svID`, `smpCnt`, `confRev`, `smpSynch`, `sample`) |
+| `NO_OCTETS` | an encode input layer that wrote no octets (an MPLS layer with no label entry, say), which decode cannot find |
+| `UNKNOWN_PROTOCOL` | an encode input whose id names no codec |
+| `EXCEPTION` | a field's decode or encode failed with an exception (`'Decode error: …'`, `'Encode error: …'`) |
+
+A field left out is either filled — its default, or the value encode calculates — so the layer decodes
+back, or encode reports why it cannot: the GOOSE and SV fields above (a captured message without one
+re-encodes as captured), a savPdu of no ASDU, a SOCKS4 `version` that contradicts `messageType` (left out
+it follows it), an SNMP PDU Body under an RFC 3416 PDU type, a PostgreSQL startup message whose body is
+not one, an ISO Session SPDU Identifier decode does not read. GOOSE `numDatSetEntries` left out is the
+number of `allData` items written; `goID`, `simulation` and `ndsCom`, which IEC 61850-8-1 lets be absent,
+are not written when left out and decode reads a goosePdu without them with no error.
 
 The only deliberate fast-fail is the validation at the `encode` entry point: the Ajv shape check, then
 any rule a header states that its schema cannot (IPv6 Hop-by-Hop options must fit the 2048-octet header
@@ -270,9 +303,14 @@ describe and validate which layer may follow which.
 
 `allowedNextLayers(parent)` lists each child with the `{field, value}` to set on the parent so decode
 routes to it. Children decode recognizes by their own bytes (LLC after an 802.3 frame, COTP after TPKT,
-S7comm / ISO-Session / RDP after COTP, MMS after ISO-Session, RTPS, BitTorrent) are listed too — a header
-declares them with `heuristicParents` — usually with a `null` discriminator (nothing to set), or with the
-parent value they need (RDP: COTP `pduType` 0xE0). A child keyed more than once (SMB1 and SMB2 on TCP 445
+S7comm / ISO-Session / RDP after COTP, MMS after ISO-Session, RTPS, BitTorrent, Ethernet in VXLAN, IPv4 and
+IPv6 in a GTP-U G-PDU, a TLS record or an IEC 104 APDU after another in the same TCP segment) are listed
+too — a header declares them with `heuristicParents` — usually with a `null` discriminator (nothing to
+set), or with the parent value they need (RDP: COTP `pduType` 0xE0; Ethernet in GRE or GENEVE:
+`protocolType` 6558; IP in GTP-U: `msgType` 255, the G-PDU). Encode sets that value when the parent leaves
+it out and the child is the next input layer. A header that decode recognizes by its parent reads the same
+declaration in its `match()`, so the list and decode agree: every pair of adjacent layers the fixtures
+decode to is listed. A child keyed more than once (SMB1 and SMB2 on TCP 445
 and 139) is listed with the key it declares first. On 139 a NetBIOS Session Message carrying an SMB
 header decodes as `smb1` / `smb2`, its 4 octets included as over 445; any other NBSS PDU stays `nbss`. Every listed layer re-opens as that layer when added from scratch:
 signature fields default to the protocol constants, and a free-form message defaults to a minimal valid one
@@ -292,7 +330,9 @@ over the frame's destination and source address, the EtherType 88CD and the tele
 octets, leaving the tag out: the CRC the telegram carries once a switch or RedBox removes the tag. The
 Sercos III specification does not describe tagged telegrams, so this is the codec's choice.
 `checkConsistency(layers)` accepts decoded layers or encode input and reports each problem with a `kind`:
-`'discriminator'` when a parent's demux field does not route to the child that follows, `'carrier'` when a
+`'discriminator'` when a parent's demux field does not route to the child that follows (or does not hold the
+value a child recognized by content needs: GRE `protocolType` other than 6558 before Ethernet, GTP-U `msgType`
+other than 255 before IP), `'carrier'` when a
 child sits on an IP version it does not run over (OSPFv3 over IPv4), Hop-by-Hop does not directly follow
 the IPv6 header, or Sercos III is not in an Ethernet frame of its own.
 
