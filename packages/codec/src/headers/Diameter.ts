@@ -217,7 +217,7 @@ export class Diameter extends BaseHeader {
                             //A given pad is compared by its length only: the AVP Length decides how many pad
                             //octets there are, not what they hold, so non-zero ones of the right length are fine.
                             const octets: (count: number) => string = (count: number): string => count === 1 ? '1 octet' : `${count} octets`
-                            if (paddingGiven) this.warnIfGivenItemDiffers(`${path}.padding`, octets(padding.length), octets(paddingLength))
+                            if (paddingGiven) this.warnIfGivenItemDiffers(`${path}.padding`, avp.padding, '00'.repeat(paddingLength), {given: octets(padding.length), calculated: octets(paddingLength)})
                             if (padding.length) this.writeBytes(offset + avpLength, padding)
                             offset += avpLength + padding.length
                         }

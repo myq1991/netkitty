@@ -229,7 +229,8 @@ test('DNP3 given both payload and userData writes the payload and warns that use
         id: 'dnp3',
         path: 'userData',
         message: 'Ignored: payload is given and is written verbatim instead',
-        severity: 'warning'
+        severity: 'warning',
+        layerIndex: 3
     }])
     //An empty payload counts as left out, like every other empty hex field: userData is used.
     const empty: CodecEncodeResult = await codec.encode(dnp3Stack({payload: '', userData: 'c0c1013c0206'}))

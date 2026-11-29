@@ -1,0 +1,61 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "00:00:00:00:00:00",
+      "smac": "00:00:00:00:00:00",
+      "etherType": "88b8"
+    },
+    "errors": []
+  },
+  {
+    "id": "goose",
+    "data": {
+      "appid": 1,
+      "length": 101,
+      "reserved1": {
+        "simulated": false,
+        "reserved": 0
+      },
+      "reserved2": {
+        "reserved": 0
+      },
+      "goosePdu": {
+        "gocbRef": "IED1LD0/LLN0$GO$gcb01",
+        "timeAllowedtoLive": 2000,
+        "datSet": "IED1LD0/LLN0$DataSet01",
+        "goID": "gcb01",
+        "t": "0",
+        "stNum": 1,
+        "sqNum": 0,
+        "simulation": false,
+        "confRev": 1,
+        "ndsCom": false,
+        "allData": [
+          {
+            "dataType": "Boolean",
+            "value": true
+          },
+          {
+            "dataType": "INT8",
+            "value": 5
+          }
+        ],
+        "encoding": {
+          "numDatSetEntries": {
+            "absent": true
+          }
+        }
+      }
+    },
+    "errors": [
+      {
+        "id": "goose",
+        "path": "goosePdu.numDatSetEntries",
+        "message": "Not Found",
+        "severity": "error",
+        "code": "NOT_FOUND"
+      }
+    ]
+  }
+]

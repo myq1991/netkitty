@@ -35,67 +35,64 @@
         "id": "goose",
         "path": "goosePdu.gocbRef",
         "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       },
       {
         "id": "goose",
         "path": "goosePdu.timeAllowedtoLive",
         "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       },
       {
         "id": "goose",
         "path": "goosePdu.datSet",
         "message": "Not Found",
-        "severity": "error"
-      },
-      {
-        "id": "goose",
-        "path": "goosePdu.goID",
-        "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       },
       {
         "id": "goose",
         "path": "goosePdu.t",
         "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       },
       {
         "id": "goose",
         "path": "goosePdu.stNum",
         "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       },
       {
         "id": "goose",
         "path": "goosePdu.sqNum",
         "message": "Not Found",
-        "severity": "error"
-      },
-      {
-        "id": "goose",
-        "path": "goosePdu.simulation",
-        "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       },
       {
         "id": "goose",
         "path": "goosePdu.confRev",
         "message": "Not Found",
-        "severity": "error"
-      },
-      {
-        "id": "goose",
-        "path": "goosePdu.ndsCom",
-        "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       },
       {
         "id": "goose",
         "path": "goosePdu.numDatSetEntries",
         "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
+      },
+      {
+        "id": "goose",
+        "path": "goosePdu.allData",
+        "message": "Not Found",
+        "severity": "error",
+        "code": "NOT_FOUND"
       }
     ]
   },

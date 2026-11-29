@@ -65,3 +65,13 @@ test('a DNS response to client port 5353 decodes as dns, not mdns', async (): Pr
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
     AssertLayers(decoded, ['eth', 'ipv4', 'udp', 'dns'])
 })
+
+// A compression pointer back to a name whose labels run on past the pointer itself (a corrupted response:
+// the name at 0x52 has a label that reaches into the answers after it). When the pointer is written those
+// bytes are not written yet, so whether raw still stands for the value cannot be told: raw is written,
+// as for a pointer forward, and the response re-encodes as captured (it was written from the value).
+test('mDNS name pointing at a name that runs past the pointer re-encodes as captured', async (): Promise<void> => {
+    const frame: Buffer = Buffer.from('01005e0000fb260f2029cd3b0800450000b222d44000ff11cb54ac4f0002e00000fb14e914e91a9e8dc10000840000000005000000000874657374686f7374055f68967470045f746370056c6f63616c000010800100001194000100c015000c0001000011940002c00cc00c00218001000000780015000000001f900c38356434641b643132653734a920c05200018001000000780004ac140002095f736572766963657307d8646e732d7364045f756470c0201b0c0001000011940002c015', 'hex')
+    const mdns: CodecDecodeResult = Layer(await AssertRoundTrip(frame), 'mdns')
+    assert.strictEqual((mdns.data as any).answers[3].name.raw, 'c052')
+})

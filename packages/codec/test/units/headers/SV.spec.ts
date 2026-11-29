@@ -91,3 +91,24 @@ test('SV: non-minimal lengths are kept and re-encode as captured', async (): Pro
     //A minimal savPdu records none
     assert.strictEqual((Layer(await AssertRoundTrip(frame), 'sv').data as any).svPdu.encoding, undefined)
 })
+
+// The ASDU fields IEC 61850-9-2 requires, left out, are not written and are reported at the field (the
+// path used to be the ASDU's); a savPdu of no ASDU, which decode reads as an error, is reported too.
+test('SV reports a required ASDU field left out at its path, and a savPdu of no ASDU', async (): Promise<void> => {
+    const asdu: any = {svID: 'MU01', smpCnt: 0, confRev: 1, smpSynch: 0, sample: '00'.repeat(64)}
+    const labels: {[field: string]: string} = {svID: 'SvID', smpCnt: 'SmpCnt', confRev: 'ConfRev', smpSynch: 'SmpSynch', sample: 'Sample'}
+    for (const field of Object.keys(labels)) {
+        const item: any = {...asdu}
+        delete item[field]
+        const result: any = await codec.encode([{id: 'eth', data: {}}, {id: 'sv', data: {appid: 0x4000, svPdu: {seqASDU: [item]}}}])
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.severity !== 'info').map((error: any): string => `${error.code} ${error.path}: ${error.message}`),
+            [`REQUIRED_LEFT_OUT svPdu.seqASDU[0].${field}: ${labels[field]} left out: not written, though the ASDU (IEC 61850-9-2) requires it`])
+    }
+    for (const svPdu of [{seqASDU: []}, {}] as any[]) {
+        const result: any = await codec.encode([{id: 'eth', data: {}}, {id: 'sv', data: {appid: 0x4000, svPdu: svPdu}}])
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.severity !== 'info').map((error: any): string => `${error.path}: ${error.message}`),
+            ['svPdu.seqASDU: No ASDU written: a savPdu carries 1 or more (noASDU 1 to 65535)'], JSON.stringify(svPdu))
+        const sv: CodecDecodeResult = Layer(await codec.decode(result.packet), 'sv')
+        assert.ok(sv.errors.some((error: any): boolean => error.path === 'svPdu.noASDU'), 'decode reports it too')
+    }
+})

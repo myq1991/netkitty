@@ -461,9 +461,7 @@ export class IEC104_I_Frame extends BaseHeader {
                     if (!this.isLeftOut(this.instance.numberOfObject)) {
                         const numberOfObject: number = this.instance.numberOfObject.getValue(0)
                         //An unparsed ASDU (raw) rewrites this octet and carries no IOA items to count.
-                        if (numberOfObject !== items && !this.asduRawFallbackActive()) {
-                            this.recordError(this.instance.numberOfObject.getPath(), `Number of objects ${numberOfObject} differs from the ${items} IOA item(s), all of which are written`)
-                        }
+                        if (!this.asduRawFallbackActive()) this.warnIfGivenDiffers(this.instance.numberOfObject, items)
                         this.writeBits(7, 1, 1, 7, numberOfObject)
                         return
                     }

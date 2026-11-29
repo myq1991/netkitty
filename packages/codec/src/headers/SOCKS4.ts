@@ -106,18 +106,21 @@ export class SOCKS4 extends BaseHeader {
                 },
                 //Leading octet, common to both shapes: 0x04 for a request, 0x00 (the "null" byte) for
                 //a reply. Structured for both so the common tail (port, ip) sits at fixed offsets.
+                //Left out, it is 4 for a request and 0 for a reply, which is how decode tells the two apart
                 version: {
                     type: 'integer',
                     label: 'Version',
+                    autoCalculated: true,
                     minimum: 0,
                     maximum: 255,
-                    default: 4,
                     decode: function (this: SOCKS4): void {
                         this.instance.version.setValue(this.readBytes(0, 1).readUInt8(0))
                     },
                     encode: function (this: SOCKS4): void {
                         const node: any = this.instance.version
-                        let value: number = node.getValue(this.#isRequest() ? 4 : 0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                        const calculated: number = this.#isRequest() ? 4 : 0
+                        if (!this.isLeftOut(node)) this.warnIfGivenDiffers(node, calculated)
+                        let value: number = node.getValue(calculated)
                         if (value > 255) {
                             this.recordError(node.getPath(), 'Maximum value is 255')
                             value = 255

@@ -165,6 +165,7 @@ test('OSPF given version 3 writes the OSPFv2 layout and warns that OSPFv3 is osp
         id: 'ospf',
         path: 'version',
         message: 'Version 3 is OSPFv3, whose header and checksum differ from OSPFv2: encode it as \'ospfv3\'. This layer writes the OSPFv2 layout',
-        severity: 'warning'
+        severity: 'warning',
+        layerIndex: 2
     }])
 })

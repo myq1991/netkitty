@@ -117,3 +117,17 @@ test('SNMPv3 keeps the message after msgVersion verbatim and round-trips', async
     assert.strictEqual((snmp.data as any).v3Message, rest)
     assert.deepStrictEqual(snmp.errors, [])
 })
+
+// A PDU Body is what decode keeps for a PDU other than the RFC 3416 ones (the v1 Trap): given with one of
+// those types (the default get-request, say, its type left out), decode reads it field by field, so the
+// form given does not come back
+test('SNMP reports a PDU Body given with an RFC 3416 PDU type', async (): Promise<void> => {
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('snmp/v1-trap').buffer)
+    const layers: any[] = decoded.map((layer: CodecDecodeResult): any => ({id: layer.id, data: structuredClone(layer.data)}))
+    const snmp: number = layers.findIndex((layer: any): boolean => layer.id === 'snmp')
+    const unchanged: any = await codec.encode(structuredClone(layers))
+    assert.deepStrictEqual(unchanged.errors.filter((error: any): boolean => error.id === 'snmp' && error.severity !== 'info'), [])
+    delete layers[snmp].data.pduType
+    const leftOut: any = await codec.encode(layers)
+    assert.deepStrictEqual(leftOut.errors.filter((error: any): boolean => error.id === 'snmp' && error.severity !== 'info').map((error: any): string => error.path), ['pduRaw'])
+})

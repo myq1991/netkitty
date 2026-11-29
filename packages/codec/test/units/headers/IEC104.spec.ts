@@ -5,6 +5,7 @@ import {AssertRoundTrip, AssertDecodeSurvives, Decode, Layer, codec} from '../..
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecErrorInfo} from '../../../src/types/CodecErrorInfo'
 import {HeaderTreeNode} from '../../../src/types/HeaderTreeNode'
 import {tsharkAvailable, tsharkFields} from '../../lib/Tshark'
 
@@ -326,7 +327,8 @@ test('IEC104 recomputes the number of objects of every captured I-frame when it 
 })
 
 // A given count is written as given, but it never drops or invents objects: every IOA item is written
-// and the mismatch is reported. A count above the items used to index past the end of IOA.
+// and the mismatch is reported like any given autoCalculated field. A count above the items used to
+// index past the end of IOA.
 test('IEC104 writes a given number of objects as given and still writes every IOA item', async (): Promise<void> => {
     const IOA: HeaderTreeNode[] = [singlePoint(1, 1), singlePoint(2, 1)]
     for (const [numberOfObject, vsq] of [[0, '00'], [3, '03'], [2, '02']] as [number, string][]) {
@@ -334,7 +336,11 @@ test('IEC104 writes a given number of objects as given and still writes every IO
             const data: HeaderTreeNode = apduLength === undefined ? {numberOfObject: numberOfObject, IOA: IOA} : {numberOfObject: numberOfObject, apduLength: apduLength, IOA: IOA}
             const result: CodecEncodeResult = await encodeIFrame(data)
             assert.strictEqual(apduOf(result), `68120000000001${vsq}030001000100000102000001`, `numberOfObject ${numberOfObject}, apduLength ${apduLength}`)
-            assert.deepStrictEqual(warnings(result), numberOfObject === 2 ? [] : [`numberOfObject: Number of objects ${numberOfObject} differs from the 2 IOA item(s), all of which are written`])
+            //Over TCP a count above the items may be an APDU that goes on in the next segment
+            const continued: string = numberOfObject > 2 ? ' (over TCP, the rest may follow in the next segment)' : ''
+            assert.deepStrictEqual(warnings(result), numberOfObject === 2 ? [] : [`numberOfObject: Number Of Object ${numberOfObject} differs from 2, the value encode calculates for what is written; written as given${continued}`])
+            const warning: CodecErrorInfo | undefined = result.errors.find((error: CodecErrorInfo): boolean => error.path === 'numberOfObject')
+            if (numberOfObject !== 2) assert.deepStrictEqual([warning?.code, warning?.given, warning?.calculated, warning?.tcpContinuation], ['GIVEN_DIFFERS', numberOfObject, 2, numberOfObject > 2])
         }
     }
 })

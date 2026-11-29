@@ -294,9 +294,11 @@ export class ISOSession extends BaseHeader {
                             this.writeBytes(offset, Buffer.from([si, li]))
                             if (params.length) this.writeBytes(offset + 2, params)
                             offset += 2 + params.length
-                            if (!given || ISOSession.#extendedLength(li, params)) return
-                            //An array item has no node of its own: the warning names the field by its path
+                            //An array item has no node of its own: a warning names the field by its path
                             const path: string = this.instance.spdus.getPath(index)
+                            //Decode reads SPDUs while the SI is a session SPDU type and takes what follows as the next layer
+                            if (!ISOSession.#VALID_SI.has(si)) this.recordError(`${path}.si`, `SPDU Identifier ${spdu && spdu.si !== undefined && spdu.si !== null ? si : 'left out, written as 0,'} is not a session SPDU type (${[...ISOSession.#VALID_SI].join(', ')}): decode reads the octets from here on as the next layer`, 'warning')
+                            if (!given || ISOSession.#extendedLength(li, params)) return
                             this.warnIfGivenItemDiffers(`${path}.li`, spdu.li, calculated)
                         })
                     }

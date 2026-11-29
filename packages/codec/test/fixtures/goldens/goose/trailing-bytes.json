@@ -34,7 +34,15 @@
         "numDatSetEntries": 0
       }
     },
-    "errors": []
+    "errors": [
+      {
+        "id": "goose",
+        "path": "goosePdu.allData",
+        "message": "Not Found",
+        "severity": "error",
+        "code": "NOT_FOUND"
+      }
+    ]
   },
   {
     "id": "trailer",

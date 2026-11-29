@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert'
+import {isDeepStrictEqual} from 'node:util'
 import {AllPacketFixtureNames, LoadPacket} from '../lib/Fixtures'
 import {Codec} from '../../src/Codec'
 import {CodecDecodeResult} from '../../src/types/CodecDecodeResult'
@@ -32,7 +33,7 @@ type AutoField = {path: string, schemaPath: string, schema: any}
 //checkConsistency() reports one that does not route to the next layer. GELF's form selects the encoding.
 const SELECTORS: Set<string> = new Set([
     'eth.etherType', 'vlan.etherType', 'hsr.etherType', 'snap.etherType', 'snap.oui', 'ipv4.protocol', 'ipv6.nxt',
-    'ipv6-hopopt.nxt', 'ah.nxt', 'gre.protocolType', 'geneve.protocolType', 'gelf.form'
+    'ipv6-hopopt.nxt', 'ah.nxt', 'gre.protocolType', 'geneve.protocolType', 'gelf.form', 'gtp.msgType'
 ])
 
 //A DNS name's raw form is its wire bytes, not a length: it is written while it still stands for the value
@@ -172,8 +173,29 @@ function warnsAt(result: CodecEncodeResult, id: string, path: string): boolean {
     return result.errors.some((error: CodecErrorInfo): boolean => error.id === id && error.path === path && error.severity !== 'info')
 }
 
+//What is wrong with the given-differs warning at `path`, if anything: it carries the code, the value given and
+//the one calculated, of the field's type (a number or a string, never a bigint), and passes through JSON
+function detailsProblem(result: CodecEncodeResult, id: string, path: string, given: unknown, layerIndex: number): string | undefined {
+    let json: string
+    try {
+        json = JSON.stringify(result.errors)
+    } catch (e) {
+        return `errors do not pass through JSON: ${(e as Error).message}`
+    }
+    if (!isDeepStrictEqual(JSON.parse(json), result.errors)) return 'errors do not pass through JSON unchanged'
+    const warning: CodecErrorInfo | undefined = result.errors.find((error: CodecErrorInfo): boolean => error.id === id && error.path === path && error.severity !== 'info')
+    if (!warning) return 'no warning'
+    if (warning.layerIndex !== layerIndex) return `layerIndex ${warning.layerIndex}, not ${layerIndex}`
+    if (warning.code !== 'GIVEN_DIFFERS') return `code ${warning.code} (${warning.message})`
+    if (warning.given !== given) return `given ${JSON.stringify(warning.given)}, not ${JSON.stringify(given)}`
+    if (typeof warning.calculated !== typeof given) return `calculated ${JSON.stringify(warning.calculated)} is not a ${typeof given}`
+    if (typeof warning.tcpContinuation !== 'boolean') return 'tcpContinuation is not a boolean'
+    return undefined
+}
+
 test('a given length, count or checksum that differs from what is written is reported at its path', async (): Promise<void> => {
     const missed: string[] = []
+    const malformed: string[] = []
     const exercised: Set<string> = new Set()
     let checks: number = 0
     for (const source of await sources()) {
@@ -198,13 +220,17 @@ test('a given length, count or checksum that differs from what is written is rep
                     continue
                 }
                 checks++
-                if (warnsAt(result, layers[i].id, field.path)) exercised.add(key)
-                else if (!cannotWarn(source.name, key)) missed.push(`${source.name} · ${layers[i].id}.${field.path} = ${JSON.stringify(value)}`)
+                if (warnsAt(result, layers[i].id, field.path)) {
+                    exercised.add(key)
+                    const problem: string | undefined = detailsProblem(result, layers[i].id, field.path, value, i)
+                    if (problem) malformed.push(`${source.name} · ${layers[i].id}.${field.path}: ${problem}`)
+                } else if (!cannotWarn(source.name, key)) missed.push(`${source.name} · ${layers[i].id}.${field.path} = ${JSON.stringify(value)}`)
             }
         }
     }
     assert.ok(checks > 1000, `expected many checks, only ran ${checks}`)
     assert.deepStrictEqual(missed, [], `given value(s) that differ from what is written, not reported:\n  ${missed.join('\n  ')}`)
+    assert.deepStrictEqual([...new Set(malformed.map((entry: string): string => entry.replace(/^.* · /, '').replace(/\[\d+\]/g, '[]')))].length ? malformed.slice(0, 40) : [], [], 'warnings without the code, the two values or the layer index')
     const annotated: string[] = []
     for (const [id, schema] of Object.entries(SCHEMAS)) {
         const walk: (node: any, path: string) => void = (node: any, path: string): void => {
@@ -264,7 +290,8 @@ test('a GOOSE Unknown item whose tag is not one BER identifier is written as giv
 
 test('GOOSE numDatSetEntries and SV noASDU that differ from the items written are reported', async (): Promise<void> => {
     const entries: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {goosePdu: {numDatSetEntries: 3, allData: [{dataType: 'Boolean', value: true}]}}}])
-    assert.ok(entries.errors.some((error: CodecErrorInfo): boolean => error.path === 'goosePdu.numDatSetEntries' && error.message === 'NumDatSetEntries 3 differs from the 1 allData item(s) written; written as given'))
+    assert.ok(entries.errors.some((error: CodecErrorInfo): boolean => error.path === 'goosePdu.numDatSetEntries' && error.code === 'GIVEN_DIFFERS' && error.given === 3 && error.calculated === 1
+        && error.message === 'NumDatSetEntries 3 differs from 1, the value encode calculates for what is written; written as given'))
     const asdu: {svID: string, smpCnt: number, confRev: number, smpSynch: number, sample: string} = {svID: 'MU01', smpCnt: 0, confRev: 1, smpSynch: 0, sample: '00'.repeat(64)}
     const leftOut: CodecDecodeResult[] = await codec.decode((await codec.encode([{id: 'eth', data: {}}, {id: 'sv', data: {appid: 0x4000, svPdu: {seqASDU: [asdu, asdu]}}}])).packet)
     assert.strictEqual((leftOut[1].data as any).svPdu.noASDU, 2, 'left out, noASDU is the number of ASDUs written')

@@ -373,6 +373,8 @@ export class SNMP extends BaseHeader {
                         if (pduRaw) {
                             //A non-RFC-3416 PDU kept verbatim (e.g. SNMPv1 trap): re-emit its body as-is.
                             pduContent = Buffer.from(pduRaw, 'hex')
+                            //Decode keeps a body for the other PDU types only; one of these it reads field by field
+                            if (SNMP.#RFC3416_PDU_TAGS.has(pduType)) this.recordError(this.instance.pduRaw.getPath(), `PDU Body is written as given for PDU Type 0x${SNMP.#hex(pduType)}, an RFC 3416 PDU that decode reads as request-id, error-status, error-index and variable-bindings, not as a PDU Body`, 'warning')
                         } else {
                             const varbinds: SnmpVarBind[] = this.instance.variableBindings.getValue([])
                             const bindBuffers: Buffer[] = (varbinds ? varbinds : []).map((varbind: SnmpVarBind): Buffer => {

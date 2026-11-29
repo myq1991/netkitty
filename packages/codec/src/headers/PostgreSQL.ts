@@ -126,7 +126,14 @@ export class PostgreSQL extends BaseHeader {
                         //startup with its body left out is a protocol 3.0 startup for user postgres, so a layer
                         //added with defaults is one this decoder recognizes; a typed message keeps its own body.
                         if (value === '' && this.isLeftOut(this.instance.body)) this.instance.body.setValue('000300007573657200706f7374677265730000')
-                        if (value === '') return
+                        if (value === '') {
+                            //What match() reads as a startup message: 8 to 296 octets, a v3 protocol version or a request code first
+                            const body: Buffer = HexToBuffer(this.instance.body.getValue(''))
+                            const code: number = body.length >= 4 ? body.readUInt32BE(0) : -1
+                            const startup: boolean = body.length >= 4 && body.length + 4 <= 296 && ((code >>> 16) === PG_PROTOCOL_MAJOR_V3 || PG_SPECIAL_REQUEST_CODES.includes(code))
+                            if (!startup) this.recordError(this.instance.messageType.getPath(), 'Message Type empty, so a startup message is written, but its body does not start with protocol version 3 or a request code (or the message is past 296 octets): decode does not read it as PostgreSQL', 'warning')
+                            return
+                        }
                         const buffer: Buffer = Buffer.alloc(1)
                         Buffer.from(value, 'latin1').copy(buffer, 0, 0, 1)
                         this.writeBytes(0, buffer)

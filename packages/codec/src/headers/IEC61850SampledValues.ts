@@ -310,6 +310,8 @@ export class IEC61850SampledValues extends BaseHeader {
                             const noASDU: number = given ? this.instance.svPdu.noASDU.getValue(0) : written
                             if (given) this.warnIfGivenDiffers(this.instance.svPdu.noASDU, written)
                             else this.instance.svPdu.noASDU.setValue(noASDU)
+                            //Decode reads a savPdu of no ASDU as an error (noASDU is 1 or more)
+                            if (!written) this.recordError(this.instance.svPdu.seqASDU.getPath(), 'No ASDU written: a savPdu carries 1 or more (noASDU 1 to 65535)', 'warning')
                             this.#encodedChildren.push(EncodeBERElement(0x80, Buffer.from(UInt16ToBERHex(noASDU), 'hex'), this.instance.svPdu.encoding.noASDU.getValue()))
                         }
                     },
@@ -467,7 +469,7 @@ export class IEC61850SampledValues extends BaseHeader {
                                 if (seqASDUItem.svID !== undefined) {
                                     seqASDUItemTLVs.push(element(0x80, Buffer.from(seqASDUItem.svID ? seqASDUItem.svID : '', 'latin1')))
                                 } else {
-                                    this.recordError(errorNodePath, 'No svID')
+                                    this.warnRequiredLeftOut(`${errorNodePath}.svID`, 'the ASDU (IEC 61850-9-2)')
                                 }
                                 //dataSet
                                 if (seqASDUItem.dataSet !== undefined) seqASDUItemTLVs.push(element(0x81, Buffer.from(seqASDUItem.dataSet ? seqASDUItem.dataSet : '', 'latin1')))
@@ -475,13 +477,13 @@ export class IEC61850SampledValues extends BaseHeader {
                                 if (seqASDUItem.smpCnt !== undefined) {
                                     seqASDUItemTLVs.push(element(0x82, UInt16ToHex(seqASDUItem.smpCnt)))
                                 } else {
-                                    this.recordError(errorNodePath, 'No smpCnt')
+                                    this.warnRequiredLeftOut(`${errorNodePath}.smpCnt`, 'the ASDU (IEC 61850-9-2)')
                                 }
                                 // confRev
                                 if (seqASDUItem.confRev !== undefined) {
                                     seqASDUItemTLVs.push(element(0x83, UInt32ToHex(seqASDUItem.confRev)))
                                 } else {
-                                    this.recordError(errorNodePath, 'No confRev')
+                                    this.warnRequiredLeftOut(`${errorNodePath}.confRev`, 'the ASDU (IEC 61850-9-2)')
                                 }
                                 // refrTm
                                 if (seqASDUItem.refrTm !== undefined) seqASDUItemTLVs.push(element(0x84, Buffer.from(BigInt(seqASDUItem.refrTm).toString(16).padStart(8 * 2, '0'), 'hex')))
@@ -489,7 +491,7 @@ export class IEC61850SampledValues extends BaseHeader {
                                 if (seqASDUItem.smpSynch !== undefined) {
                                     seqASDUItemTLVs.push(element(0x85, UInt8ToHex(seqASDUItem.smpSynch)))
                                 } else {
-                                    this.recordError(errorNodePath, 'No smpSynch')
+                                    this.warnRequiredLeftOut(`${errorNodePath}.smpSynch`, 'the ASDU (IEC 61850-9-2)')
                                 }
                                 // smpRate
                                 if (seqASDUItem.smpRate !== undefined) seqASDUItemTLVs.push(element(0x86, UInt16ToHex(seqASDUItem.smpRate)))
@@ -497,7 +499,7 @@ export class IEC61850SampledValues extends BaseHeader {
                                 if (seqASDUItem.sample !== undefined) {
                                     seqASDUItemTLVs.push(element(0x87, Buffer.from(seqASDUItem.sample, 'hex')))
                                 } else {
-                                    this.recordError(errorNodePath, 'No sample')
+                                    this.warnRequiredLeftOut(`${errorNodePath}.sample`, 'the ASDU (IEC 61850-9-2)')
                                 }
                                 // smpMod
                                 if (seqASDUItem.smpMod !== undefined) seqASDUItemTLVs.push(element(0x88, UInt16ToHex(seqASDUItem.smpMod)))

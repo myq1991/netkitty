@@ -111,3 +111,18 @@ test('SOCKS4: bytes trailing a plain (non-4a) request fall to raw instead of bei
         assert.deepStrictEqual(Layer(decoded, 'raw').data, {data: tail})
     }
 })
+
+// version is 4 for a request and 0 for a reply, which is how decode tells them apart: left out, a reply
+// got the schema default 4 and decoded as a request. Now it follows messageType, and a given version that
+// does not is reported.
+test('SOCKS4 version left out follows the message type, a given one that does not is reported', async (): Promise<void> => {
+    const stack = (socks4: any): any[] => [{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}}, {id: 'tcp', data: {srcport: 1080, dstport: 51000}}, {id: 'socks4', data: socks4}]
+    for (const [messageType, version] of [['reply', 0], ['request', 4]] as [string, number][]) {
+        const result: CodecEncodeResult = await codec.encode(stack({messageType: messageType, dstPort: 80, dstIp: '10.0.0.3'}))
+        const socks4: CodecDecodeResult = Layer(await AssertRoundTrip(result.packet), 'socks4')
+        assert.deepStrictEqual([(socks4.data as any).messageType, (socks4.data as any).version], [messageType, version])
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.id === 'socks4' && error.severity !== 'info'), [])
+    }
+    const given: CodecEncodeResult = await codec.encode(stack({messageType: 'reply', version: 4, dstPort: 80, dstIp: '10.0.0.3'}))
+    assert.deepStrictEqual(given.errors.filter((error: any): boolean => error.id === 'socks4' && error.severity !== 'info').map((error: any): string => `${error.code} ${error.path}`), ['GIVEN_DIFFERS version'])
+})

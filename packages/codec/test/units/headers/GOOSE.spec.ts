@@ -3,6 +3,8 @@ import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
+import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecErrorInfo} from '../../../src/types/CodecErrorInfo'
 import {tsharkAvailable, tsharkFields} from '../../lib/Tshark'
 
 test('GOOSE baseline: PDU field decode + byte-perfect round-trip', async (): Promise<void> => {
@@ -475,9 +477,10 @@ test('GOOSE whose elements are not the goosePdu fields in order, once each, stay
         assert.deepStrictEqual((goose.data as any).goosePdu, {raw: frame.subarray(14 + 8).toString('hex')}, elements)
         assert.ok(goose.errors.some((e): boolean => e.path === 'goosePdu' && e.message.includes('not a goosePdu field')), JSON.stringify(goose.errors))
     }
-    //Fields in order (goID and allData left out) still decode field by field.
+    //Fields in order (goID and allData left out) still decode field by field. numDatSetEntries is absent
+    //too, which the encoding hint records so that it is not calculated when the goosePdu is re-encoded.
     const inOrder: CodecDecodeResult = Layer(await AssertRoundTrip(GooseFrameWithPduElements('80016a' + '81023a98' + '820161')), 'goose')
-    assert.deepStrictEqual((inOrder.data as any).goosePdu, {gocbRef: 'j', timeAllowedtoLive: 15000, datSet: 'a'})
+    assert.deepStrictEqual((inOrder.data as any).goosePdu, {gocbRef: 'j', timeAllowedtoLive: 15000, datSet: 'a', encoding: {numDatSetEntries: {absent: true}}})
 })
 
 // allData items of a type this codec does not decode by field (binary-time [12], bcd [13], mMSString
@@ -575,4 +578,93 @@ test('GOOSE whose goosePdu tag is not 61 keeps it raw and re-encodes as captured
     const goose: CodecDecodeResult = Layer(await AssertRoundTrip(frame), 'goose')
     assert.strictEqual((goose.data as any).goosePdu.raw, frame.subarray(22).toString('hex'))
     assert.ok(goose.errors.some((error): boolean => error.message.includes('the goosePdu tag is 62, not 61')), JSON.stringify(goose.errors))
+})
+
+const N34_PDU = (): any => ({
+    gocbRef: 'IED1LD0/LLN0$GO$gcb01', timeAllowedtoLive: 2000, datSet: 'IED1LD0/LLN0$DataSet01', goID: 'gcb01', t: '0', stNum: 1, sqNum: 0,
+    simulation: false, confRev: 1, ndsCom: false, allData: [{dataType: 'Boolean', value: true}, {dataType: 'INT8', value: 5}]
+})
+
+function gooseWarnings(errors: CodecErrorInfo[]): string[] {
+    return errors.filter((error: CodecErrorInfo): boolean => error.id === 'goose' && error.severity !== 'info').map((error: CodecErrorInfo): string => `${error.code} ${error.path}: ${error.message}`)
+}
+
+// numDatSetEntries counts the allData items. Left out, encode writes the number of items written (it was
+// not written at all, a goosePdu IEC 61850-8-1 does not allow, with only an info); given, it is written as
+// given and a count that differs is reported like any given autoCalculated value.
+test('GOOSE numDatSetEntries left out is the number of allData items written', async (): Promise<void> => {
+    const unknown: any = {dataType: 'Unknown', tag: '8c', value: '0102'}
+    for (const allData of [[], [{dataType: 'Boolean', value: true}, {dataType: 'INT8', value: 5}], [unknown, {dataType: 'Structure', value: [{dataType: 'Boolean', value: false}, unknown]}]]) {
+        const pdu: any = {...N34_PDU(), allData: allData}
+        const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: pdu}}])
+        assert.deepStrictEqual(gooseWarnings(result.errors), [], JSON.stringify(allData))
+        const goose: CodecDecodeResult = Layer(await AssertRoundTrip(result.packet), 'goose')
+        assert.strictEqual((goose.data as any).goosePdu.numDatSetEntries, allData.length)
+        assert.deepStrictEqual(goose.errors, [])
+    }
+    const given: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: {...N34_PDU(), numDatSetEntries: 0}}}])
+    assert.deepStrictEqual(gooseWarnings(given.errors), ['GIVEN_DIFFERS goosePdu.numDatSetEntries: NumDatSetEntries 0 differs from 2, the value encode calculates for what is written; written as given'])
+    assert.strictEqual((Layer(await codec.decode(given.packet), 'goose').data as any).goosePdu.numDatSetEntries, 0, 'written as given')
+    //A layer added with defaults: one allData item, counted
+    const built: CodecDecodeResult = Layer(await codec.decode((await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {}}])).packet), 'goose')
+    assert.strictEqual((built.data as any).goosePdu.numDatSetEntries, 1)
+})
+
+test('GOOSE numDatSetEntries left out passes tshark', {skip: !tsharkAvailable()}, async (): Promise<void> => {
+    const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: N34_PDU()}}])
+    assert.deepStrictEqual(tsharkFields([result.packet], ['goose.numDatSetEntries', '_ws.malformed'])[0], {'goose.numDatSetEntries': ['2'], '_ws.malformed': []})
+})
+
+// A captured goosePdu without numDatSetEntries keeps it out on re-encode while it is left out (the
+// hint records the capture had none), reported since IEC 61850-8-1 requires it; given, it is written.
+test('GOOSE captured without numDatSetEntries re-encodes without it, with a warning', async (): Promise<void> => {
+    const frame: Buffer = LoadPacket('goose/no-entries').buffer
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(frame)
+    const goose: CodecDecodeResult = Layer(decoded, 'goose')
+    assert.deepStrictEqual(goose.errors.map((error: CodecErrorInfo): string => `${error.code} ${error.path}: ${error.message}`), ['NOT_FOUND goosePdu.numDatSetEntries: Not Found'])
+    assert.deepStrictEqual((goose.data as any).goosePdu.encoding, {numDatSetEntries: {absent: true}})
+    const layers: any[] = decoded.map((layer: CodecDecodeResult): any => ({id: layer.id, data: structuredClone(layer.data)}))
+    const unchanged: CodecEncodeResult = await codec.encode(layers)
+    assert.ok(unchanged.packet.equals(frame))
+    assert.deepStrictEqual(gooseWarnings(unchanged.errors), ['REQUIRED_LEFT_OUT goosePdu.numDatSetEntries: NumDatSetEntries left out: not written, though the goosePdu (IEC 61850-8-1) requires it'])
+    layers[1].data.goosePdu.numDatSetEntries = 2
+    delete layers[1].data.length
+    const set: CodecEncodeResult = await codec.encode(layers)
+    assert.deepStrictEqual(gooseWarnings(set.errors), [])
+    assert.deepStrictEqual(Layer(await codec.decode(set.packet), 'goose').errors, [], 'numDatSetEntries given is written')
+})
+
+// The goosePdu fields IEC 61850-8-1 requires are written when given; one left out is not written (a
+// captured goosePdu without it re-encodes as captured) and is reported. goID (OPTIONAL), simulation and
+// ndsCom (DEFAULT FALSE) may be absent: left out they are not written and nothing is reported, and decode
+// reads a goosePdu without them with no error, as tshark does.
+test('GOOSE goosePdu fields left out: the required ones are reported, the optional ones are not', async (): Promise<void> => {
+    const required: {[field: string]: string} = {
+        gocbRef: 'GoCBReference', timeAllowedtoLive: 'TimeAllowedtoLive', datSet: 'DatSet', t: 'TimeStamp', stNum: 'StNum', sqNum: 'SqNum', confRev: 'ConfRev', allData: 'AllData'
+    }
+    for (const field of [...Object.keys(required), 'goID', 'simulation', 'ndsCom']) {
+        const pdu: any = N34_PDU()
+        delete pdu[field]
+        const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: pdu}}])
+        const goose: CodecDecodeResult = Layer(await codec.decode(result.packet), 'goose')
+        if (required[field]) {
+            assert.deepStrictEqual(gooseWarnings(result.errors), [`REQUIRED_LEFT_OUT goosePdu.${field}: ${required[field]} left out: not written, though the goosePdu (IEC 61850-8-1) requires it`], field)
+            assert.deepStrictEqual(goose.errors.map((error: CodecErrorInfo): string => `${error.path}: ${error.message}`), [`goosePdu.${field}: Not Found`], field)
+        } else {
+            assert.deepStrictEqual(gooseWarnings(result.errors), [], field)
+            assert.deepStrictEqual(goose.errors, [], field)
+            assert.strictEqual((goose.data as any).goosePdu[field], undefined, `${field} not written`)
+        }
+    }
+    //A malformed goosePdu kept raw goes out as its raw bytes: no field of it is reported as left out
+    const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/malformed-trailer').buffer)
+    const reencoded: CodecEncodeResult = await codec.encode(decoded.map((layer: CodecDecodeResult): any => ({id: layer.id, data: layer.data})))
+    assert.ok(!reencoded.errors.some((error: CodecErrorInfo): boolean => error.code === 'REQUIRED_LEFT_OUT'), JSON.stringify(reencoded.errors))
+})
+
+test('GOOSE without its optional goosePdu fields passes tshark', {skip: !tsharkAvailable()}, async (): Promise<void> => {
+    const pdu: any = N34_PDU()
+    for (const field of ['goID', 'simulation', 'ndsCom']) delete pdu[field]
+    const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: pdu}}])
+    assert.deepStrictEqual(tsharkFields([result.packet], ['goose.numDatSetEntries', '_ws.malformed'])[0], {'goose.numDatSetEntries': ['2'], '_ws.malformed': []})
 })

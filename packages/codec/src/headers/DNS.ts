@@ -306,35 +306,40 @@ export class DNS extends BaseHeader {
 
     /**
      * The labels of the name at header-relative `offset`, following compression pointers (dry-run reads),
-     * and the offset just past its physical bytes (local labels plus the null or the 2-byte pointer)
+     * the offset just past its physical bytes (local labels plus the null or the 2-byte pointer), and the
+     * offset just past the furthest byte read (a pointer may lead to a name that runs on past `offset`)
      * @param offset
      * @private
      */
-    #resolveName(offset: number): {labels: string[], physicalEnd: number} {
+    #resolveName(offset: number): {labels: string[], physicalEnd: number, reach: number} {
         const labels: string[] = []
         const visited: Set<number> = new Set()
         let o: number = offset
         let physicalEnd: number = -1
+        let reach: number = offset
         let guard: number = 0
         while (guard++ < 256) {
             if (visited.has(o)) break
             visited.add(o)
             const len: number = BufferToUInt8(this.readBytes(o, 1, true))
+            reach = Math.max(reach, o + 1)
             if (len === 0) {
                 if (physicalEnd < 0) physicalEnd = o + 1
                 break
             }
             if ((len & 0xc0) === 0xc0) {
                 const pointer: number = ((len & 0x3f) << 8) | BufferToUInt8(this.readBytes(o + 1, 1, true))
+                reach = Math.max(reach, o + 2)
                 if (physicalEnd < 0) physicalEnd = o + 2
                 o = pointer
                 continue
             }
             labels.push(this.readBytes(o + 1, len, true).toString('latin1'))
+            reach = Math.max(reach, o + 1 + len)
             o = o + 1 + len
         }
         if (physicalEnd < 0) physicalEnd = o
-        return {labels: labels, physicalEnd: physicalEnd}
+        return {labels: labels, physicalEnd: physicalEnd, reach: reach}
     }
 
     /**
@@ -348,10 +353,20 @@ export class DNS extends BaseHeader {
     }
 
     /**
+     * The dotted labels a name's `value` is written as (NBNS first-level-encodes its NetBIOS name label)
+     * @param value
+     * @protected
+     */
+    protected wireName(value: string): string {
+        return value
+    }
+
+    /**
      * Whether a name's `raw` wire bytes, written at `offset`, still stand for `value`: its local labels
-     * plus, after a compression pointer, the name already written where it points. A pointer forward
-     * (to bytes not written yet) cannot be told and counts as holding, as does a raw form that is not a
-     * name at all (a malformed capture), so a decoded name always re-emits as captured.
+     * plus, after a compression pointer, the name already written where it points. A pointer to bytes not
+     * written yet (forward, or to a name that runs on past `offset`) cannot be told and counts as holding,
+     * as does a raw form that is not a name at all (a malformed capture), so a decoded name always re-emits
+     * as captured.
      * @param offset
      * @param raw
      * @param value
@@ -366,11 +381,50 @@ export class DNS extends BaseHeader {
                 if (index + 2 !== raw.length) return true
                 const pointer: number = ((len & 0x3f) << 8) | raw[index + 1]
                 if (pointer >= offset) return true
-                return this.presentedName([...labels, ...this.#resolveName(pointer).labels].join('.')) === value
+                const target: {labels: string[], physicalEnd: number, reach: number} = this.#resolveName(pointer)
+                if (target.reach > offset) return this.#agreesSoFar(pointer, offset, this.wireName(value).split('.').slice(labels.length))
+                return this.presentedName([...labels, ...target.labels].join('.')) === value
             }
             if (index + 1 + len > raw.length) return true
             labels.push(raw.subarray(index + 1, index + 1 + len).toString('latin1'))
             index += 1 + len
+        }
+        return true
+    }
+
+    /**
+     * For a compression pointer to a name that runs on past `limit` (bytes not written yet): whether the
+     * labels written before `limit` are the `expected` ones (the rest of the name as its value spells it),
+     * so that raw may still stand for the value; false at the first label that is not
+     * @param pointer
+     * @param limit
+     * @param expected the labels the name at `pointer` should have
+     * @private
+     */
+    #agreesSoFar(pointer: number, limit: number, expected: string[]): boolean {
+        const visited: Set<number> = new Set()
+        let o: number = pointer
+        let index: number = 0
+        while (!visited.has(o)) {
+            visited.add(o)
+            if (o >= limit) return true
+            const len: number = BufferToUInt8(this.readBytes(o, 1, true))
+            if (len === 0) return index === expected.length
+            if ((len & 0xc0) === 0xc0) {
+                if (o + 1 >= limit) return true
+                o = ((len & 0x3f) << 8) | BufferToUInt8(this.readBytes(o + 1, 1, true))
+                continue
+            }
+            if (index >= expected.length) return false
+            const label: Buffer = Buffer.from(expected[index], 'latin1')
+            //The last label may be shorter than its length octet says: the capture ended inside it
+            if (label.length !== len && !(index === expected.length - 1 && label.length < len)) return false
+            index++
+            const written: number = Math.min(len, limit - (o + 1))
+            const compared: number = Math.min(written, label.length)
+            if (compared > 0 && !this.readBytes(o + 1, compared, true).equals(label.subarray(0, compared))) return false
+            if (written < len) return true
+            o += 1 + len
         }
         return true
     }
@@ -401,7 +455,7 @@ export class DNS extends BaseHeader {
     protected writeNameValue(offset: number, value: string): number {
         let o: number = offset
         if (value.length) {
-            for (const label of value.split('.')) {
+            for (const label of this.wireName(value).split('.')) {
                 const labelBuffer: Buffer = Buffer.from(label, 'latin1')
                 this.writeBytes(o, UInt8ToBuffer(labelBuffer.length))
                 o += 1

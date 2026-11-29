@@ -58,11 +58,11 @@ export class NBNS extends DNS {
         return parts.join('.')
     }
 
-    //A name written from value: first-level-encode the NetBIOS name label, then let DNS build the labels
-    protected writeNameValue(offset: number, value: string): number {
+    //A name as written from value: the NetBIOS name label first-level-encoded, then the scope labels
+    protected wireName(value: string): string {
         const parts: string[] = value.split('.')
         parts[0] = NBNS.#encodeNetBIOSName(parts[0])
-        return super.writeNameValue(offset, parts.join('.'))
+        return parts.join('.')
     }
 
     public readonly id: string = 'nbns'

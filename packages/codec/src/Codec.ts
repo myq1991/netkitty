@@ -351,7 +351,7 @@ export class Codec {
             const input: CodecEncodeInput = inputs[layerIndex]
             const codecModuleConstructor: CodecModuleConstructor | undefined = this.#codecConstructorById.get(input.id)
             if (!codecModuleConstructor) {
-                reports.push({id: input.id, path: '', message: `Unknown protocol id: ${input.id}`, severity: 'error'})
+                reports.push({id: input.id, path: '', message: `Unknown protocol id: ${input.id}`, severity: 'error', code: 'UNKNOWN_PROTOCOL'})
                 continue
             }
             const codecModule: CodecModule = codecModuleConstructor.CREATE_INSTANCE(codecData, codecModules)
@@ -368,6 +368,10 @@ export class Codec {
             }
             codecModule.instance = new FlexibleObject(this.#inferDiscriminator(codecModule, validated, inputs[layerIndex + 1]))
             await codecModule.encode()
+            //A layer of no octets is not there for decode to find: the next layer's octets would be read in its place
+            if (codecModule.length === 0 && !(codecModule instanceof RawData) && !(codecModule instanceof Trailer)) {
+                codecModule.errors.push({id: codecModule.id, path: '', message: `${codecModule.nickname || codecModule.id} wrote no octets, so decode finds no such layer here`, severity: 'warning', code: 'NO_OCTETS'})
+            }
             reports.push(codecModule)
             codecData.startPos = codecModule.endPos
             codecModules.push(codecModule)
@@ -581,12 +585,13 @@ export class Codec {
             report.appendToPacket(reports.slice(index + 1).some((later: CodecModule | CodecErrorInfo): boolean => later instanceof BaseHeader && !(later instanceof Trailer)))
         })
         //Collect each layer's errors only now, so those recorded by packet-level post handlers (which
-        //run after every layer is encoded) are reported too; layer order is preserved.
+        //run after every layer is encoded) are reported too; layer order is preserved. Each names its
+        //layer by input index: reports holds one entry per input, in order.
         const errors: CodecErrorInfo[] = []
-        for (const report of reports) {
-            if (Array.isArray((report as CodecModule).errors)) (report as CodecModule).errors.forEach((errorInfo: CodecErrorInfo): number => errors.push(errorInfo))
-            else errors.push(report as CodecErrorInfo)
-        }
+        reports.forEach((report: CodecModule | CodecErrorInfo, layerIndex: number): void => {
+            if (Array.isArray((report as CodecModule).errors)) (report as CodecModule).errors.forEach((errorInfo: CodecErrorInfo): number => errors.push({...errorInfo, layerIndex: layerIndex}))
+            else errors.push({...(report as CodecErrorInfo), layerIndex: layerIndex})
+        })
         return {
             packet: codecData.packetLength === undefined ? codecData.packet : codecData.packet.subarray(0, codecData.packetLength),
             errors: errors

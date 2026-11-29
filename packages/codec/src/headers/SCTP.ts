@@ -197,7 +197,7 @@ export class SCTP extends BaseHeader {
                             const paddingLength: number = (4 - (chunkLength % 4)) % 4
                             const paddingGiven: boolean = chunk.padding !== undefined && chunk.padding !== null
                             const padding: Buffer = paddingGiven ? HexToBuffer(chunk.padding) : Buffer.alloc(paddingLength, 0)
-                            if (paddingGiven) this.warnIfGivenItemDiffers(`chunks[${i}].padding`, SCTP.#octets(padding.length), SCTP.#octets(paddingLength))
+                            if (paddingGiven) this.warnIfGivenItemDiffers(`chunks[${i}].padding`, chunk.padding, '00'.repeat(paddingLength), {given: SCTP.#octets(padding.length), calculated: SCTP.#octets(paddingLength)})
                             if (padding.length) this.writeBytes(offset + chunkLength, padding)
                             offset += chunkLength + padding.length
                         }

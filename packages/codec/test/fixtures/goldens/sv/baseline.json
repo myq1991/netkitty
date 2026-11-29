@@ -42,7 +42,8 @@
         "id": "sv",
         "path": "svPdu.noASDU",
         "message": "Not Found",
-        "severity": "error"
+        "severity": "error",
+        "code": "NOT_FOUND"
       }
     ]
   }

@@ -122,6 +122,8 @@ type ElementEncoding = {
     width?: number
     //Content octets as captured (hex) of a FLOATING-POINT encode does not write itself
     content?: string
+    //numDatSetEntries only: the capture had none, so left out it stays out instead of being calculated
+    absent?: boolean
 }
 
 type DataItem = (BooleanDataItem |
@@ -154,6 +156,9 @@ export class Goose extends BaseHeader {
     //Encode: the goosePdu's child elements as encoded bytes, in field order
     #encodedElements: Buffer[] = []
 
+    //Encode: where in #encodedElements a left-out numDatSetEntries goes, once allData has counted its items
+    #entriesSlot: number | undefined = undefined
+
     /**
      * True when at least one structured goosePdu field decoded/was supplied. Used to
      * decide whether the raw-passthrough fallback applies.
@@ -180,13 +185,15 @@ export class Goose extends BaseHeader {
      * the minimal form.
      * @param width true for an INTEGER element
      * @param content true for a FLOATING-POINT element
+     * @param absent true for numDatSetEntries, which encode calculates unless the capture had none
      */
-    static #encodingSchema(width: boolean = false, content: boolean = false): ProtocolFieldJSONSchema {
+    static #encodingSchema(width: boolean = false, content: boolean = false, absent: boolean = false): ProtocolFieldJSONSchema {
         const properties: Record<string, ProtocolFieldJSONSchema> = {
             lengthOctets: {type: 'integer', minimum: 1, maximum: 5, label: 'Length Octets', hidden: true}
         }
         if (width) properties.width = {type: 'integer', minimum: 1, maximum: 9, label: 'Content Octets', hidden: true}
         if (content) properties.content = {type: 'string', contentEncoding: StringContentEncodingEnum.HEX, label: 'Content', hidden: true}
+        if (absent) properties.absent = {type: 'boolean', label: 'Absent', hidden: true}
         return {type: 'object', label: 'Encoding', hidden: true, properties: properties}
     }
 
@@ -353,8 +360,8 @@ export class Goose extends BaseHeader {
                             this.#decodeVisibleStringField('gocbRef', gocbRefElement, 129)
                         },
                         encode: (): void => {
-                            const gocbRefValue: string = this.instance.goosePdu.gocbRef.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            if (!gocbRefValue) return
+                            if (this.isLeftOut(this.instance.goosePdu.gocbRef)) return this.#requiredLeftOut('gocbRef')
+                            const gocbRefValue: string = this.instance.goosePdu.gocbRef.getValue('')
                             let gocbRefBuffer: Buffer = Buffer.from(gocbRefValue, 'ascii')
                             if (gocbRefBuffer.length > 129) {
                                 this.recordError(this.instance.goosePdu.gocbRef.getPath(), 'This VisibleString shall have a maximum size of 129 octets')
@@ -372,8 +379,8 @@ export class Goose extends BaseHeader {
                             this.#decodeUnsignedField('timeAllowedtoLive', 0x81)
                         },
                         encode: (): void => {
-                            let timeAllowedtoLiveValue: number = this.instance.goosePdu.timeAllowedtoLive.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            if (timeAllowedtoLiveValue === -1) return
+                            if (this.isLeftOut(this.instance.goosePdu.timeAllowedtoLive)) return this.#requiredLeftOut('timeAllowedtoLive')
+                            let timeAllowedtoLiveValue: number = this.instance.goosePdu.timeAllowedtoLive.getValue(0)
                             if (timeAllowedtoLiveValue < 1 || timeAllowedtoLiveValue > 4294967295) {
                                 this.recordError(this.instance.goosePdu.timeAllowedtoLive.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                                 timeAllowedtoLiveValue = 4294967295
@@ -392,8 +399,8 @@ export class Goose extends BaseHeader {
                             this.#decodeVisibleStringField('datSet', datSetElement, 129)
                         },
                         encode: (): void => {
-                            const datSetValue: string = this.instance.goosePdu.datSet.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            if (!datSetValue) return
+                            if (this.isLeftOut(this.instance.goosePdu.datSet)) return this.#requiredLeftOut('datSet')
+                            const datSetValue: string = this.instance.goosePdu.datSet.getValue('')
                             let datSetBuffer: Buffer = Buffer.from(datSetValue, 'ascii')
                             if (datSetBuffer.length > 129) {
                                 this.recordError(this.instance.goosePdu.datSet.getPath(), 'This VisibleString shall have a maximum size of 129 octets')
@@ -408,8 +415,9 @@ export class Goose extends BaseHeader {
                         label: 'GoID',
                         contentEncoding: StringContentEncodingEnum.ASCII,
                         decode: (): void => {
+                            //goID is OPTIONAL in the goosePdu
                             const goIDElement: BERElement | undefined = this.#findElement(0x83)
-                            if (!goIDElement) return this.recordError(this.instance.goosePdu.goID.getPath(), 'Not Found')
+                            if (!goIDElement) return
                             this.#decodeVisibleStringField('goID', goIDElement, 65)
                         },
                         encode: (): void => {
@@ -436,8 +444,8 @@ export class Goose extends BaseHeader {
                             this.#recordFieldEncoding('t', tElement)
                         },
                         encode: (): void => {
-                            const tStr: string = this.instance.goosePdu.t.getValue('', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            if (!tStr) return
+                            if (this.isLeftOut(this.instance.goosePdu.t)) return this.#requiredLeftOut('t')
+                            const tStr: string = this.instance.goosePdu.t.getValue('')
                             const tBigIntValue: bigint = BigInt(tStr)
                             this.#encodeField('t', 0x84, Buffer.from(tBigIntValue.toString(16).padStart(8 * 2, '0'), 'hex'))
                         }
@@ -453,13 +461,12 @@ export class Goose extends BaseHeader {
                             if (stNumValue < 1 || stNumValue > 4294967295) this.recordError(this.instance.goosePdu.stNum.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                         },
                         encode: (): void => {
-                            let stNumValue: number = this.instance.goosePdu.stNum.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            if (stNumValue < 0) return
+                            if (this.isLeftOut(this.instance.goosePdu.stNum)) return this.#requiredLeftOut('stNum')
+                            let stNumValue: number = this.instance.goosePdu.stNum.getValue(0)
                             if (stNumValue > 4294967295) {
                                 stNumValue = 4294967295
                                 this.recordError(this.instance.goosePdu.stNum.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                             }
-                            if (stNumValue === undefined) return this.recordError(this.instance.goosePdu.stNum.getPath(), 'Not Found')
                             this.#encodeUnsignedField('stNum', 0x85, stNumValue)
                         }
                     },
@@ -472,13 +479,12 @@ export class Goose extends BaseHeader {
                             this.#decodeUnsignedField('sqNum', 0x86)
                         },
                         encode: (): void => {
-                            let sqNumValue: number = this.instance.goosePdu.sqNum.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            if (sqNumValue < 0) return
+                            if (this.isLeftOut(this.instance.goosePdu.sqNum)) return this.#requiredLeftOut('sqNum')
+                            let sqNumValue: number = this.instance.goosePdu.sqNum.getValue(0)
                             if (sqNumValue > 4294967295) {
                                 sqNumValue = 4294967295
                                 this.recordError(this.instance.goosePdu.sqNum.getPath(), 'This INTEGER value shall have a range of 1 to 4294967295')
                             }
-                            if (sqNumValue === undefined) return this.recordError(this.instance.goosePdu.sqNum.getPath(), 'Not Found')
                             this.#encodeUnsignedField('sqNum', 0x86, sqNumValue)
                         }
                     },
@@ -486,8 +492,10 @@ export class Goose extends BaseHeader {
                         type: 'boolean',
                         label: 'Simulation',
                         decode: (): void => {
+                            //simulation is DEFAULT FALSE in the goosePdu, so it may be absent
                             const simulationElement: BERElement | undefined = this.#findElement(0x87)
-                            if (!simulationElement || !simulationElement.value.length) return this.recordError(this.instance.goosePdu.simulation.getPath(), 'Not Found')
+                            if (!simulationElement) return
+                            if (!simulationElement.value.length) return this.recordError(this.instance.goosePdu.simulation.getPath(), 'Not Found')
                             //BER TRUE is any non-zero octet (DER writes FF): one encode does not write itself (01) is kept
                             const simulationNum: number = simulationElement.value.some((octet: number): boolean => octet !== 0) ? 1 : 0
                             if (simulationElement.value.length !== 1) this.recordError(this.instance.goosePdu.simulation.getPath(), 'This Boolean shall have a size of 1 octet')
@@ -510,12 +518,12 @@ export class Goose extends BaseHeader {
                             this.#decodeUnsignedField('confRev', 0x88)
                         },
                         encode: (): void => {
-                            let confRevValue: number = this.instance.goosePdu.confRev.getValue(-1, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                            if (this.isLeftOut(this.instance.goosePdu.confRev)) return this.#requiredLeftOut('confRev')
+                            let confRevValue: number = this.instance.goosePdu.confRev.getValue(0)
                             if (confRevValue > 4294967295) {
                                 confRevValue = 4294967295
                                 this.recordError(this.instance.goosePdu.confRev.getPath(), 'This INTEGER value shall have a range of 0 to 4294967295')
                             }
-                            if (confRevValue === -1) return
                             this.#encodeUnsignedField('confRev', 0x88, confRevValue)
                         }
                     },
@@ -523,8 +531,10 @@ export class Goose extends BaseHeader {
                         type: 'boolean',
                         label: 'NdsCom',
                         decode: (): void => {
+                            //ndsCom is DEFAULT FALSE in the goosePdu, so it may be absent
                             const ndsComElement: BERElement | undefined = this.#findElement(0x89)
-                            if (!ndsComElement || !ndsComElement.value.length) return this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'Not Found')
+                            if (!ndsComElement) return
+                            if (!ndsComElement.value.length) return this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'Not Found')
                             //BER TRUE is any non-zero octet (DER writes FF): one encode does not write itself (01) is kept
                             const ndsComNum: number = ndsComElement.value.some((octet: number): boolean => octet !== 0) ? 1 : 0
                             if (ndsComElement.value.length !== 1) this.recordError(this.instance.goosePdu.ndsCom.getPath(), 'This Boolean shall have a size of 1 octet')
@@ -540,16 +550,25 @@ export class Goose extends BaseHeader {
                             this.#encodeField('ndsCom', 0x89, capturedContent && capturedContent.some((octet: number): boolean => octet !== 0) === ndsComValue ? capturedContent : Buffer.from([ndsComValue ? 1 : 0]))
                         }
                     },
+                    //The number of allData items: left out, the number written (unless the capture had none:
+                    //then it stays out, so the goosePdu re-encodes as captured); given, written as given
                     numDatSetEntries: {
                         type: 'integer',
+                        autoCalculated: true,
                         label: 'NumDatSetEntries',
                         decode: (): void => {
+                            if (!this.#findElement(0x8A)) this.#decodedEncoding.numDatSetEntries = {absent: true}
                             this.#decodeUnsignedField('numDatSetEntries', 0x8A, (hex: string): number => parseInt(hex, 16))
                         },
                         encode: (): void => {
-                            const numDatSetEntriesValue: number | undefined = this.instance.goosePdu.numDatSetEntries.getValue(undefined, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                            if (numDatSetEntriesValue === undefined) return
-                            this.#encodeUnsignedField('numDatSetEntries', 0x8A, numDatSetEntriesValue)
+                            if (this.goosePduRawFallbackActive()) return
+                            if (this.isLeftOut(this.instance.goosePdu.numDatSetEntries)) {
+                                if (this.#fieldEncoding('numDatSetEntries').absent) return this.#requiredLeftOut('numDatSetEntries')
+                                //allData, encoded next, counts its items and puts the element here
+                                this.#entriesSlot = this.#encodedElements.length
+                                return
+                            }
+                            this.#encodeUnsignedField('numDatSetEntries', 0x8A, this.instance.goosePdu.numDatSetEntries.getValue(0))
                         }
                     },
                     allData: {
@@ -901,22 +920,25 @@ export class Goose extends BaseHeader {
                          */
                         decode: (): void => {
                             const allDataElement: BERElement | undefined = this.#findElement(0xAB)
-                            if (!allDataElement) return
+                            if (!allDataElement) return this.recordError(this.instance.goosePdu.allData.getPath(), 'Not Found')
                             const allData: DataItem[] = this.decodeDataTLVItem(ReadBERElements(allDataElement.value), this.instance.goosePdu.allData.getPath())
                             //An empty allData (ab 00) is kept too, so it re-encodes as captured
                             this.instance.goosePdu.allData.setValue(allData)
                             this.#recordFieldEncoding('allData', allDataElement)
                         },
                         encode: (): void => {
-                            const allData: DataItem[] = this.instance.goosePdu.allData.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                            const leftOut: boolean = this.isLeftOut(this.instance.goosePdu.allData)
+                            const allData: DataItem[] = leftOut ? [] : this.instance.goosePdu.allData.getValue([])
                             const dataItemElements: Buffer[] = this.encodeDataTLVItem(allData)
-                            if (dataItemElements.length || !this.instance.goosePdu.allData.isUndefined()) this.#encodeField('allData', 0xAB, Buffer.concat(dataItemElements))
-                            //numDatSetEntries counts the allData entries. Left out it is left out of the
-                            //goosePdu (as a decoded goosePdu without it re-encodes); given, it is written as given.
-                            const entries: unknown = this.instance.goosePdu.numDatSetEntries.getValue()
-                            if (typeof entries === 'number' && entries !== dataItemElements.length) {
-                                this.recordError(this.instance.goosePdu.numDatSetEntries.getPath(), `NumDatSetEntries ${entries} differs from the ${dataItemElements.length} allData item(s) written; written as given`, 'warning')
+                            //numDatSetEntries counts the allData items written
+                            if (this.#entriesSlot !== undefined) {
+                                this.instance.goosePdu.numDatSetEntries.setValue(dataItemElements.length)
+                                this.#encodedElements.splice(this.#entriesSlot, 0, this.#unsignedElement('numDatSetEntries', 0x8A, dataItemElements.length))
+                            } else if (!this.isLeftOut(this.instance.goosePdu.numDatSetEntries) && !this.goosePduRawFallbackActive()) {
+                                this.warnIfGivenDiffers(this.instance.goosePdu.numDatSetEntries, dataItemElements.length)
                             }
+                            if (leftOut) return this.#requiredLeftOut('allData')
+                            this.#encodeField('allData', 0xAB, Buffer.concat(dataItemElements))
                         }
                     },
                     raw: {
@@ -942,7 +964,7 @@ export class Goose extends BaseHeader {
                             simulation: Goose.#encodingSchema(false, true),
                             confRev: Goose.#encodingSchema(true),
                             ndsCom: Goose.#encodingSchema(false, true),
-                            numDatSetEntries: Goose.#encodingSchema(true),
+                            numDatSetEntries: Goose.#encodingSchema(true, false, true),
                             allData: Goose.#encodingSchema()
                         }
                     }
@@ -1140,8 +1162,28 @@ export class Goose extends BaseHeader {
      * @param value
      */
     #encodeUnsignedField(field: string, tag: number, value: number): void {
+        this.#encodedElements.push(this.#unsignedElement(field, tag, value))
+    }
+
+    /**
+     * An unsigned INTEGER goosePdu field element: in its recorded width while the value fits, else minimal
+     * @param field
+     * @param tag
+     * @param value
+     */
+    #unsignedElement(field: string, tag: number, value: number): Buffer {
         const content: Buffer = Goose.#fixedWidthContent(BigInt(value), this.#fieldEncoding(field).width, false) ?? UInt32ToBERBuffer(value)
-        this.#encodeField(field, tag, content)
+        return EncodeBERElement(tag, content, this.#fieldEncoding(field).lengthOctets)
+    }
+
+    /**
+     * A goosePdu field IEC 61850-8-1 requires, left out: not written (a decoded goosePdu without it
+     * re-encodes as captured), with a warning. Not while the goosePdu goes out as its unparsed raw bytes.
+     * @param field
+     */
+    #requiredLeftOut(field: string): void {
+        if (this.goosePduRawFallbackActive()) return
+        this.warnRequiredLeftOut(this.instance.goosePdu[field].getPath(), 'the goosePdu (IEC 61850-8-1)')
     }
 
     /**
@@ -1519,7 +1561,6 @@ export class Goose extends BaseHeader {
             simulation: false,
             confRev: 1,
             ndsCom: false,
-            numDatSetEntries: 1,
             allData: [{dataType: ItemDataType.Boolean, value: false}]
         }
     }

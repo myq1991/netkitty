@@ -132,7 +132,7 @@ test('OSPFv3 writes an explicit Packet Length and checksum as given, zero includ
 test('OSPFv3 without an IPv6 layer beneath: checksum 0 with a warning', async (): Promise<void> => {
     const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'ipv4', data: {}}, {id: 'ospfv3', data: {}}])
     assert.deepStrictEqual(warnings(result), [{
-        id: 'ospfv3', path: 'checksum', message: 'Cannot compute OSPFv3 checksum: no IPv6 layer beneath OSPFv3', severity: 'warning'
+        id: 'ospfv3', path: 'checksum', message: 'Cannot compute OSPFv3 checksum: no IPv6 layer beneath OSPFv3', severity: 'warning', layerIndex: 2
     }])
     assert.strictEqual(result.packet.readUInt16BE(34 + 12), 0)
     const decoded: CodecDecodeResult[] = await codec.decode(result.packet)

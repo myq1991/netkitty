@@ -117,3 +117,15 @@ test('PostgreSQL typed message body round-trips exactly (CommandComplete)', asyn
     assert.strictEqual(pg.body, body, 'CommandComplete tag kept verbatim')
     assert.strictEqual((await codec.encode(decoded)).packet.toString('hex'), packet.toString('hex'), 'byte-perfect')
 })
+
+// An empty Message Type writes a startup message (no type byte). A body that is not one (no protocol
+// version 3 or request code first) does not decode as PostgreSQL, so it is reported
+test('PostgreSQL reports a startup message whose body is not one', async (): Promise<void> => {
+    const stack = (pgsql: any): any[] => [{id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}}, {id: 'tcp', data: {srcport: 40000, dstport: 5432}}, {id: 'pgsql', data: pgsql}]
+    const query: string = Buffer.from('SELECT 1\0', 'latin1').toString('hex')
+    for (const [pgsql, warned] of [[{messageType: 'Q', body: query}, false], [{body: query}, true], [{messageType: ''}, false], [{body: '000300007573657200706f7374677265730000'}, false], [{body: '04d2162f'}, false]] as [any, boolean][]) {
+        const result: CodecEncodeResult = await codec.encode(stack(pgsql))
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.id === 'pgsql' && error.severity !== 'info').map((error: any): string => error.path), warned ? ['messageType'] : [], JSON.stringify(pgsql))
+        if (!warned) AssertLayers(await codec.decode(result.packet), ['eth', 'ipv4', 'tcp', 'pgsql'])
+    }
+})

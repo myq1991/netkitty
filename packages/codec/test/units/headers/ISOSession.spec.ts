@@ -91,3 +91,13 @@ test('ISO Session is only claimed above COTP; a fragmented (EOT=0) DT does not e
 
     await AssertDecodeSurvives(LoadPacket('tpkt/cotp-dt').buffer.subarray(0, 60))
 })
+
+// Decode reads SPDUs while the SPDU Identifier is a session SPDU type: one that is not (or left out,
+// written as 0) is reported, since decode reads what follows as the next layer
+test('ISO Session reports an SPDU Identifier that is not a session SPDU type', async (): Promise<void> => {
+    const stack = (spdus: any[]): any[] => [ETH, IPV4, {id: 'tcp', data: {srcport: 50000, dstport: 102}}, {id: 'tpkt', data: {version: 3, reserved: 0}}, {id: 'cotp', data: {pduType: 0xf0, eot: true, tpduNr: 0}}, {id: 'iso-session', data: {spdus: spdus}}]
+    for (const [spdus, paths] of [[[{si: 1}, {si: 1}], []], [[{si: 1}, {params: ''}], ['spdus[1].si']], [[{si: 7}], ['spdus[0].si']]] as [any[], string[]][]) {
+        const result: CodecEncodeResult = await codec.encode(stack(spdus))
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.id === 'iso-session' && error.severity !== 'info').map((error: any): string => error.path), paths, JSON.stringify(spdus))
+    }
+})

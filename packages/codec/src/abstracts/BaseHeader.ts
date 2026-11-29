@@ -1,7 +1,7 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {CodecModule} from '../types/CodecModule'
 import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
-import {CodecErrorInfo, CodecErrorSeverity} from '../types/CodecErrorInfo'
+import {CodecErrorInfo, CodecErrorSeverity, CodecErrorCode} from '../types/CodecErrorInfo'
 import {PostHandlerItem} from '../types/PostHandlerItem'
 import {SortPostHandlers} from '../lib/SortPostHandlers'
 import {CodecData} from '../types/CodecData'
@@ -818,7 +818,7 @@ export abstract class BaseHeader {
      * @param calculated the value encode calculates for it
      * @protected
      */
-    protected warnIfGivenDiffers(field: FlexibleObject, calculated: number | bigint | string): void {
+    protected warnIfGivenDiffers(field: FlexibleObject, calculated: number | string): void {
         this.warnIfGivenItemDiffers(field.getPath(), field.getValue(), calculated)
     }
 
@@ -828,22 +828,55 @@ export abstract class BaseHeader {
      * @param path
      * @param given
      * @param calculated
+     * @param compared what to compare and show in the message instead of the two values, when only part of
+     *   them matters (a padding's size, not its octets: '3 octets'); the problem still carries the values
      * @protected
      */
-    protected warnIfGivenItemDiffers(path: string, given: unknown, calculated: number | bigint | string): void {
-        const same: boolean = typeof calculated === 'string'
-            ? String(given).toLowerCase() === calculated.toLowerCase()
-            : String(given) === String(calculated)
+    protected warnIfGivenItemDiffers(path: string, given: unknown, calculated: number | string, compared?: {given: string, calculated: string}): void {
+        const same: boolean = compared
+            ? compared.given === compared.calculated
+            : typeof calculated === 'string'
+                ? String(given).toLowerCase() === calculated.toLowerCase()
+                : String(given) === String(calculated)
         if (same) return
         if (this.errors.some((error: CodecErrorInfo): boolean => error.path === path)) return
         if (this.#inIPv4Fragment()) return
-        const shown: string = typeof calculated === 'string' ? calculated.toLowerCase() : String(calculated)
+        const calculatedValue: number | string = typeof calculated === 'string' ? calculated.toLowerCase() : calculated
+        const shown: string = compared ? compared.calculated : String(calculatedValue)
         const label: string = this.#labelAt(path)
         //A length over TCP larger than what this frame carries is what a PDU continued in the next
         //segment looks like: say so, since a captured frame shows it unedited
         const continued: boolean = typeof calculated !== 'string' && Number(given) > Number(calculated) && !/checksum|crc|check/i.test(label)
             && (this.prevCodecModules || []).some((layer: CodecModule): boolean => layer.id === 'tcp')
-        this.recordError(path, `${label} ${String(given)} differs from ${shown}, the value encode calculates for what is written; written as given${continued ? ' (over TCP, the rest may follow in the next segment)' : ''}`, 'warning')
+        this.recordError(path, `${label} ${compared ? compared.given : String(given)} differs from ${shown}, the value encode calculates for what is written; written as given${continued ? ' (over TCP, the rest may follow in the next segment)' : ''}`, 'warning', {
+            code: 'GIVEN_DIFFERS',
+            given: BaseHeader.#plainValue(given),
+            calculated: calculatedValue,
+            tcpContinuation: continued
+        })
+    }
+
+    /**
+     * A value as a number or a string, the two types a problem's `given` takes (a bigint would not pass
+     * through JSON): a bigint becomes a number when it is a safe integer, else its decimal string
+     * @param value
+     * @private
+     */
+    static #plainValue(value: unknown): number | string {
+        if (typeof value === 'number' || typeof value === 'string') return value
+        if (typeof value === 'bigint') return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString()
+        return String(value)
+    }
+
+    /**
+     * For a field the protocol requires that the input left out and encode does not write (so a decoded
+     * message without it re-encodes as captured): a warning, since the message written lacks it
+     * @param path
+     * @param requiredBy what requires it, e.g. 'the goosePdu (IEC 61850-8-1)'
+     * @protected
+     */
+    protected warnRequiredLeftOut(path: string, requiredBy: string): void {
+        this.recordError(path, `${this.#labelAt(path)} left out: not written, though ${requiredBy} requires it`, 'warning', {code: 'REQUIRED_LEFT_OUT'})
     }
 
     /**
@@ -982,15 +1015,19 @@ export abstract class BaseHeader {
      * @param severity defaults by phase: every decode error is 'error'; on encode, a missing field that
      *   fell back to its default ('Not Found') is 'info', an internal exception is 'error', and anything
      *   else recorded while still writing the layer (clamped values, odd-but-encodable values) is 'warning'
+     * @param details the problem's code and the values that go with it; 'Not Found' is NOT_FOUND without them
      * @protected
      */
-    protected recordError(path: string, message: string, severity?: CodecErrorSeverity): void {
-        this.errors.push({
+    protected recordError(path: string, message: string, severity?: CodecErrorSeverity, details?: {code: CodecErrorCode, given?: number | string, calculated?: number | string, tcpContinuation?: boolean}): void {
+        const errorInfo: CodecErrorInfo = {
             id: this.id,
             path: path,
             message: message,
             severity: severity ? severity : this.#defaultSeverity(message)
-        })
+        }
+        if (details) Object.assign(errorInfo, details)
+        else if (message === 'Not Found') errorInfo.code = 'NOT_FOUND'
+        this.errors.push(errorInfo)
     }
 
     #defaultSeverity(message: string): CodecErrorSeverity {
@@ -1065,7 +1102,7 @@ export abstract class BaseHeader {
         const phase: 'encode' | 'decode' = this.#activeFieldPhase
         const record: (e: unknown) => void = (e: unknown): void => {
             const path: string = fieldIndex >= 0 ? this.#fieldPathAt(phase, phase === 'decode', fieldIndex) : ''
-            this.recordError(path, `${phase === 'encode' ? 'Encode' : 'Decode'} error: ${(e as Error).message}`)
+            this.recordError(path, `${phase === 'encode' ? 'Encode' : 'Decode'} error: ${(e as Error).message}`, undefined, {code: 'EXCEPTION'})
         }
         return (): void | Promise<void> => {
             try {
@@ -1138,7 +1175,7 @@ export abstract class BaseHeader {
                 const result: void | Promise<void> = decodes[i].call(this)
                 if (result && typeof (result as {then?: unknown}).then === 'function') await result
             } catch (e) {
-                this.recordError(paths ? paths[i] : this.#fieldPathAt('decode', true, i), `Decode error: ${(e as Error).message}`)
+                this.recordError(paths ? paths[i] : this.#fieldPathAt('decode', true, i), `Decode error: ${(e as Error).message}`, undefined, {code: 'EXCEPTION'})
             }
         }
         //Post-handler reads (cross-field/cross-layer fixups) are not a single field's bytes — clear
@@ -1153,7 +1190,7 @@ export abstract class BaseHeader {
                 const handled: void | Promise<void> = postDecodeHandler.handler()
                 if (handled && typeof (handled as {then?: unknown}).then === 'function') await handled
             } catch (e) {
-                this.recordError('', `Decode error: ${(e as Error).message}`)
+                this.recordError('', `Decode error: ${(e as Error).message}`, undefined, {code: 'EXCEPTION'})
             }
             postDecodeHandler = postSelfDecodeHandlers.shift()
         }
@@ -1179,7 +1216,7 @@ export abstract class BaseHeader {
                 const result: void | Promise<void> = encode.call(this)
                 if (result && typeof (result as {then?: unknown}).then === 'function') await result
             } catch (e) {
-                this.recordError(this.#fieldPathAt('encode', false, i), `Encode error: ${(e as Error).message}`)
+                this.recordError(this.#fieldPathAt('encode', false, i), `Encode error: ${(e as Error).message}`, undefined, {code: 'EXCEPTION'})
             }
         }
         this.#activeFieldIndex = -1
@@ -1191,7 +1228,7 @@ export abstract class BaseHeader {
                 const handled: void | Promise<void> = postEncodeHandler.handler()
                 if (handled && typeof (handled as {then?: unknown}).then === 'function') await handled
             } catch (e) {
-                this.recordError('', `Encode error: ${(e as Error).message}`)
+                this.recordError('', `Encode error: ${(e as Error).message}`, undefined, {code: 'EXCEPTION'})
             }
             postEncodeHandler = postSelfEncodeHandlers.shift()
         }
