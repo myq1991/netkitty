@@ -160,7 +160,11 @@ export class FoundationFieldbusHSE extends BaseHeader {
         const prev: any = this.prevCodecModule
         if (prev.id !== 'tcp' && prev.id !== 'udp') return false
         if (this.#payloadEnd() < FoundationFieldbusHSE.#HEADER_LENGTH) return false
-        return true
+        //The header version FF-588 defines is 1, and a message is at least its 12-octet header. Without
+        //this, any TCP payload on an ephemeral port in 1089-1091 is claimed: an MMS client on 1089 whose
+        //COTP follows a TPKT header sent in the segment before decoded as FF-HSE, Message Length 17481986.
+        if (this.readBytes(0, 1, true)[0] !== 1) return false
+        return this.readBytes(8, 4, true).readUInt32BE(0) >= FoundationFieldbusHSE.#HEADER_LENGTH
     }
 
     //A leaf header — the service body / trailer needs per-protocol, session-dependent parsing.

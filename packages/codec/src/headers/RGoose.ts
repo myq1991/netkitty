@@ -116,14 +116,20 @@ export class RGoose extends BaseHeader {
                     decode: function (this: RGoose): void { this.instance.li.setValue(BufferToUInt8(this.readBytes(1, 1))) },
                     encode: function (this: RGoose): void {
                         const value: number | undefined = this.instance.li.getValue()
+                        const given: boolean = value !== undefined && value !== null
                         //Honor when present, else derive: octets from the common header id (offset 2) to the
                         //end of the security info (= where the payload length begins, minus those 2 bytes).
-                        const li: number = (value === undefined || value === null) ? this.#payloadLengthOffset() - 2 : value
+                        //Both once the layer is written: the payload length begins where the init vector
+                        //length, given or derived after this field, puts it.
+                        const li: number = given ? value as number : 0
                         this.instance.li.setValue(li)
                         this.writeBytes(1, Buffer.from([li & 0xff]))
-                        //A given one is checked once the layer is written: the payload length begins where
-                        //the init vector length, given or derived after this field, puts it.
-                        if (value !== undefined && value !== null) this.addPostSelfEncodeHandler((): void => this.warnIfGivenDiffers(this.instance.li, this.#payloadLengthOffset() - 2))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const derived: number = this.#payloadLengthOffset() - 2
+                            if (given) return this.warnIfGivenDiffers(this.instance.li, derived)
+                            this.instance.li.setValue(derived)
+                            this.writeBytes(1, Buffer.from([derived & 0xff]))
+                        })
                     }
                 },
                 commonHeaderId: {
@@ -143,13 +149,18 @@ export class RGoose extends BaseHeader {
                     decode: function (this: RGoose): void { this.instance.headerLength.setValue(BufferToUInt8(this.readBytes(3, 1))) },
                     encode: function (this: RGoose): void {
                         const value: number | undefined = this.instance.headerLength.getValue()
+                        const given: boolean = value !== undefined && value !== null
                         //Honor when present, else derive: octets from the SPDU length field (offset 4) to the
-                        //end of the security info.
-                        const hl: number = (value === undefined || value === null) ? this.#payloadLengthOffset() - 4 : value
+                        //end of the security info, once the layer is written, like li.
+                        const hl: number = given ? value as number : 0
                         this.instance.headerLength.setValue(hl)
                         this.writeBytes(3, Buffer.from([hl & 0xff]))
-                        //Checked once the layer is written, like li.
-                        if (value !== undefined && value !== null) this.addPostSelfEncodeHandler((): void => this.warnIfGivenDiffers(this.instance.headerLength, this.#payloadLengthOffset() - 4))
+                        this.addPostSelfEncodeHandler((): void => {
+                            const derived: number = this.#payloadLengthOffset() - 4
+                            if (given) return this.warnIfGivenDiffers(this.instance.headerLength, derived)
+                            this.instance.headerLength.setValue(derived)
+                            this.writeBytes(3, Buffer.from([derived & 0xff]))
+                        })
                     }
                 },
                 spduLength: {
