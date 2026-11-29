@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.12.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.11.0...@netkitty/analysis@2.12.0) (2026-11-29)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.12.0. The analysis API is unchanged. Decoded `Frame.layers` change where
+  the codec now keeps encrypted TLS content whole (an encrypted Alert as `encryptedAlert`, the Handshake
+  record after a ChangeCipherSpec as `encryptedMessage`, instead of made-up fields followed by `raw`),
+  where an IKEv1 message has encrypted payloads (`encryptedPayloads`), on TCP ports 1089-1091 (traffic
+  that is not FF-HSE is no longer decoded as FF-HSE), and where a GOOSE or SV Length runs past the frame
+  (an error on `length`): 1,655 of the 2.68 million local frames. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.11.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.10.0...@netkitty/analysis@2.11.0) (2026-11-28)
 
 ### Dependencies

@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.12.0](https://github.com/myq1991/netkitty/compare/netkitty@2.11.0...netkitty@2.12.0) (2026-11-29)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.12.0 and @netkitty/analysis 2.12.0. Encode now warns when a given length,
+  count or checksum differs from what is written; several left-out lengths and counts are now calculated;
+  encrypted TLS and IKEv1 content decodes as kept-whole fields. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.11.0](https://github.com/myq1991/netkitty/compare/netkitty@2.10.0...netkitty@2.11.0) (2026-11-28)
 
 ### Dependencies

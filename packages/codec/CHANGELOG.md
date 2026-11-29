@@ -3,6 +3,89 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.12.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.11.0...@netkitty/codec@2.12.0) (2026-11-29)
+
+
+### Bug Fixes
+
+* **codec:** accept a TPKT Length that ends where the next PDU starts ([b9c4e5f](https://github.com/myq1991/netkitty/commit/b9c4e5ff8b78dd0f0fc1d4c29714ca9e9517128c))
+* **codec:** calculate ICMP, ICMPv6 and GRE checksums over the payload layers ([484d089](https://github.com/myq1991/netkitty/commit/484d089f693b262366044fbbdda866546a57ff95))
+* **codec:** calculate length and count fields that were written as 0 when left out ([d1ae5b8](https://github.com/myq1991/netkitty/commit/d1ae5b83e0eb194e3f2195aa8faf025ff1c210b9))
+* **codec:** calculate the Sercos III MST CRC under 802.1Q, HSR and SNAP ([b456bde](https://github.com/myq1991/netkitty/commit/b456bde7f819ce2f8c543793baa6943dd4c5b864))
+* **codec:** check GOOSE, Sampled Values and IEC 104 lengths and items against the bytes ([eafb2b2](https://github.com/myq1991/netkitty/commit/eafb2b28c0d624217240edfae2d9e7318efb0338))
+* **codec:** keep a ClientHello after a compatibility ChangeCipherSpec in the clear ([dc91072](https://github.com/myq1991/netkitty/commit/dc91072cb5f472369ae4b0d2d42acd28e8e770cf))
+* **codec:** keep encrypted TLS alerts, handshake messages and IKEv1 payloads whole ([f586e13](https://github.com/myq1991/netkitty/commit/f586e13cb3152f30166134df130b9fe9826a6e3f))
+* **codec:** pad a calculated iSCSI AHS and check Memcached key and extras lengths ([e5eff4d](https://github.com/myq1991/netkitty/commit/e5eff4dfa2685c14e7fbc5261c710893b3c279db))
+* **codec:** report given lengths in array items the same way, and skip IPv4 fragments ([0f35775](https://github.com/myq1991/netkitty/commit/0f357750af767e65b7bfff0288a33c192386165a))
+* **codec:** say when a length over TCP may be a PDU continued in the next segment ([6126d7b](https://github.com/myq1991/netkitty/commit/6126d7b6c250721a6a9cbacec05667fb94009dfd))
+* **codec:** stop FF-HSE claiming other TCP payloads and derive R-GOOSE header lengths last ([75d3275](https://github.com/myq1991/netkitty/commit/75d3275dea3b4dca9ec34fef83ef5f6b8cf102bd))
+* **codec:** warn when a given length or checksum differs from what is written ([c91766f](https://github.com/myq1991/netkitty/commit/c91766f9040f5bfb10ac555e1a09d6e495b9f6f3))
+* **codec:** warn when a given length or checksum differs from what is written (group A) ([1bcf488](https://github.com/myq1991/netkitty/commit/1bcf48824fc158387fdb4c94583f9e04112b53f2))
+* **codec:** warn when a given length or checksum differs from what is written (group B) ([4857c33](https://github.com/myq1991/netkitty/commit/4857c338b35d638c18e38b1f9252acc8b7ddcb39))
+* **codec:** warn when a given length or checksum differs from what is written (group C) ([81db510](https://github.com/myq1991/netkitty/commit/81db51089ef2922e360e995422d67ad81e8b904a))
+* **codec:** warn when a given length or checksum differs from what is written (group D) ([301dd35](https://github.com/myq1991/netkitty/commit/301dd35a36913269bc67b9b6fd8d3d0be9c8d457))
+* **codec:** write a DNS name from its value once its raw form no longer holds it ([e2fd5d6](https://github.com/myq1991/netkitty/commit/e2fd5d6c8ee198ea968041e56fb61c43ed44339a))
+* **codec:** write empty encrypted TLS and IKEv1 content as empty ([5c13289](https://github.com/myq1991/netkitty/commit/5c13289e5dc055a71e67e0f7beadfe8274f465a7))
+
+
+### Performance Improvements
+
+* **codec:** run synchronous post handlers without awaiting, and take pseudo-header addresses from the IP header ([2410678](https://github.com/myq1991/netkitty/commit/241067898e3728d4510b20f085480dd2a779d23b))
+
+### Upgrade note
+
+- **A given length, count or checksum that differs from what is written is reported.** It is still
+  written as given (inconsistent frames can still be crafted), and encode adds a `warning` at its path:
+  `'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`.
+  Over TCP, a length larger than the frame carries adds `(over TCP, the rest may follow in the next
+  segment)`. Every `autoCalculated` field of every header is covered, array items included. Not reported:
+  - values a protocol allows besides the calculated one (UDP checksum 0 over IPv4, RSVP checksum 0, SCTP
+    zero checksum outside INIT / COOKIE ECHO / ASCONF, a PIM Register checksum over the whole message,
+    an ISO Session extended length, DCCP padding options, RTPS octetsToNextHeader 0 on the last
+    submessage, fewer RTCP report blocks than present);
+  - anything in a layer an IPv4 fragment carries;
+  - a TPKT Length that ends where the next PDU in the segment starts;
+  - demux fields (`etherType`, `protocol`, `nxt`, `protocolType`): `checkConsistency()` covers them.
+  Re-encoding the 2.68 million local frames unchanged gives this warning on 0.3% of them: checksums of
+  frames captured on the sending host (checksum offload), TLS records, TPKT and CMS PDUs continued in the
+  next TCP segment, and the GOOSE / SV frames whose Length is past the frame end. The bytes are unchanged.
+  Encode of input that gives its checksums now calculates them to compare: about 14% more encode time on
+  decoded frames.
+- **Fields that were written as 0 when left out are now calculated** (`autoCalculated`): DNS section
+  counts, SV `noASDU`, HSR `lsduSize` (from the tag to the end of the frame, padding included), MACsec
+  `shortLength`, IS-IS `lengthIndicator`, RMCP ASF `dataLength`, SOCKS5 `nMethods`, BitTorrent `pstrlen`,
+  ARP hardware and protocol size, VRRP `count`, IGMPv3 `numGroupRecords`, iSCSI `totalAHSLength` (the
+  AHS is then padded to whole words), RTCP `reportCount`, KNXnet/IP `headerLength`, GRE `checksum`.
+  The schema `default` of HSR `lsduSize`, SOCKS5 `nMethods`, KNXnet/IP `headerLength` and BitTorrent
+  `pstrlen` is gone (left out, encode calculates them). Also calculated correctly now: ICMP and ICMPv6
+  checksums over data given as a layer after them, R-GOOSE `li` / `headerLength` with an init vector.
+- **Decode changes on captured traffic.** Of the 2.68 million local frames, 1,655 decode
+  differently:
+  - encrypted TLS content is kept whole instead of being read as cleartext: `encryptedAlert` (an Alert
+    record of other than 2 octets) and `encryptedMessage` (a Handshake record after a ChangeCipherSpec in
+    the segment, or one whose content does not read as handshake messages), and IKEv1 with the Encryption
+    flag carries `encryptedPayloads`;
+  - a GOOSE or SV Length past the frame end, and an IEC 104 APDU length past the bytes after it, record an
+    error;
+  - FF-HSE no longer claims TCP payloads with a Message Length above 65535 on ports 1089-1091 (MMS client
+    traffic from port 1089 decoded as FF-HSE);
+  - an RTPS PAD or INFO_TS with octetsToNextHeader 0 is empty instead of swallowing the next submessage.
+- **Kept forms.** A DNS name's `raw` is written only while it still stands for `value`; an edited name is
+  written from `value`. A GOOSE Unknown item's tag is written with its octets as given (a leading 00 was
+  dropped), with a warning when it is not one BER identifier or a constructed tag holds non-BER content.
+- **Sercos III.** The MST CRC is calculated under 802.1Q, HSR and LLC/SNAP over the frame's destination
+  and source address, the EtherType 88CD and the telegram type and phase octets, the tag left out (the
+  specification does not describe tagged telegrams; this is the codec's choice). `allowedNextLayers()`
+  no longer offers Sercos III under GRE or GENEVE (no Ethernet header of its own there; it still decodes,
+  and encode reports that the CRC cannot be calculated), and `checkConsistency()` reports it there.
+- **Layers built from `{}`** encode with no warning and decode with no error: ARP is an Ethernet/IPv4
+  request (was all zeros), GOOSE a complete message with one dataset entry, SV one ASDU with the 9-2 LE
+  sample set.
+
+
+
+
+
 # [2.11.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.10.0...@netkitty/codec@2.11.0) (2026-11-28)
 
 
