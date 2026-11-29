@@ -3,6 +3,69 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.13.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.12.0...@netkitty/codec@2.13.0) (2026-11-29)
+
+
+### Bug Fixes
+
+* **codec:** list WebSocket after TCP when it is opted in, the parent its match() requires ([be90b95](https://github.com/myq1991/netkitty/commit/be90b95618706f01a1cf12cdfd9fcff917406452))
+
+
+### Features
+
+* **codec:** list the layers decode reads by content after tunnels, TLS records and IEC 104 APDUs ([760d6bc](https://github.com/myq1991/netkitty/commit/760d6bc434c7061a681c740da4f17814418354d7))
+* **codec:** name the layer, kind and values of encode problems; report fields left out that cannot come back ([96062fd](https://github.com/myq1991/netkitty/commit/96062fd2bc7fb52422450cbc443c08875de2e8de))
+
+
+### Performance Improvements
+
+* **codec:** set layerIndex on the encode's own problem entries instead of copying them ([bb711dc](https://github.com/myq1991/netkitty/commit/bb711dce143e36175a66318114b235e1cdf1c8c3))
+
+### Upgrade note
+
+- **Encode problems name their layer.** Every entry of `encode()`'s `errors` has `layerIndex`, the index of
+  its layer in the input array (the index a `CodecSchemaValidateError` gives), those recorded after every
+  layer is encoded (checksums, lengths) included. Only keys are added; a test that compares an entry to a
+  literal with `deepStrictEqual` needs the new key.
+- **Problem codes.** Problems of a known kind carry `code`: `NOT_FOUND` (message `'Not Found'`, on encode
+  and decode), `GIVEN_DIFFERS`, `REQUIRED_LEFT_OUT`, `NO_OCTETS`, `UNKNOWN_PROTOCOL`, `EXCEPTION` (`'Decode
+  error: …'` / `'Encode error: …'`). A `GIVEN_DIFFERS` problem also carries `given`, `calculated` (numbers,
+  or strings for hex and text fields; never a bigint) and `tcpContinuation`. Its message is unchanged. A
+  Diameter AVP or SCTP chunk padding is compared by size, as before ('Padding 2 octets differs from 1
+  octet'), and carries the octets as `given` / `calculated`.
+- **Wording changes.** GOOSE `numDatSetEntries` and IEC 104 `numberOfObject` mismatches use the common
+  wording: `'NumDatSetEntries 3 differs from 1, the value encode calculates for what is written; written as
+  given'` (was `'… differs from the 1 allData item(s) written; written as given'`) and `'Number Of Object 0
+  differs from 2, …'` (was `'Number of objects 0 differs from the 2 IOA item(s), all of which are
+  written'`); over TCP a count above the items gets the TCP suffix. SV's `'No svID'`, `'No smpCnt'`, … at
+  `svPdu.seqASDU[i]` are now `'SvID left out: not written, though the ASDU (IEC 61850-9-2) requires it'` at
+  the field (`svPdu.seqASDU[i].svID`).
+- **GOOSE `numDatSetEntries` is `autoCalculated`.** Left out, it is the number of `allData` items written;
+  it used to be left out of the goosePdu with only an info. A captured goosePdu without it keeps it out on
+  re-encode (hidden `goosePdu.encoding.numDatSetEntries.absent`). The goosePdu fields IEC 61850-8-1
+  requires (`gocbRef`, `timeAllowedtoLive`, `datSet`, `t`, `stNum`, `sqNum`, `confRev`, `allData`) are
+  still not written when left out, now with a `REQUIRED_LEFT_OUT` warning instead of an info. Decode no
+  longer reports a goosePdu without `goID` (OPTIONAL), `simulation` or `ndsCom` (DEFAULT FALSE), as tshark
+  does not, and does report one without `allData`.
+- **More fields left out are reported** where the frame would not decode back: a layer that writes no
+  octets (`NO_OCTETS`: an MPLS layer with no label entry, a collectd message with no part), a savPdu of no
+  ASDU, an SNMP PDU Body under an RFC 3416 PDU type, a PostgreSQL startup message whose body does not start
+  with protocol version 3 or a request code, an ISO Session SPDU Identifier that is no SPDU type. SOCKS4
+  `version` is `autoCalculated` (its schema default 4 is gone): left out it is 4 for a request and 0 for a
+  reply (a reply used to get 4 and decode as a request), and a given one that does not match is reported.
+- **`allowedNextLayers()` lists 39 more pairs**, the layers decode reads by content: Ethernet after VXLAN,
+  and after GRE and GENEVE with `protocolType` 6558; IPv4 and IPv6 after a GTP-U G-PDU (`msgType` 255); any
+  TLS record after another; any IEC 104 I, S or U frame after another. Encode sets such a parent value when
+  it is left out (`gtp.msgType` is now `autoCalculated`), and `checkConsistency()` reports another one
+  (`kind: 'discriminator'`). `HeuristicParent` has an optional `required`; `BaseHeader` has
+  `followsHeuristicParent()` for a `match()` that recognizes its header by the parent.
+- **DNS**: a compression pointer back to a name whose labels run past the pointer (a corrupted capture) is
+  written as captured; it used to be rewritten from the value.
+
+
+
+
+
 # [2.12.0](https://github.com/myq1991/netkitty/compare/@netkitty/codec@2.11.0...@netkitty/codec@2.12.0) (2026-11-29)
 
 

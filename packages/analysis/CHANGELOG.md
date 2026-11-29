@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.13.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.12.0...@netkitty/analysis@2.13.0) (2026-11-29)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.13.0. The analysis API is unchanged. Decoded `Frame.layers` change only in
+  the errors of a GOOSE layer: one without `goID`, `simulation` or `ndsCom` no longer has an error for them,
+  one without `allData` has one, and errors carry a `code` (`NOT_FOUND`, …): 595 of the 2.68 million local
+  frames (cut-short GOOSE frames) differ besides the code. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.12.0](https://github.com/myq1991/netkitty/compare/@netkitty/analysis@2.11.0...@netkitty/analysis@2.12.0) (2026-11-29)
 
 ### Dependencies

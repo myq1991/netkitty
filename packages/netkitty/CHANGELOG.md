@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [2.13.0](https://github.com/myq1991/netkitty/compare/netkitty@2.12.0...netkitty@2.13.0) (2026-11-29)
+
+### Dependencies
+
+* Depends on @netkitty/codec 2.13.0 and @netkitty/analysis 2.13.0. Encode problems name their layer
+  (`layerIndex`) and kind (`code`, with the two values of a given value that differs from the calculated
+  one); GOOSE `numDatSetEntries` is calculated when left out; `allowedNextLayers()` lists the layers decode
+  reads by content after tunnels, TLS records and IEC 104 APDUs. See the @netkitty/codec changelog.
+
+
+
+
+
 # [2.12.0](https://github.com/myq1991/netkitty/compare/netkitty@2.11.0...netkitty@2.12.0) (2026-11-29)
 
 ### Dependencies
