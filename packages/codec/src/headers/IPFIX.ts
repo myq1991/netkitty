@@ -6,6 +6,7 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt16} from '../helper/BufferToNumber'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /** One IPFIX Set: a Set ID and its verbatim hex body (the on-wire Set Length = 4 header octets + body). */
 type IpfixSet = {setId: number, setLength: number, body: string}
@@ -54,22 +55,25 @@ export class IPFIX extends BaseHeader {
                     },
                     encode: function (this: IPFIX): void {
                         //Length counts the whole message = 16-byte header + all Sets. A supplied value is
-                        //honored (a crafted message may lie); otherwise a placeholder is written now and
-                        //the real total is filled in after every Set has encoded (post-self-encode).
+                        //honored (a crafted message may lie, and is warned about once every Set has
+                        //encoded); otherwise a placeholder is written now and the real total is filled in
+                        //after every Set has encoded (post-self-encode).
                         const messageLength: number = this.instance.length.getValue(0)
-                        if (!this.isLeftOut(this.instance.length)) {
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        if (given) {
                             this.instance.length.setValue(messageLength)
                             this.writeBytes(2, UInt16ToBuffer(messageLength))
                         } else {
                             this.writeBytes(2, UInt16ToBuffer(0))
                             this.instance.length.setValue(0)
-                            this.addPostSelfEncodeHandler((): void => {
-                                const total: number = this.length < 16 ? 16 : this.length
-                                const clamped: number = total > 65535 ? 65535 : total
-                                this.instance.length.setValue(clamped)
-                                this.writeBytes(2, UInt16ToBuffer(clamped))
-                            }, 1)
                         }
+                        this.addPostSelfEncodeHandler((): void => {
+                            const total: number = this.length < 16 ? 16 : this.length
+                            const clamped: number = total > 65535 ? 65535 : total
+                            if (given) return this.warnIfGivenDiffers(this.instance.length, clamped)
+                            this.instance.length.setValue(clamped)
+                            this.writeBytes(2, UInt16ToBuffer(clamped))
+                        }, 1)
                     }
                 },
                 exportTime: this.fieldUInt('exportTime', 4, 4, 'Export Time'),
@@ -116,14 +120,14 @@ export class IPFIX extends BaseHeader {
                         const sets: IpfixSet[] | undefined = this.instance.sets.getValue()
                         if (!sets) return
                         let offset: number = 16
-                        sets.forEach((set: IpfixSet): void => {
+                        sets.forEach((set: IpfixSet, index: number): void => {
                             const setId: number = set.setId ? set.setId : 0
                             const body: Buffer = HexToBuffer(set.body ? set.body : '')
                             //Set Length counts the 4-byte Set header + body. Honored when supplied (a
-                            //crafted Set may lie); else derived from the body.
-                            const setLength: number = (set.setLength !== undefined && set.setLength !== null)
-                                ? set.setLength
-                                : 4 + body.length
+                            //crafted Set may lie, and is warned about); else derived from the body.
+                            const given: boolean = set.setLength !== undefined && set.setLength !== null
+                            const calculated: number = 4 + body.length
+                            const setLength: number = given ? set.setLength : calculated
                             this.writeBytes(offset, UInt16ToBuffer(setId > 65535 ? 65535 : setId))
                             this.writeBytes(offset + 2, UInt16ToBuffer(setLength > 65535 ? 65535 : setLength))
                             offset += 4
@@ -131,6 +135,11 @@ export class IPFIX extends BaseHeader {
                                 this.writeBytes(offset, body)
                                 offset += body.length
                             }
+                            if (!given) return
+                            //Array items are plain values, not FlexibleObject nodes: hold the given Set
+                            //Length in a node at its path (sets[i].setLength) for the warning.
+                            const path: string = this.instance.sets.getPath(index)
+                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {setLength: set.setLength}})[path].setLength, calculated > 65535 ? 65535 : calculated)
                         })
                     }
                 }

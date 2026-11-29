@@ -92,11 +92,11 @@ export class FoundationFieldbusHSE extends BaseHeader {
                     },
                     encode: function (this: FoundationFieldbusHSE): void {
                         //Total octet count of the whole FDA message = 12-byte header + body. Honored when
-                        //supplied (a crafted frame may lie); else derived from the body.
-                        const provided: number | undefined = this.instance.messageLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : FoundationFieldbusHSE.#HEADER_LENGTH + HexToBuffer(this.instance.body.getValue('')).length
+                        //supplied (a crafted frame may lie, and is warned about); else derived from the
+                        //body.
+                        const given: boolean = !this.isLeftOut(this.instance.messageLength)
+                        const calculated: number = FoundationFieldbusHSE.#HEADER_LENGTH + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? this.instance.messageLength.getValue(0) : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.messageLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -107,6 +107,7 @@ export class FoundationFieldbusHSE extends BaseHeader {
                         }
                         this.instance.messageLength.setValue(value)
                         this.writeBytes(8, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.messageLength, calculated > 4294967295 ? 4294967295 : calculated)
                     }
                 },
                 //The service body + optional trailer after the 12-byte header, kept verbatim. Bounded by

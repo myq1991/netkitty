@@ -9,6 +9,7 @@ import {IPv4ToBuffer} from '../helper/IPToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /** One sFlow sample record: a type/length tag plus its opaque body kept verbatim as hex. */
 type SFlowSample = {
@@ -157,12 +158,12 @@ export class SFlow extends BaseHeader {
                     },
                     encode: function (this: SFlow): void {
                         //Honor an explicitly-set numSamples (even a lying one — so a malformed capture still
-                        //round-trips byte-for-byte); derive from the sample array only when absent (crafting).
-                        let numSamples: number | undefined = this.instance.numSamples.getValue()
-                        if (numSamples === undefined || numSamples === null) {
-                            const samples: SFlowSample[] | undefined = this.instance.samples.getValue()
-                            numSamples = Array.isArray(samples) ? samples.length : 0
-                        }
+                        //round-trips byte-for-byte — warned about when it is not the number of samples
+                        //written); derive from the sample array only when absent (crafting).
+                        const given: boolean = !this.isLeftOut(this.instance.numSamples)
+                        const samples: SFlowSample[] | undefined = this.instance.samples.getValue()
+                        const calculated: number = Array.isArray(samples) ? samples.length : 0
+                        let numSamples: number = given ? this.instance.numSamples.getValue(0) : calculated
                         if (numSamples > 4294967295) {
                             this.recordError(this.instance.numSamples.getPath(), 'Maximum value is 4294967295')
                             numSamples = 4294967295
@@ -173,6 +174,7 @@ export class SFlow extends BaseHeader {
                         }
                         this.instance.numSamples.setValue(numSamples)
                         this.writeBytes(this.#subAgentIdOffset() + 12, UInt32ToBuffer(numSamples))
+                        if (given) this.warnIfGivenDiffers(this.instance.numSamples, calculated)
                     }
                 },
                 samples: {
@@ -211,13 +213,12 @@ export class SFlow extends BaseHeader {
                         const samples: SFlowSample[] | undefined = this.instance.samples.getValue()
                         if (!Array.isArray(samples)) return
                         let offset: number = this.#headerLength()
-                        for (const sample of samples) {
+                        samples.forEach((sample: SFlowSample, index: number): void => {
                             const body: Buffer = HexToBuffer(sample.sampleData ? sample.sampleData : '')
-                            //Honor an explicit sampleLength (byte-perfect for decoded frames), else derive
-                            //it from the opaque body.
-                            const sampleLength: number = (sample.sampleLength !== undefined && sample.sampleLength !== null)
-                                ? sample.sampleLength
-                                : body.length
+                            //Honor an explicit sampleLength (byte-perfect for decoded frames, warned about
+                            //when it is not the body's), else derive it from the opaque body.
+                            const given: boolean = sample.sampleLength !== undefined && sample.sampleLength !== null
+                            const sampleLength: number = given ? sample.sampleLength : body.length
                             this.writeBytes(offset, UInt32ToBuffer(sample.sampleType ? sample.sampleType : 0))
                             this.writeBytes(offset + 4, UInt32ToBuffer(sampleLength))
                             offset += SAMPLE_TAG_LENGTH
@@ -225,7 +226,12 @@ export class SFlow extends BaseHeader {
                                 this.writeBytes(offset, body)
                                 offset += body.length
                             }
-                        }
+                            if (!given) return
+                            //Array items are plain values, not FlexibleObject nodes: hold the given length
+                            //in a node at its path (samples[i].sampleLength) for the warning.
+                            const path: string = this.instance.samples.getPath(index)
+                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {sampleLength: sample.sampleLength}})[path].sampleLength, body.length)
+                        })
                     }
                 }
             }

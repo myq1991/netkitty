@@ -4,6 +4,7 @@ import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /**
  * ISO Session — the OSI Session layer (ISO 8327 / X.225) that sits above COTP in the MMS stack
@@ -34,6 +35,15 @@ export class ISOSession extends BaseHeader {
 
     public get SCHEMA(): ProtocolJSONSchema {
         return (ISOSession.#schemaCache ??= ISOSession.#buildSchema())
+    }
+
+    /**
+     * True for an SPDU given in the extended length form of ISO 8327-1 / X.225: an LI of 0xFF means a
+     * 2-octet length follows it, here the first two octets of params, giving the length of the rest. That
+     * LI is the spec's way to carry more than 254 octets of parameters, not a wrong one.
+     */
+    static #extendedLength(li: number, params: Buffer): boolean {
+        return li === 0xff && params.length >= 2 && params.readUInt16BE(0) === params.length - 2
     }
 
     /** A clamping, never-throwing BER TLV read at `pos`: {tag, contentStart, contentLength} or null past end. */
@@ -272,16 +282,24 @@ export class ISOSession extends BaseHeader {
                         const spdus: any[] | undefined = this.instance.spdus.getValue()
                         if (!Array.isArray(spdus)) return
                         let offset: number = 0
-                        for (const spdu of spdus) {
+                        spdus.forEach((spdu: any, index: number): void => {
                             const si: number = Number(spdu && spdu.si) & 0xff
                             const params: Buffer = HexToBuffer(spdu && spdu.params ? String(spdu.params) : '')
-                            //LI honored when supplied (a crafted SPDU may lie), else derived from params.
+                            //LI honored when supplied (a crafted SPDU may lie, and is warned about), else
+                            //derived from params.
                             const provided: number = Number(spdu && spdu.li)
-                            const li: number = (spdu && spdu.li !== undefined && spdu.li !== null && Number.isFinite(provided)) ? provided & 0xff : params.length & 0xff
+                            const given: boolean = !!spdu && spdu.li !== undefined && spdu.li !== null && Number.isFinite(provided)
+                            const calculated: number = params.length & 0xff
+                            const li: number = given ? provided & 0xff : calculated
                             this.writeBytes(offset, Buffer.from([si, li]))
                             if (params.length) this.writeBytes(offset + 2, params)
                             offset += 2 + params.length
-                        }
+                            if (!given || ISOSession.#extendedLength(li, params)) return
+                            //Array items are plain values, not FlexibleObject nodes: hold the given LI in a
+                            //node at its path (spdus[i].li) for the warning.
+                            const path: string = this.instance.spdus.getPath(index)
+                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {li: spdu.li}})[path].li, calculated)
+                        })
                     }
                 },
                 //Display-only: the ACSE APDU type (AARQ/AARE/…) and application-context-name OID parsed from

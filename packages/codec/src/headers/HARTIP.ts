@@ -80,11 +80,11 @@ export class HARTIP extends BaseHeader {
                     },
                     encode: function (this: HARTIP): void {
                         //Byte Count is the whole message length = 8-byte header + payload. Honored when
-                        //supplied (a crafted message may lie); else derived from the payload.
-                        const provided: number | undefined = this.instance.byteCount.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 8 + HexToBuffer(this.instance.payload.getValue('')).length
+                        //supplied (a crafted message may lie, and is warned about); else derived from the
+                        //payload.
+                        const given: boolean = !this.isLeftOut(this.instance.byteCount)
+                        const calculated: number = 8 + HexToBuffer(this.instance.payload.getValue('')).length
+                        let value: number = given ? this.instance.byteCount.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.byteCount.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -95,6 +95,7 @@ export class HARTIP extends BaseHeader {
                         }
                         this.instance.byteCount.setValue(value)
                         this.writeBytes(6, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.byteCount, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 //The HART PDU after the 8-byte header, kept verbatim. Bounded by the Byte Count (the

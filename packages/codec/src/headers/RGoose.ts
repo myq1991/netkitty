@@ -6,6 +6,7 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt8, BufferToUInt16, BufferToUInt32} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt32ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /**
  * One payload item inside the Session User Information (a GOOSE/SV/Tunnel APDU with its 6-byte header).
@@ -66,7 +67,8 @@ type RGoosePayloadItem = {payloadType: number, simulation: number, appid: number
  *
  * Length fields (LI / Header length / SPDU length / Payload length / per-item APDU length) are honored
  * when present and derived only when absent — a well-formed frame's derived values equal the decoded
- * ones, so it round-trips byte-for-byte. A crafted frame that lies is re-emitted faithfully as long as
+ * ones, so it round-trips byte-for-byte; a present one that differs from what encode derives for the
+ * bytes written is warned about. A crafted frame that lies is re-emitted faithfully as long as
  * its payload is honestly tiled by items (the signature boundary is taken from the actual item bytes on
  * both decode and encode); a self-contradictory payloadLength that overshoots the item span by a partial
  * item is best-effort, like a truncated frame.
@@ -119,6 +121,9 @@ export class RGoose extends BaseHeader {
                         const li: number = (value === undefined || value === null) ? this.#payloadLengthOffset() - 2 : value
                         this.instance.li.setValue(li)
                         this.writeBytes(1, Buffer.from([li & 0xff]))
+                        //A given one is checked once the layer is written: the payload length begins where
+                        //the init vector length, given or derived after this field, puts it.
+                        if (value !== undefined && value !== null) this.addPostSelfEncodeHandler((): void => this.warnIfGivenDiffers(this.instance.li, this.#payloadLengthOffset() - 2))
                     }
                 },
                 commonHeaderId: {
@@ -143,6 +148,8 @@ export class RGoose extends BaseHeader {
                         const hl: number = (value === undefined || value === null) ? this.#payloadLengthOffset() - 4 : value
                         this.instance.headerLength.setValue(hl)
                         this.writeBytes(3, Buffer.from([hl & 0xff]))
+                        //Checked once the layer is written, like li.
+                        if (value !== undefined && value !== null) this.addPostSelfEncodeHandler((): void => this.warnIfGivenDiffers(this.instance.headerLength, this.#payloadLengthOffset() - 4))
                     }
                 },
                 spduLength: {
@@ -151,16 +158,18 @@ export class RGoose extends BaseHeader {
                     decode: function (this: RGoose): void { this.instance.spduLength.setValue(BufferToUInt32(this.readBytes(4, 4))) },
                     encode: function (this: RGoose): void {
                         const value: number | undefined = this.instance.spduLength.getValue()
-                        if (value !== undefined && value !== null) {
+                        const given: boolean = value !== undefined && value !== null
+                        if (given) {
                             this.instance.spduLength.setValue(value)
-                            this.writeBytes(4, UInt32ToBuffer(value))
-                            return
+                            this.writeBytes(4, UInt32ToBuffer(value as number))
+                        } else {
+                            this.writeBytes(4, UInt32ToBuffer(0))
                         }
                         //Derive: octets from the SPDU number field (offset 8) to the end of the SPDU
                         //(payload + signature). Computed once the whole header has been written.
-                        this.writeBytes(4, UInt32ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
                             const derived: number = this.length - 8 < 0 ? 0 : this.length - 8
+                            if (given) return this.warnIfGivenDiffers(this.instance.spduLength, derived)
                             this.instance.spduLength.setValue(derived)
                             this.writeBytes(4, UInt32ToBuffer(derived))
                         })
@@ -203,11 +212,15 @@ export class RGoose extends BaseHeader {
                             decode: function (this: RGoose): void { this.instance.security.initVecLength.setValue(BufferToUInt8(this.readBytes(24, 1))) },
                             encode: function (this: RGoose): void {
                                 const value: number | undefined = this.instance.security.initVecLength.getValue()
-                                //Honor when present, else derive from the init-vector hex length.
+                                //Honor when present, else derive from the init-vector hex length. A given one
+                                //also places everything after the init vector (at 25 + it), so one that
+                                //differs leaves a zero gap after the vector or writes over its tail; it is
+                                //warned about against the vector given.
                                 const iv: Buffer = HexToBuffer(this.instance.security.initVec.getValue(''))
                                 const len: number = (value === undefined || value === null) ? iv.length : value
                                 this.instance.security.initVecLength.setValue(len)
                                 this.writeBytes(24, Buffer.from([len & 0xff]))
+                                if (value !== undefined && value !== null) this.warnIfGivenDiffers(this.instance.security.initVecLength, iv.length)
                             }
                         },
                         initVec: {
@@ -231,18 +244,17 @@ export class RGoose extends BaseHeader {
                     },
                     encode: function (this: RGoose): void {
                         const value: number | undefined = this.instance.payloadLength.getValue()
-                        let length: number
-                        if (value !== undefined && value !== null) {
-                            length = value
-                        } else {
-                            //Derive: sum of (6-byte APDU header + APDU bytes) over every payload item —
-                            //exactly the span Wireshark walks against the payload length.
-                            const items: RGoosePayloadItem[] = this.instance.payloadItems.getValue([])
-                            length = (Array.isArray(items) ? items : []).reduce((sum: number, item: RGoosePayloadItem): number =>
-                                sum + 6 + HexToBuffer(item && item.apdu ? item.apdu : '').length, 0)
-                        }
+                        const given: boolean = value !== undefined && value !== null
+                        //Derive: sum of (6-byte APDU header + APDU bytes) over every payload item —
+                        //exactly the span Wireshark walks against the payload length, and the span the
+                        //items take as they are written.
+                        const items: RGoosePayloadItem[] = this.instance.payloadItems.getValue([])
+                        const calculated: number = (Array.isArray(items) ? items : []).reduce((sum: number, item: RGoosePayloadItem): number =>
+                            sum + 6 + HexToBuffer(item && item.apdu ? item.apdu : '').length, 0)
+                        const length: number = given ? value as number : calculated
                         this.instance.payloadLength.setValue(length)
                         this.writeBytes(this.#payloadLengthOffset(), UInt32ToBuffer(length))
+                        if (given) this.warnIfGivenDiffers(this.instance.payloadLength, calculated)
                     }
                 },
                 payloadItems: {
@@ -283,10 +295,12 @@ export class RGoose extends BaseHeader {
                     encode: function (this: RGoose): void {
                         const items: RGoosePayloadItem[] = this.instance.payloadItems.getValue([])
                         let offset: number = this.#payloadLengthOffset() + 4
-                        ;(Array.isArray(items) ? items : []).forEach((item: RGoosePayloadItem): void => {
+                        ;(Array.isArray(items) ? items : []).forEach((item: RGoosePayloadItem, index: number): void => {
                             const apdu: Buffer = HexToBuffer(item && item.apdu ? item.apdu : '')
-                            //Honor the item's APDU length when supplied, else derive from the APDU bytes.
-                            const apduLength: number = (item && item.apduLength !== undefined && item.apduLength !== null) ? item.apduLength : apdu.length
+                            //Honor the item's APDU length when supplied (warned about when it is not the
+                            //APDU's), else derive from the APDU bytes.
+                            const given: boolean = !!item && item.apduLength !== undefined && item.apduLength !== null
+                            const apduLength: number = given ? item.apduLength : apdu.length
                             this.writeBytes(offset, Buffer.from([(item && item.payloadType ? item.payloadType : 0) & 0xff]))
                             this.writeBytes(offset + 1, Buffer.from([(item && item.simulation ? item.simulation : 0) & 0xff]))
                             this.writeBytes(offset + 2, UInt16ToBuffer(item && item.appid ? item.appid : 0))
@@ -294,6 +308,11 @@ export class RGoose extends BaseHeader {
                             if (apdu.length) this.writeBytes(offset + 6, apdu)
                             //Advance by the actual bytes written so items stay contiguous.
                             offset += 6 + apdu.length
+                            if (!given) return
+                            //Array items are plain values, not FlexibleObject nodes: hold the given APDU
+                            //length in a node at its path (payloadItems[i].apduLength) for the warning.
+                            const path: string = this.instance.payloadItems.getPath(index)
+                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {apduLength: item.apduLength}})[path].apduLength, apdu.length)
                         })
                     }
                 },

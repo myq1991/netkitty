@@ -45,34 +45,36 @@ export class TPKT extends BaseHeader {
                     },
                     encode: function (this: TPKT): void {
                         //The Length counts the entire TPKT PDU (the 4-byte header + the COTP-and-above
-                        //bytes). Honour it verbatim when supplied (a crafted frame may lie); otherwise
-                        //derive it after every layer has encoded, summing this header plus all layers
-                        //stacked on top of it — the same approach UDP uses for its length.
+                        //bytes). Honour it verbatim when supplied (a crafted frame may lie, and is warned
+                        //about); otherwise derive it after every layer has encoded, summing this header
+                        //plus all layers stacked on top of it — the same approach UDP uses for its length.
                         const length: number = this.instance.length.getValue(0)
-                        if (!this.isLeftOut(this.instance.length)) {
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        if (given) {
                             this.instance.length.setValue(length)
                             this.writeBytes(2, UInt16ToBuffer(length))
                         } else {
                             this.writeBytes(2, UInt16ToBuffer(0))
-                            this.addPostPacketEncodeHandler((): void => {
-                                let startCount: boolean = false
-                                let total: number = 0
-                                this.codecModules.forEach((codecModule: CodecModule): void => {
-                                    if (codecModule === this) startCount = true
-                                    if (startCount) total += codecModule.length
-                                })
-                                //The Length is a 16-bit field; a total beyond 65535 cannot be represented.
-                                //Clamp and record rather than silently wrapping (mirrors the Ajv guard on
-                                //the honored path). A real TPKT PDU physically cannot exceed 65535, so this
-                                //only guards crafted over-length stacks.
-                                if (total > 65535) {
-                                    this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
-                                    total = 65535
-                                }
-                                this.instance.length.setValue(total)
-                                this.writeBytes(2, UInt16ToBuffer(total))
-                            }, 1)
                         }
+                        this.addPostPacketEncodeHandler((): void => {
+                            let startCount: boolean = false
+                            let total: number = 0
+                            this.codecModules.forEach((codecModule: CodecModule): void => {
+                                if (codecModule === this) startCount = true
+                                if (startCount) total += codecModule.length
+                            })
+                            if (given) return this.warnIfGivenDiffers(this.instance.length, total > 65535 ? 65535 : total)
+                            //The Length is a 16-bit field; a total beyond 65535 cannot be represented.
+                            //Clamp and record rather than silently wrapping (mirrors the Ajv guard on
+                            //the honored path). A real TPKT PDU physically cannot exceed 65535, so this
+                            //only guards crafted over-length stacks.
+                            if (total > 65535) {
+                                this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
+                                total = 65535
+                            }
+                            this.instance.length.setValue(total)
+                            this.writeBytes(2, UInt16ToBuffer(total))
+                        }, 1)
                     }
                 }
             }

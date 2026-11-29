@@ -69,7 +69,12 @@ export class S7comm extends BaseHeader {
         return end
     }
 
-    /** honor-else-derive length field: honored verbatim when supplied, else derived from `sectionName`. */
+    /**
+     * honor-else-derive length field: honored verbatim when supplied (with a warning when it is not the
+     * byte length of `sectionName`), else derived from `sectionName`. A given Parameter Length also places
+     * the Data section, so one that differs leaves a zero gap after the parameter or writes the data over
+     * its tail; the length the parameter written has is still what it is checked against.
+     */
     static #lengthField(name: string, offset: number, sectionName: string, label: string): any {
         return {
             type: 'integer',
@@ -82,10 +87,9 @@ export class S7comm extends BaseHeader {
             },
             encode: function (this: S7comm): void {
                 const node: any = (this.instance as any)[name]
-                const provided: number | undefined = node.getValue()
-                let value: number = (provided !== undefined && provided !== null)
-                    ? provided
-                    : HexToBuffer((this.instance as any)[sectionName].getValue('')).length
+                const given: boolean = !this.isLeftOut(node)
+                const calculated: number = HexToBuffer((this.instance as any)[sectionName].getValue('')).length
+                let value: number = given ? node.getValue(0) : calculated
                 if (value > 65535) {
                     this.recordError(node.getPath(), 'Maximum value is 65535')
                     value = 65535
@@ -96,6 +100,7 @@ export class S7comm extends BaseHeader {
                 }
                 node.setValue(value)
                 this.writeBytes(offset, UInt16ToBuffer(value))
+                if (given) this.warnIfGivenDiffers(node, calculated > 65535 ? 65535 : calculated)
             }
         }
     }

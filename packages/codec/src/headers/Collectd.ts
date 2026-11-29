@@ -5,6 +5,7 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /** One collectd part: a TLV kept byte-verbatim — a 2-byte part Type, the on-wire Length, and the
  * value as hex. The Length COUNTS the 4-byte part header (Type + Length), so the value byte count is
@@ -102,11 +103,14 @@ export class Collectd extends BaseHeader {
                                     type = 0
                                 }
                                 const value: Buffer = HexToBuffer(part.value ? part.value : '')
-                                //Length is honored when supplied (a crafted part may lie); else derived as
-                                //the 4-byte header + value bytes. The layout always advances by the actual
-                                //value bytes written, so a lying Length does not shift the next part.
+                                //Length is honored when supplied (a crafted part may lie, and is warned
+                                //about); else derived as the 4-byte header + value bytes. The layout always
+                                //advances by the actual value bytes written, so a lying Length does not shift
+                                //the next part.
                                 const provided: number | undefined = part.length
-                                let length: number = (provided !== undefined && provided !== null) ? provided : 4 + value.length
+                                const given: boolean = provided !== undefined && provided !== null
+                                const calculated: number = 4 + value.length
+                                let length: number = given ? provided as number : calculated
                                 if (length > 65535) {
                                     this.recordError(`parts[${i}].length`, 'Maximum value is 65535')
                                     length = 65535
@@ -117,6 +121,12 @@ export class Collectd extends BaseHeader {
                                 }
                                 this.writeBytes(offset, UInt16ToBuffer(type))
                                 this.writeBytes(offset + 2, UInt16ToBuffer(length))
+                                if (given) {
+                                    //Array items are plain values, not FlexibleObject nodes: hold the given
+                                    //Length in a node at its path (parts[i].length) for the warning.
+                                    const path: string = this.instance.parts.getPath(i)
+                                    this.warnIfGivenDiffers(new FlexibleObject({[path]: {length: provided}})[path].length, calculated > 65535 ? 65535 : calculated)
+                                }
                                 offset += 4
                                 if (value.length) {
                                     this.writeBytes(offset, value)

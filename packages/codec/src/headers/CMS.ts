@@ -73,8 +73,9 @@ export class CMS extends BaseHeader {
                 //Service Code SC (byte 2) — the service in the data area (Table 1).
                 serviceCode: this.fieldUInt('serviceCode', 1, 1, 'Service Code'),
                 //Frame Length FL (bytes 3-4, LITTLE-ENDIAN) — the APDU length excluding the 4-byte APCH,
-                //i.e. the ASDU length. Written as given; left out, it is the ASDU this layer writes
-                //(ReqID + service data), known once the whole layer is encoded.
+                //i.e. the ASDU length. Written as given (warned about when it differs from the ASDU
+                //written); left out, it is the ASDU this layer writes (ReqID + service data), known once
+                //the whole layer is encoded.
                 frameLength: {
                     type: 'integer', autoCalculated: true, label: 'Frame Length', minimum: 0, maximum: 65535,
                     decode: function (this: CMS): void {
@@ -83,16 +84,18 @@ export class CMS extends BaseHeader {
                     },
                     encode: function (this: CMS): void {
                         const write: (value: number) => void = (value: number): void => this.writeBytes(2, Buffer.from([value & 0xff, (value >> 8) & 0xff]))
-                        if (!this.isLeftOut(this.instance.frameLength)) {
+                        const given: boolean = !this.isLeftOut(this.instance.frameLength)
+                        if (given) {
                             let value: number = this.instance.frameLength.getValue(0)
                             if (value > 65535) value = 65535
                             if (value < 0) value = 0
                             write(value)
-                            return
+                        } else {
+                            write(0)
                         }
-                        write(0)
                         this.addPostSelfEncodeHandler((): void => {
                             let value: number = this.length - 4
+                            if (given) return this.warnIfGivenDiffers(this.instance.frameLength, value > 65535 ? 65535 : value)
                             if (value > 65535) {
                                 this.recordError(this.instance.frameLength.getPath(), 'Maximum value is 65535')
                                 value = 65535

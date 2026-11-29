@@ -69,13 +69,14 @@ export class BACnetIP extends BaseHeader {
                     },
                     encode: function (this: BACnetIP): void {
                         //BVLC Length counts the whole message (4-byte header + payload). Honored when
-                        //supplied (a crafted message may lie); else derived from the payload.
-                        const provided: number | undefined = this.instance.length.getValue()
-                        const value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 4 + HexToBuffer(this.instance.payload.getValue('')).length
+                        //supplied (a crafted message may lie, and is warned about); else derived from the
+                        //payload.
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        const calculated: number = 4 + HexToBuffer(this.instance.payload.getValue('')).length
+                        const value: number = given ? this.instance.length.getValue(0) : calculated
                         this.instance.length.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //NPDU + APDU (and any BVLC address prefix), kept verbatim and bounded by the BVLC Length

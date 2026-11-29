@@ -115,11 +115,11 @@ export class PTP extends BaseHeader {
                             this.instance.body.setValue('00'.repeat(10))
                         }
                         //messageLength counts the whole message = 34-byte header + body. Honored when
-                        //supplied (a crafted message may lie); else derived from the body.
-                        const provided: number | undefined = this.instance.messageLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 34 + HexToBuffer(this.instance.body.getValue('')).length
+                        //supplied (a crafted message may lie, and is warned about); else derived from the
+                        //body.
+                        const given: boolean = !this.isLeftOut(this.instance.messageLength)
+                        const calculated: number = 34 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? this.instance.messageLength.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.messageLength.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -127,6 +127,7 @@ export class PTP extends BaseHeader {
                         if (value < 34) this.recordError(this.instance.messageLength.getPath(), 'Message length should be at least 34')
                         this.instance.messageLength.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.messageLength, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 domainNumber: this.fieldUInt('domainNumber', 4, 1, 'Domain Number'),

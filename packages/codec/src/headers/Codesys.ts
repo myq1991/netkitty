@@ -45,7 +45,8 @@ export class Codesys extends BaseHeader {
                 //000117e8: what match() requires.
                 magic: {...this.fieldHex('magic', 0, 4, 'Block Driver Magic'), default: Codesys.#MAGIC},
                 //Block-driver payload byte count that follows the 8-byte header. LITTLE-ENDIAN 32-bit.
-                //Honored when supplied (a crafted frame may lie); else derived from the payload bytes.
+                //Honored when supplied (a crafted frame may lie, and is warned about); else derived from
+                //the payload bytes.
                 length: {
                     type: 'integer',
                     autoCalculated: true,
@@ -58,10 +59,9 @@ export class Codesys extends BaseHeader {
                         this.instance.length.setValue((b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0)
                     },
                     encode: function (this: Codesys): void {
-                        const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.payload.getValue('')).length
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        const calculated: number = HexToBuffer(this.instance.payload.getValue('')).length
+                        let value: number = given ? this.instance.length.getValue(0) : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -72,6 +72,7 @@ export class Codesys extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(4, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >>> 24) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated > 4294967295 ? 4294967295 : calculated)
                     }
                 },
                 //The block-driver payload (the CODESYS L3/L4/L7 stack), kept verbatim. Bounded by the

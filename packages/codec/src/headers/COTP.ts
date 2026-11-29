@@ -44,7 +44,9 @@ export class COTP extends BaseHeader {
             summary: 'COTP type=${pduType} li=${li}',
             properties: {
                 //Length Indicator: the count of header octets following this byte (excludes LI + data).
-                //Honoured when supplied; else derived from the PDU Type + any verbatim header bytes.
+                //Honoured when supplied; else derived from the PDU Type + any verbatim header bytes. A given
+                //LI also places the user data (at 1 + LI), so one that differs leaves a zero gap after the
+                //header or writes the data over its tail; it is warned about against the header given.
                 li: {
                     type: 'integer',
                     autoCalculated: true,
@@ -55,25 +57,27 @@ export class COTP extends BaseHeader {
                         this.instance.li.setValue(BufferToUInt8(this.readBytes(0, 1)))
                     },
                     encode: function (this: COTP): void {
-                        let value: number = this.instance.li.getValue(0)
-                        if (this.isLeftOut(this.instance.li)) {
+                        const given: boolean = !this.isLeftOut(this.instance.li)
+                        if (!given) {
                             //A CR or CC (0xE0 / 0xD0) with its header left out gets DST-REF 0, SRC-REF 0 and class
                             //0 (ISO 8073 13.3.4), the fixed part every connection request / confirm carries, so
                             //one added from defaults is a whole TPDU. Keyed on li left out too: a decoded or
                             //truncated TPDU always carries li, so it keeps its own (possibly short) header.
                             const pduCode: number = this.instance.pduType.getValue(0) & 0xf0
                             if ((pduCode === 0xe0 || pduCode === 0xd0) && this.instance.headerRest.isUndefined()) this.instance.headerRest.setValue('0000000000')
-                            const dt: boolean = COTP.#isDT(this.instance.pduType.getValue(0))
-                            const headerRest: Buffer = HexToBuffer(this.instance.headerRest.getValue(''))
-                            //pduType(1) + (DT ? the EOT/TPDU-NR octet(1) : 0) + verbatim header bytes.
-                            value = 1 + (dt ? 1 : 0) + headerRest.length
                         }
+                        const dt: boolean = COTP.#isDT(this.instance.pduType.getValue(0))
+                        const headerRest: Buffer = HexToBuffer(this.instance.headerRest.getValue(''))
+                        //pduType(1) + (DT ? the EOT/TPDU-NR octet(1) : 0) + verbatim header bytes.
+                        const calculated: number = 1 + (dt ? 1 : 0) + headerRest.length
+                        let value: number = given ? this.instance.li.getValue(0) : calculated
                         if (value > 255) {
                             this.recordError(this.instance.li.getPath(), 'Maximum value is 255')
                             value = 255
                         }
                         this.instance.li.setValue(value)
                         this.writeBytes(0, UInt8ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.li, calculated > 255 ? 255 : calculated)
                     }
                 },
                 //Full PDU Type octet (high nibble = type code, low nibble kept verbatim), e.g. DT = 0xF0 = 240.

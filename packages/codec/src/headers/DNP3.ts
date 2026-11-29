@@ -28,10 +28,10 @@ type DataBlocks = {region: Buffer, userData: Buffer, faults: string[]}
  * truncated block. On encode a given `payload` wins and is written as given (how a frame with a wrong
  * block CRC is crafted; a `userData` given alongside it is ignored with a warning); otherwise `userData`
  * is split into 16-octet blocks, each followed by its CRC-16/DNP, low octet first. Length and the header
- * CRC are written as given; left out, Length counts the user data octets (the block CRCs excluded) and
- * the header CRC is computed (CRC-16/DNP over the first 8 octets). A frame round-trips byte-for-byte
- * either way; the frame's extent is derived from the Length field so a pipelined/trailing frame is left
- * to RawData.
+ * CRC are written as given, with a warning when they differ from what encode computes; left out, Length
+ * counts the user data octets (the block CRCs excluded) and the header CRC is computed (CRC-16/DNP over
+ * the first 8 octets). A frame round-trips byte-for-byte either way; the frame's extent is derived from
+ * the Length field so a pipelined/trailing frame is left to RawData.
  */
 export class DNP3 extends BaseHeader {
 
@@ -139,14 +139,14 @@ export class DNP3 extends BaseHeader {
                         this.instance.length.setValue(BufferToUInt8(this.readBytes(2, 1)))
                     },
                     encode: function (this: DNP3): void {
-                        if (!this.isLeftOut(this.instance.length)) {
-                            this.writeBytes(2, UInt8ToBuffer(this.instance.length.getValue(0)))
-                            return
-                        }
                         const userDataOctets: number = this.isLeftOut(this.instance.payload)
                             ? HexToBuffer(this.instance.userData.getValue('')).length
                             : DNP3.#userDataOctets(HexToBuffer(this.instance.payload.getValue('')).length)
                         let length: number = 5 + userDataOctets
+                        if (!this.isLeftOut(this.instance.length)) {
+                            this.writeBytes(2, UInt8ToBuffer(this.instance.length.getValue(0)))
+                            return this.warnIfGivenDiffers(this.instance.length, length > 255 ? 255 : length)
+                        }
                         if (length > 255) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 255')
                             length = 255
@@ -204,7 +204,9 @@ export class DNP3 extends BaseHeader {
                     }
                 },
                 //Header CRC: CRC-16/DNP over the preceding 8 octets (start through source), low octet first.
-                //Those octets are all written when this runs, so a left-out CRC is computed right here.
+                //Those octets are all written when this runs, so a left-out CRC is computed right here, and
+                //a given one is checked against it (the CRC does not cover its own octets, so there is
+                //nothing to zero first).
                 headerCrc: {
                     type: 'string',
                     autoCalculated: true,
@@ -214,12 +216,12 @@ export class DNP3 extends BaseHeader {
                         this.instance.headerCrc.setValue(BufferToHex(this.readBytes(8, 2)))
                     },
                     encode: function (this: DNP3): void {
-                        if (!this.isLeftOut(this.instance.headerCrc)) {
-                            this.writeBytes(8, HexToBuffer(this.instance.headerCrc.getValue()))
-                            return
-                        }
                         const crc: number = Crc16Dnp(this.readBytes(0, 8))
                         const crcBuffer: Buffer = Buffer.from([crc & 0xff, (crc >> 8) & 0xff])
+                        if (!this.isLeftOut(this.instance.headerCrc)) {
+                            this.writeBytes(8, HexToBuffer(this.instance.headerCrc.getValue()))
+                            return this.warnIfGivenDiffers(this.instance.headerCrc, BufferToHex(crcBuffer))
+                        }
                         this.instance.headerCrc.setValue(BufferToHex(crcBuffer))
                         this.writeBytes(8, crcBuffer)
                     }

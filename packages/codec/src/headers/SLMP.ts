@@ -81,7 +81,7 @@ export class SLMP extends BaseHeader {
                 multidropStation: this.fieldUInt('multidropStation', 6, 1, 'Multidrop Station Number'),
                 //Counts every byte that FOLLOWS this field (Monitor Timer + Command + Subcommand + device
                 //data on a request; End Code + data on a response). Honored when supplied (a crafted frame
-                //may lie); else derived from the encoded `data` length.
+                //may lie, and is warned about); else derived from the encoded `data` length.
                 requestDataLength: {
                     type: 'integer',
                     autoCalculated: true,
@@ -93,10 +93,9 @@ export class SLMP extends BaseHeader {
                         this.instance.requestDataLength.setValue(b[0] | (b[1] << 8))
                     },
                     encode: function (this: SLMP): void {
-                        const provided: number | undefined = this.instance.requestDataLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.data.getValue('')).length
+                        const given: boolean = !this.isLeftOut(this.instance.requestDataLength)
+                        const calculated: number = HexToBuffer(this.instance.data.getValue('')).length
+                        let value: number = given ? this.instance.requestDataLength.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.requestDataLength.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -107,6 +106,7 @@ export class SLMP extends BaseHeader {
                         }
                         this.instance.requestDataLength.setValue(value)
                         this.writeBytes(7, Buffer.from([value & 0xff, (value >> 8) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.requestDataLength, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 //The command-specific remainder, kept verbatim. Bounded by Request Data Length (the frame

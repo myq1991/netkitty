@@ -58,11 +58,11 @@ export class WCCP extends BaseHeader {
                     },
                     encode: function (this: WCCP): void {
                         //Length counts only the component data after the 8-byte header. Honored when
-                        //supplied (a crafted message may lie); else derived from the component bytes.
-                        const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.components.getValue('')).length
+                        //supplied (a crafted message may lie, and is warned about); else derived from the
+                        //component bytes.
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        const calculated: number = HexToBuffer(this.instance.components.getValue('')).length
+                        let value: number = given ? this.instance.length.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -73,6 +73,7 @@ export class WCCP extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(6, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 //The component TLV region after the 8-byte header, kept verbatim. Bounded by BOTH the

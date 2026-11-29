@@ -71,11 +71,11 @@ export class EtherCAT extends BaseHeader {
                             this.instance.data.setValue('0700000030010200000000000000')
                         }
                         //Length counts only the datagram bytes that follow the 2-byte header. Honored when
-                        //supplied (a crafted frame may lie); else derived from the data byte count.
-                        const provided: number | undefined = this.instance.length.getValue()
-                        let length: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.data.getValue('')).length
+                        //supplied (a crafted frame may lie, and is warned about); else derived from the
+                        //data byte count.
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        const calculated: number = HexToBuffer(this.instance.data.getValue('')).length
+                        let length: number = given ? this.instance.length.getValue(0) : calculated
                         //Length is an 11-bit field (max 0x7FF). A larger value cannot be represented, so
                         //clamp it and record the error rather than letting it wrap into the Type/Reserved
                         //bits (which would corrupt the header word).
@@ -92,6 +92,7 @@ export class EtherCAT extends BaseHeader {
                         const type: number = this.instance.type.getValue(0) & 0x0F
                         const h: number = (length & 0x07FF) | (reserved << 11) | (type << 12)
                         this.writeBytes(0, Buffer.from([h & 0xff, (h >> 8) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated > 0x7FF ? 0x7FF : calculated)
                     }
                 },
                 reserved: {

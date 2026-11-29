@@ -3,8 +3,8 @@ import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
-import {BufferToUInt16} from '../helper/BufferToNumber'
-import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {BufferToUInt8, BufferToUInt16} from '../helper/BufferToNumber'
+import {UInt8ToBuffer, UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -19,10 +19,11 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  *
  * The body layout differs per service type (HPAI discovery endpoints, connection headers, cEMI frames)
  * and several sub-structures need connection/service context, so this single-frame codec keeps the body
- * verbatim as `body` hex (byte-perfect) and does not sub-decode it. The Total Length is auto-computed from
- * the body on encode when not supplied, else honored verbatim (a crafted frame may lie); the frame is
- * bounded by Total Length (and the enclosing UDP payload) so trailing bytes are left to the codec's
- * recursion / RawData. A well-formed frame round-trips byte-for-byte.
+ * verbatim as `body` hex (byte-perfect) and does not sub-decode it. On encode the Header Length is 6 and
+ * the Total Length is computed from the body when they are not supplied, else honored verbatim (a crafted
+ * frame may lie, and is warned about when it differs); the frame is bounded by Total Length (and the
+ * enclosing UDP payload) so trailing bytes are left to the codec's recursion / RawData. A well-formed
+ * frame round-trips byte-for-byte.
  */
 export class KNXnetIP extends BaseHeader {
 
@@ -31,6 +32,9 @@ export class KNXnetIP extends BaseHeader {
     public get SCHEMA(): ProtocolJSONSchema {
         return (KNXnetIP.#schemaCache ??= KNXnetIP.#buildSchema())
     }
+
+    /** The Header Length of the current KNXnet/IP spec (1.0): the 6-byte header. */
+    static readonly #HEADER_LENGTH: number = 0x06
 
     /**
      * End offset (header-relative) of this KNXnet/IP frame: the Total Length, clamped to the enclosing
@@ -56,10 +60,27 @@ export class KNXnetIP extends BaseHeader {
             type: 'object',
             summary: 'KNXnet/IP service=${serviceType} len=${totalLength}',
             properties: {
-                //Header Length — the size of this header in octets, 0x06 for the current KNXnet/IP spec.
-                //Kept as a plain clamped byte (honored verbatim) so a crafted frame still round-trips.
-                //Defaults 0x06 and 0x10 here and below: the signature match() requires.
-                headerLength: {...this.fieldUInt('headerLength', 0, 1, 'Header Length'), default: 0x06},
+                //Header Length — the size of this header in octets, always 0x06 for the current KNXnet/IP
+                //spec (a receiver reads the frame by it). Left out it is 6; given, it is honored verbatim so a
+                //crafted frame still round-trips, and warned about when it is not 6. 0x06 here and the
+                //protocol version default 0x10 below are the signature match() requires.
+                headerLength: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Header Length',
+                    minimum: 0,
+                    maximum: 255,
+                    decode: function (this: KNXnetIP): void {
+                        this.instance.headerLength.setValue(BufferToUInt8(this.readBytes(0, 1)))
+                    },
+                    encode: function (this: KNXnetIP): void {
+                        const given: boolean = !this.isLeftOut(this.instance.headerLength)
+                        const value: number = given ? this.instance.headerLength.getValue(0) : KNXnetIP.#HEADER_LENGTH
+                        this.instance.headerLength.setValue(value)
+                        this.writeBytes(0, UInt8ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.headerLength, KNXnetIP.#HEADER_LENGTH)
+                    }
+                },
                 //Protocol Version — 0x10 (1.0) for the current spec. Kept verbatim.
                 protocolVersion: {...this.fieldUInt('protocolVersion', 1, 1, 'Protocol Version'), default: 0x10},
                 //Service Type Identifier (e.g. 0x0201 SEARCH_REQUEST, 0x0420 TUNNELLING_REQUEST). Kept as a
@@ -80,17 +101,17 @@ export class KNXnetIP extends BaseHeader {
                     },
                     encode: function (this: KNXnetIP): void {
                         //Total Length counts the whole frame = 6-byte header + body. Honored when supplied
-                        //(a crafted frame may lie); else derived from the body.
-                        const provided: number | undefined = this.instance.totalLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 6 + HexToBuffer(this.instance.body.getValue('')).length
+                        //(a crafted frame may lie, and is warned about); else derived from the body.
+                        const given: boolean = !this.isLeftOut(this.instance.totalLength)
+                        const calculated: number = 6 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? this.instance.totalLength.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.totalLength.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         this.instance.totalLength.setValue(value)
                         this.writeBytes(4, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.totalLength, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 //The service-specific body after the 6-byte header, kept verbatim. Bounded by the Total

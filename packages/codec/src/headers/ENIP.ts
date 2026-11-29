@@ -109,17 +109,18 @@ export class ENIP extends BaseHeader {
                     },
                     encode: function (this: ENIP): void {
                         //Length counts only the command-specific data that follows the 24-byte header.
-                        //Honored when supplied (a crafted message may lie); else derived from the data.
-                        const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.data.getValue('')).length
+                        //Honored when supplied (a crafted message may lie, and is warned about); else
+                        //derived from the data.
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        const calculated: number = HexToBuffer(this.instance.data.getValue('')).length
+                        let value: number = given ? this.instance.length.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(2, Buffer.from([value & 0xff, (value >> 8) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 sessionHandle: this.#fieldUInt32LE('sessionHandle', 4, 'Session Handle'),

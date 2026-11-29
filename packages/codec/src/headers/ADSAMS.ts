@@ -112,11 +112,11 @@ export class ADSAMS extends BaseHeader {
                     },
                     encode: function (this: ADSAMS): void {
                         //Length counts the AMS header (32) + the command data that follow the 6-byte
-                        //AMS/TCP header. Honored when supplied (a crafted packet may lie); else derived.
-                        const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 32 + HexToBuffer(this.instance.data.getValue('')).length
+                        //AMS/TCP header. Honored when supplied (a crafted packet may lie, and is warned
+                        //about); else derived.
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        const calculated: number = 32 + HexToBuffer(this.instance.data.getValue('')).length
+                        let value: number = given ? this.instance.length.getValue(0) : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -127,6 +127,7 @@ export class ADSAMS extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(2, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >>> 24) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated > 4294967295 ? 4294967295 : calculated)
                     }
                 },
                 //===== AMS header (32 bytes) =====
@@ -152,11 +153,11 @@ export class ADSAMS extends BaseHeader {
                     },
                     encode: function (this: ADSAMS): void {
                         //Data Length counts the command data that follow the 38-byte header. Honored when
-                        //supplied (a crafted packet may lie); else derived from the data.
-                        const provided: number | undefined = this.instance.dataLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.data.getValue('')).length
+                        //supplied (a crafted packet may lie, and is warned about); else derived from the
+                        //data.
+                        const given: boolean = !this.isLeftOut(this.instance.dataLength)
+                        const calculated: number = HexToBuffer(this.instance.data.getValue('')).length
+                        let value: number = given ? this.instance.dataLength.getValue(0) : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.dataLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -167,6 +168,7 @@ export class ADSAMS extends BaseHeader {
                         }
                         this.instance.dataLength.setValue(value)
                         this.writeBytes(26, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >>> 24) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.dataLength, calculated > 4294967295 ? 4294967295 : calculated)
                     }
                 },
                 //Error Code honored verbatim (never recomputed).

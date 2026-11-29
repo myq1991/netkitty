@@ -19,8 +19,9 @@ import {Crc16CcittFalse} from '../helper/Crc'
  * The frame body between the header and the CHK is frame-type-specific (a configuration frame defines
  * the data layout for the data frames that follow — cross-frame state, not a single-packet concern), so
  * this codec keeps the body verbatim as `body` hex, bounded by FRAMESIZE. FRAMESIZE and CHK are written
- * as given; left out, FRAMESIZE is the actual frame length and CHK the CRC-CCITT (CRC-16/CCITT-FALSE:
- * polynomial 0x1021, initial 0xFFFF) of every octet before it. A well-formed frame round-trips byte-for-byte.
+ * as given (with a warning when they differ from what encode computes); left out, FRAMESIZE is the actual
+ * frame length and CHK the CRC-CCITT (CRC-16/CCITT-FALSE: polynomial 0x1021, initial 0xFFFF) of every
+ * octet before it. A well-formed frame round-trips byte-for-byte.
  */
 export class C37118 extends BaseHeader {
 
@@ -70,15 +71,17 @@ export class C37118 extends BaseHeader {
                         this.instance.framesize.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: C37118): void {
-                        //Honored when supplied (a crafted frame may lie); else derived from the actual
-                        //body + CHK (FRAMESIZE is the total frame length: 14-byte header + body + CHK, the
-                        //CHK being 2 bytes when it is left out to be computed).
+                        //Honored when supplied (a crafted frame may lie, and is warned about); else derived
+                        //from the actual body + CHK (FRAMESIZE is the total frame length: 14-byte header +
+                        //body + CHK, the CHK being 2 bytes when it is left out to be computed).
+                        const given: boolean = !this.isLeftOut(this.instance.framesize)
+                        const chkLength: number = this.isLeftOut(this.instance.chk) ? 2 : HexToBuffer(this.instance.chk.getValue('')).length
+                        const calculated: number = 14 + HexToBuffer(this.instance.body.getValue('')).length + chkLength
                         let value: number
-                        if (!this.isLeftOut(this.instance.framesize)) {
+                        if (given) {
                             value = this.instance.framesize.getValue(0)
                         } else {
-                            const chkLength: number = this.isLeftOut(this.instance.chk) ? 2 : HexToBuffer(this.instance.chk.getValue('')).length
-                            value = 14 + HexToBuffer(this.instance.body.getValue('')).length + chkLength
+                            value = calculated
                             if (value > 65535) {
                                 this.recordError(this.instance.framesize.getPath(), 'Maximum value is 65535')
                                 value = 65535
@@ -86,6 +89,7 @@ export class C37118 extends BaseHeader {
                         }
                         this.instance.framesize.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.framesize, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 idcode: this.fieldUInt('idcode', 4, 2, 'ID Code'),
@@ -125,12 +129,13 @@ export class C37118 extends BaseHeader {
                         const bodyBuffer: Buffer = HexToBuffer(body)
                         if (bodyBuffer.length) this.writeBytes(14, bodyBuffer)
                         const chkOffset: number = 14 + bodyBuffer.length
+                        //Every octet before the CHK (header, FRAMESIZE included, and body) is written by now.
+                        //The CRC does not cover the CHK itself, so a given one is checked as it is.
+                        const chk: Buffer = UInt16ToBuffer(Crc16CcittFalse(this.readBytes(0, chkOffset)))
                         if (!this.isLeftOut(this.instance.chk)) {
                             this.writeBytes(chkOffset, HexToBuffer(this.instance.chk.getValue('')))
-                            return
+                            return this.warnIfGivenDiffers(this.instance.chk, BufferToHex(chk))
                         }
-                        //Every octet before the CHK (header, FRAMESIZE included, and body) is written by now.
-                        const chk: Buffer = UInt16ToBuffer(Crc16CcittFalse(this.readBytes(0, chkOffset)))
                         this.instance.chk.setValue(BufferToHex(chk))
                         this.writeBytes(chkOffset, chk)
                     }

@@ -117,12 +117,12 @@ export class NetFlowV5 extends BaseHeader {
                     },
                     encode: function (this: NetFlowV5): void {
                         //Honor an explicitly-set count (even a lying one — so a malformed capture still
-                        //round-trips byte-for-byte); derive from the record array only when absent (crafting).
-                        let count: number | undefined = this.instance.count.getValue()
-                        if (count === undefined || count === null) {
-                            const records: NetFlowV5Record[] | undefined = this.instance.records.getValue()
-                            count = Array.isArray(records) ? records.length : 0
-                        }
+                        //round-trips byte-for-byte — warned about when it is not the number of records
+                        //written); derive from the record array only when absent (crafting).
+                        const given: boolean = !this.isLeftOut(this.instance.count)
+                        const records: NetFlowV5Record[] | undefined = this.instance.records.getValue()
+                        const calculated: number = Array.isArray(records) ? records.length : 0
+                        let count: number = given ? this.instance.count.getValue(0) : calculated
                         if (count > 65535) {
                             this.recordError(this.instance.count.getPath(), 'Maximum value is 65535')
                             count = 65535
@@ -133,6 +133,7 @@ export class NetFlowV5 extends BaseHeader {
                         }
                         this.instance.count.setValue(count)
                         this.writeBytes(2, UInt16ToBuffer(count))
+                        if (given) this.warnIfGivenDiffers(this.instance.count, calculated > 65535 ? 65535 : calculated)
                     }
                 },
                 sysUptime: this.fieldUInt('sysUptime', 4, 4, 'System Uptime'),
