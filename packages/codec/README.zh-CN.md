@@ -137,7 +137,11 @@ type CodecErrorInfo = {
      字段;以及 encode 总是自行推导的值)。标在对象/数组上时覆盖其全部子孙字段。
    - `autoCalculated: true`——输入缺省该字段时,encode 会自动计算(长度、校验和、计数、偏移,或按下一层
      推断的分发字段);给出的任何值(包括 0)都按原样写入。例如 `ipv4.length`、`ipv4.checksum`、
-     `tcp.hdrLen`、`ipv4.protocol`。
+     `tcp.hdrLen`、`ipv4.protocol`。给出的长度、计数或校验和与 encode 按实际写出的内容算出的值不同时,
+     会在该字段路径上给一条 `warning`,保存前就能看到值已过时
+     (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`)。
+     IPv4 上 UDP 校验和为 0(表示"不校验")不会提示。显式给出的分发字段(`etherType`、`protocol`、`nxt`、
+     `protocolType`)也不提示:与下一层不符的由 `checkConsistency()` 报告。
    - `byteAlignment: N`——encode 会用 0 把该字段补齐到 N 字节的整数倍,例如 `ipv4.options`(4)、
      `tcp.options`(4)。
 
@@ -199,7 +203,10 @@ BIT STRING、1 字节的 CODED-ENUM、不是 8 字节的 TimeStamp——也记�
 IEC 104 的保留位这类字段只在置位时出现(隐藏)。BER 无法严格解析的 GOOSE / SV
 PDU 整体保留为 `raw`(并记一条错误),不再解一半。GOOSE 不按字段解码的 `allData` 项类型(binary-time、bcd、
 mMSString、array 等)保留为 `{dataType: 'Unknown', tag: '<标识字节 hex>', value: '<内容 hex>'}`,Structure
-里嵌套的项也一样,所以能原样写回,也能按 hex 修改。
+里嵌套的项也一样,所以能原样写回,也能按 hex 修改。其 tag 字节按给出的写;tag 不是单个完整的 BER 标识符
+(`0102`、`1f`),或构造类型的 tag 配上不是 BER 元素序列的 value 时,会给一条 warning,因为这一项解不回给出的样子。
+DNS(mDNS、LLMNR、NBNS)名字的线上字节(含压缩指针)保留在隐藏的 `raw` 里,只在它仍表示 `value` 时照写;
+改过的名字按 `value` 不压缩写出。
 
 ### 声明式外壳与命令式内核
 
@@ -234,15 +241,19 @@ ISO-Session 后的 MMS、RTPS、BitTorrent)也会列出——协议头用 `heuri
 (SMB1、SMB2 的 TCP 445 和 139),给出它自己声明在最前面的那个。139 端口上携带 SMB 头的 NetBIOS 会话消息解码为
 `smb1` / `smb2`,和 445 上一样包含那 4 个字节;其他 NBSS PDU 仍是 `nbss`。列出的每一层从零添加后重新打开时都仍是这一层:签名字段
 默认就是协议常量,自由格式的报文默认是一条最小的合法报文(HTTP 请求行、STOMP 的 CONNECT 帧、LLDP 的必选 TLV、
-MPLS 的一个标签项、SSH 的标识行……),按 EtherType 识别的协议在所有带 EtherType 的父层下都能识别
-(802.1Q、HSR、SNAP、GRE、GENEVE)。
+MPLS 的一个标签项、SSH 的标识行、ARP 请求、带一个数据集条目的 GOOSE 报文、带一个 ASDU 的 SV 报文……),
+按 EtherType 识别的协议在所有带 EtherType 的父层下都能识别(802.1Q、HSR、SNAP、GRE、GENEVE)。这样新建的每一层,
+编码没有 warning,解码没有 error。
 
 只承载在一种 IP 版本上的协议——IPv4 上的 ICMP,IPv6 上的 ICMPv6、OSPFv3 和 IPv6 Hop-by-Hop 头——只在对应版本下
 列出(Hop-by-Hop 只在 `ipv6` 的正下方列出)。像 AH 这种本身看不出下面是哪个 IP 版本的层,可以把它下面的各层传进来:
 `allowedNextLayers('ah', {ancestors: ['eth', 'ipv4']})`(`childDiscriminator` 也接受同样的参数);不传时两个
-版本的协议都会列出。`checkConsistency(layers)` 接受解码结果或编码输入,每个问题带 `kind`:`'discriminator'`
-表示上一层的分发字段指向的不是后面这一层,`'carrier'` 表示这一层放在了它不支持的 IP 版本上(例如 IPv4 上的
-OSPFv3),或 Hop-by-Hop 没有紧跟在 IPv6 头后面。
+版本的协议都会列出。Sercos III 的 MST CRC 覆盖它所在帧的 MAC 地址,所以只在以太网、802.1Q、HSR、SNAP 下列出,
+不在 GRE、GENEVE 下列出(在那里仍能解码;编码算不出 CRC,会给提示)。在标签或 SNAP 下,CRC 按帧的目的地址、
+源地址、EtherType 88CD 和报文类型、相位两个字节计算,不含标签:即交换机或 RedBox 去掉标签后报文应带的 CRC。
+Sercos III 规范没有描述带标签的报文,这是本编解码器的取法。`checkConsistency(layers)` 接受解码结果或编码输入,
+每个问题带 `kind`:`'discriminator'` 表示上一层的分发字段指向的不是后面这一层,`'carrier'` 表示这一层放在了它不支持的
+IP 版本上(例如 IPv4 上的 OSPFv3)、Hop-by-Hop 没有紧跟在 IPv6 头后面,或 Sercos III 不在自己的以太网帧内。
 
 ## 内置协议头
 

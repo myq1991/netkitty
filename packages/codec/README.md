@@ -146,7 +146,13 @@ declaration plays four parts at once:
      object/array it covers every descendant.
    - `autoCalculated: true` — encode computes the value (length, checksum, count, offset, or the demux
      field inferred from the next layer) when it is left out; any value given, 0 included, is written
-     as given. E.g. `ipv4.length`, `ipv4.checksum`, `tcp.hdrLen`, `ipv4.protocol`.
+     as given. E.g. `ipv4.length`, `ipv4.checksum`, `tcp.hdrLen`, `ipv4.protocol`. A given length, count
+     or checksum that differs from the value encode calculates for what is actually written gets a
+     `warning` at its path, so a stale value is visible before the frame is saved
+     (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`).
+     A UDP checksum of 0 over IPv4 ("no checksum") is not flagged. A demux field (`etherType`, `protocol`,
+     `nxt`, `protocolType`) given explicitly is not flagged either: `checkConsistency()` reports one that
+     does not route to the next layer.
    - `byteAlignment: N` — encode zero-pads the field to a multiple of N bytes, e.g. `ipv4.options`
      (4) and `tcp.options` (4).
 
@@ -219,7 +225,11 @@ appear, hidden, only when set. A GOOSE or SV
 PDU whose BER cannot be walked strictly is kept as `raw` (with an error) instead of being decoded partway.
 An `allData` item of a type GOOSE does not decode by field (binary-time, bcd, mMSString, array, …) is kept
 as `{dataType: 'Unknown', tag: '<identifier hex>', value: '<content hex>'}`, also inside a Structure, so it
-re-encodes as captured and can be edited as hex.
+re-encodes as captured and can be edited as hex. Its tag octets are written as given; a tag that is not one
+BER identifier (`0102`, `1f`) or a constructed tag whose value is not a series of BER elements is reported
+with a warning, since the item would not decode back as given. A DNS (mDNS, LLMNR, NBNS) name keeps its
+wire bytes, compression pointer included, in a hidden `raw`, which is written while it still stands for
+`value`; an edited name is written from `value`, uncompressed.
 
 ### The declarative shell vs. the imperative core
 
@@ -261,17 +271,24 @@ and 139) is listed with the key it declares first. On 139 a NetBIOS Session Mess
 header decodes as `smb1` / `smb2`, its 4 octets included as over 445; any other NBSS PDU stays `nbss`. Every listed layer re-opens as that layer when added from scratch:
 signature fields default to the protocol constants, and a free-form message defaults to a minimal valid one
 (an HTTP request line, a STOMP CONNECT frame, the LLDP mandatory TLVs, an MPLS label entry, the SSH
-identification line, …), and an EtherType payload matches under every parent that carries an EtherType
-(802.1Q, HSR, SNAP, GRE, GENEVE).
+identification line, an ARP request, a GOOSE message with one dataset entry, an SV message with one
+ASDU, …), and an EtherType payload matches under every parent that carries an EtherType (802.1Q, HSR,
+SNAP, GRE, GENEVE). Built that way, every listed layer encodes with no warning and decodes with no error.
 
 Headers that run over one IP version only — ICMP over IPv4; ICMPv6, OSPFv3 and the IPv6 Hop-by-Hop header
 over IPv6 — are listed only under that version (Hop-by-Hop only directly under `ipv6`). Under a layer that
 does not say which version it rides on, such as AH, pass the layers beneath it:
 `allowedNextLayers('ah', {ancestors: ['eth', 'ipv4']})` (`childDiscriminator` takes the same option);
-without them both versions' children are listed. `checkConsistency(layers)` accepts decoded layers or
-encode input and reports each problem with a `kind`: `'discriminator'` when a parent's demux field does
-not route to the child that follows, `'carrier'` when a child sits on an IP version it does not run over
-(OSPFv3 over IPv4) or Hop-by-Hop does not directly follow the IPv6 header.
+without them both versions' children are listed. Sercos III, whose MST CRC covers the MAC addresses of
+its own frame, is listed under Ethernet, 802.1Q, HSR and SNAP but not under GRE or GENEVE (it still
+decodes there; encode cannot calculate its CRC and says so). Under a tag or SNAP the CRC is calculated
+over the frame's destination and source address, the EtherType 88CD and the telegram type and phase
+octets, leaving the tag out: the CRC the telegram carries once a switch or RedBox removes the tag. The
+Sercos III specification does not describe tagged telegrams, so this is the codec's choice.
+`checkConsistency(layers)` accepts decoded layers or encode input and reports each problem with a `kind`:
+`'discriminator'` when a parent's demux field does not route to the child that follows, `'carrier'` when a
+child sits on an IP version it does not run over (OSPFv3 over IPv4), Hop-by-Hop does not directly follow
+the IPv6 header, or Sercos III is not in an Ethernet frame of its own.
 
 ## Built-in headers
 
