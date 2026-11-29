@@ -109,6 +109,31 @@ export abstract class BaseHeader {
         return this.CODEC_INSTANCE.directlyAfterIP
     }
 
+    /** Whether this header must sit in an Ethernet frame of its own (see the instance field ethernetFrame). */
+    public static get ETHERNET_FRAME(): boolean {
+        return this.CODEC_INSTANCE.ethernetFrame
+    }
+
+    /**
+     * The layers that can sit between an Ethernet header and the payload of the same frame: the 802.1Q
+     * and HSR tags and LLC/SNAP. A tunnel (GRE, GENEVE) starts a payload with no Ethernet header.
+     */
+    public static readonly ETHERNET_TAG_IDS: readonly string[] = ['vlan', 'hsr', 'llc', 'snap']
+
+    /**
+     * Whether a layer placed over `stack` (layer ids, outermost first, the parent last) is in an Ethernet
+     * frame: the parent is Ethernet, or tags of the frame (ETHERNET_TAG_IDS) with Ethernet beneath them.
+     * True when the stack ends before saying otherwise (a parent given without its ancestors).
+     * @param stack
+     */
+    public static IN_ETHERNET_FRAME(stack: string[]): boolean {
+        for (let i: number = stack.length - 1; i >= 0; i--) {
+            if (stack[i] === 'eth') return true
+            if (!BaseHeader.ETHERNET_TAG_IDS.includes(stack[i])) return false
+        }
+        return true
+    }
+
     /** Higher is tried first within a demux bucket and within the heuristic chain; ties keep registration order. */
     public static get MATCH_PRIORITY(): number {
         return this.CODEC_INSTANCE.matchPriority
@@ -215,6 +240,13 @@ export abstract class BaseHeader {
      * header, not AH or an extension header (IPv6 Hop-by-Hop Options, RFC 8200 4.3).
      */
     public readonly directlyAfterIP: boolean = false
+
+    /**
+     * Editor graph and checkConsistency() only: true for a header that is part of its own Ethernet frame,
+     * so it is listed only under Ethernet or a tag of that frame (see IN_ETHERNET_FRAME), not under a
+     * tunnel. Sercos III: its MST CRC covers the frame's MAC addresses.
+     */
+    public readonly ethernetFrame: boolean = false
 
     /**
      * Encode/Decode error info objects

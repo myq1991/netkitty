@@ -5,6 +5,7 @@ import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {Crc32} from '../helper/Crc'
+import {CodecModule} from '../types/CodecModule'
 
 /**
  * Sercos III — the real-time industrial Ethernet of the Sercos automation bus (IEC 61491 / IEC 61158,
@@ -46,13 +47,25 @@ export class SercosIII extends BaseHeader {
     }
 
     /**
-     * The octets the MST CRC32 covers: the 14-byte Ethernet header beneath (destination, source, EtherType)
-     * followed by the Telegram Type and Phase octets. undefined when this layer does not sit directly on
-     * an Ethernet header.
+     * The octets the MST CRC32 covers: the destination and source address, the EtherType 88CD and the
+     * Telegram Type and Phase octets — the first 16 octets of an untagged Sercos III frame (checked
+     * against a captured AT0). Under an 802.1Q or HSR tag or LLC/SNAP of the same frame the addresses come
+     * from its Ethernet header and the EtherType from the 2 octets right before this layer (the tag's or
+     * SNAP's, which selected Sercos III), leaving the tag out: the CRC the telegram carries once a switch
+     * or RedBox removes the tag. The Sercos III specification does not describe tagged telegrams, so this
+     * is a choice, not a rule from it. undefined when this layer is not in an Ethernet frame of its own
+     * (under GRE or GENEVE, or with no Ethernet header beneath).
      */
     #mstCrcCoverage(): Buffer | undefined {
-        if (!this.prevCodecModule || this.prevCodecModule.id !== 'eth' || this.startPos < 14) return undefined
-        return this.packet.subarray(this.startPos - 14, this.startPos + 2)
+        for (let index: number = this.prevCodecModules.length - 1; index >= 0; index--) {
+            const layer: CodecModule = this.prevCodecModules[index]
+            if (layer.id === 'eth') {
+                if (this.startPos < layer.startPos + 14) return undefined
+                return Buffer.concat([this.packet.subarray(layer.startPos, layer.startPos + 12), this.packet.subarray(this.startPos - 2, this.startPos + 2)])
+            }
+            if (!BaseHeader.ETHERNET_TAG_IDS.includes(layer.id)) return undefined
+        }
+        return undefined
     }
 
     static #buildSchema(): ProtocolJSONSchema {
@@ -177,17 +190,15 @@ export class SercosIII extends BaseHeader {
                         this.instance.crc32.setValue(BufferToHex(this.readBytes(2, 4)))
                     },
                     encode: function (this: SercosIII): void {
+                        const covered: Buffer | undefined = this.#mstCrcCoverage()
+                        const crc: Buffer = Buffer.alloc(4)
+                        if (covered) crc.writeUInt32LE(Crc32(covered), 0)
                         if (!this.isLeftOut(this.instance.crc32)) {
                             this.writeBytes(2, HexToBuffer(this.instance.crc32.getValue()))
+                            if (covered) this.warnIfGivenDiffers(this.instance.crc32, BufferToHex(crc))
                             return
                         }
-                        const crc: Buffer = Buffer.alloc(4)
-                        const covered: Buffer | undefined = this.#mstCrcCoverage()
-                        if (covered) {
-                            crc.writeUInt32LE(Crc32(covered), 0)
-                        } else {
-                            this.recordError(this.instance.crc32.getPath(), 'Cannot compute CRC32: no Ethernet header beneath Sercos III')
-                        }
+                        if (!covered) this.recordError(this.instance.crc32.getPath(), 'Cannot compute CRC32: Sercos III is not in an Ethernet frame of its own (its MST CRC covers the frame\'s MAC addresses)')
                         this.instance.crc32.setValue(BufferToHex(crc))
                         this.writeBytes(2, crc)
                     }
@@ -229,6 +240,9 @@ export class SercosIII extends BaseHeader {
     public readonly nickname: string = 'SercosIII'
 
     public readonly matchKeys: string[] = ['ethertype:88cd']
+
+    //Listed only where the MST CRC can be calculated (see #mstCrcCoverage)
+    public readonly ethernetFrame: boolean = true
 
     public match(): boolean {
         //An Ethernet child selected by EtherType 0x88CD (stored as a lowercase 4-hex string). 0x88CD is

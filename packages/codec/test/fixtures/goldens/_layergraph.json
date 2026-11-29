@@ -428,7 +428,6 @@
       "pppoe-sess",
       "ptp",
       "powerlink",
-      "sercos3",
       "fcoe",
       "macsec",
       "wol",
@@ -454,7 +453,6 @@
       "pppoe-sess",
       "ptp",
       "powerlink",
-      "sercos3",
       "fcoe",
       "macsec",
       "wol",
@@ -2277,10 +2275,6 @@
         "field": "protocolType",
         "value": "88ab"
       },
-      "sercos3": {
-        "field": "protocolType",
-        "value": "88cd"
-      },
       "fcoe": {
         "field": "protocolType",
         "value": "8906"
@@ -2368,10 +2362,6 @@
       "powerlink": {
         "field": "protocolType",
         "value": "88ab"
-      },
-      "sercos3": {
-        "field": "protocolType",
-        "value": "88cd"
       },
       "fcoe": {
         "field": "protocolType",

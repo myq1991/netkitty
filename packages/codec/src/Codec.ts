@@ -613,7 +613,9 @@ export class Codec {
      * other one, and a header that must directly follow its IP header (`directlyAfterIP`) is listed only
      * under ipv4 / ipv6. The version is known when the parent is ipv4 / ipv6 or runs over one version
      * itself (ipv6-hopopt), or from `options.ancestors`; under AH with no ancestors given, both
-     * versions' children are listed (checkConsistency() flags a wrong pick).
+     * versions' children are listed (checkConsistency() flags a wrong pick). A header that is part of its
+     * own Ethernet frame (`ethernetFrame`: Sercos III) is listed only under Ethernet or a tag of that
+     * frame (802.1Q, HSR, LLC/SNAP), not under GRE or GENEVE.
      * @param parentLayerId
      * @param options `ancestors`: the ids of the layers beneath the parent, outermost first (e.g.
      *   ['eth', 'ipv4'] for parent 'ah'), so a parent such as AH can be placed over its IP version
@@ -625,6 +627,7 @@ export class Codec {
             const codecModuleConstructor: CodecModuleConstructor | undefined = this.#codecConstructorById.get(next.id)
             if (!codecModuleConstructor) return true
             if (codecModuleConstructor.DIRECTLY_AFTER_IP && !parentIsIP) return false
+            if (codecModuleConstructor.ETHERNET_FRAME && !BaseHeader.IN_ETHERNET_FRAME([...(options.ancestors || []), parentLayerId])) return false
             const ipVersions: number[] = codecModuleConstructor.IP_VERSIONS
             return !ipVersions.length || ipVersion === undefined || ipVersions.includes(ipVersion)
         })
@@ -784,6 +787,9 @@ export class Codec {
             }
             if (!message && codecModuleConstructor.DIRECTLY_AFTER_IP && parent.id !== 'ipv4' && parent.id !== 'ipv6') {
                 message = `'${child.id}' 必须紧跟在 IP 头后面，但前一层是 '${parent.id}'`
+            }
+            if (!message && codecModuleConstructor.ETHERNET_FRAME && !BaseHeader.IN_ETHERNET_FRAME(decoded.slice(0, i).map((layer: CodecEncodeInput): string => layer.id))) {
+                message = `'${child.id}' 必须在以太网帧内（以太网头上，或其中的 802.1Q、HSR、LLC/SNAP 上），但前一层是 '${parent.id}'`
             }
             if (!message) continue
             const producer: DemuxProducer | undefined = this.#producersOf(parent.id).find((demuxProducer: DemuxProducer): boolean => {
