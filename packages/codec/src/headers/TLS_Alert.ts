@@ -200,8 +200,10 @@ export class TLS_Alert extends BaseHeader {
                     this.instance.encryptedAlert.setValue(BufferToHex(this.readBytes(5, Math.min(length, available))))
                 },
                 encode: (): void => {
-                    this.#encrypted = !this.isLeftOut(this.instance.encryptedAlert)
-                    if (this.#encrypted) this.writeBytes(5, HexToBuffer(this.instance.encryptedAlert.getValue()))
+                    //Present, empty included (a record cut right after its header), it stands in for the alert
+                    const encrypted: unknown = this.instance.encryptedAlert.getValue()
+                    this.#encrypted = encrypted !== undefined && encrypted !== null
+                    if (this.#encrypted) this.writeBytes(5, HexToBuffer(String(encrypted)))
                 }
             },
             levelType: {

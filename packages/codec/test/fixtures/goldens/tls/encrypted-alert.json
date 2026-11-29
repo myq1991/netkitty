@@ -27,7 +27,7 @@
       "fragOffset": 0,
       "ttl": 128,
       "protocol": 6,
-      "checksum": 0,
+      "checksum": 15277,
       "sip": "192.168.124.12",
       "dip": "192.168.124.100"
     },
@@ -54,7 +54,7 @@
         "fin": false
       },
       "window": 255,
-      "checksum": 31227,
+      "checksum": 42714,
       "urgPtr": 0
     },
     "errors": []

@@ -580,8 +580,10 @@ export class TLS_Handshake extends BaseHeader {
                     this.instance.encryptedMessage.setValue(BufferToHex(this.readBytes(5, Math.min(this.instance.length.getValue(0), available))))
                 },
                 encode: (): void => {
-                    this.#encrypted = !this.isLeftOut(this.instance.encryptedMessage)
-                    if (this.#encrypted) this.writeBytes(5, HexToBuffer(this.instance.encryptedMessage.getValue()))
+                    //Present, empty included (a record cut right after its header), it stands in for the message
+                    const encrypted: unknown = this.instance.encryptedMessage.getValue()
+                    this.#encrypted = encrypted !== undefined && encrypted !== null
+                    if (this.#encrypted) this.writeBytes(5, HexToBuffer(String(encrypted)))
                 }
             },
             handshakeType: {

@@ -127,7 +127,8 @@ export class ISAKMP extends BaseHeader {
                         this.instance.encryptedPayloads.setValue(end > 28 ? BufferToHex(this.readBytes(28, end - 28)) : '')
                     },
                     encode: function (this: ISAKMP): void {
-                        if (!this.isLeftOut(this.instance.encryptedPayloads)) this.writeBytes(28, HexToBuffer(this.instance.encryptedPayloads.getValue()))
+                        const encrypted: unknown = this.instance.encryptedPayloads.getValue()
+                        if (encrypted !== undefined && encrypted !== null) this.writeBytes(28, HexToBuffer(String(encrypted)))
                     }
                 },
                 payloads: {
@@ -173,7 +174,8 @@ export class ISAKMP extends BaseHeader {
                         this.instance.payloads.setValue(payloads)
                     },
                     encode: function (this: ISAKMP): void {
-                        if (!this.isLeftOut(this.instance.encryptedPayloads)) return
+                        const encrypted: unknown = this.instance.encryptedPayloads.getValue()
+                        if (encrypted !== undefined && encrypted !== null) return
                         const payloads: ISAKMPPayload[] = this.instance.payloads.getValue([])
                         if (!payloads) return
                         let offset: number = 28
