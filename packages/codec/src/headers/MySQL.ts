@@ -48,11 +48,12 @@ export class MySQL extends BaseHeader {
                     },
                     encode: function (this: MySQL): void {
                         //The length counts only the payload that follows the 4-byte packet header.
-                        //Honored when supplied (a crafted message may lie); else derived from the payload.
+                        //Honored when supplied (a crafted message may lie, warned when it differs from the
+                        //payload); else derived from the payload.
                         const provided: number | undefined = this.instance.payloadLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.payload.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.payload.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 0xffffff) {
                             this.recordError(this.instance.payloadLength.getPath(), 'Maximum value is 16777215')
                             value = 0xffffff
@@ -65,6 +66,7 @@ export class MySQL extends BaseHeader {
                         //3-byte little-endian: low byte first. value < 2^24, so value >> 16 is a plain
                         //non-negative byte — no sign issue.
                         this.writeBytes(0, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.payloadLength, calculated)
                     }
                 },
                 sequenceId: this.fieldUInt('sequenceId', 3, 1, 'Sequence ID'),

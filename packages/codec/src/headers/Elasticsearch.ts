@@ -67,11 +67,11 @@ export class Elasticsearch extends BaseHeader {
                         }
                         //Length counts everything after the Length field = requestId(8) + status(1) +
                         //version(4) + body = 13 + body bytes. Honored when supplied (a crafted message
-                        //may lie); else derived from the body.
+                        //may lie, warned when it differs); else derived from the body.
                         const provided: number | undefined = this.instance.messageLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 13 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 13 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.messageLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -82,6 +82,7 @@ export class Elasticsearch extends BaseHeader {
                         }
                         this.instance.messageLength.setValue(value)
                         this.writeBytes(2, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.messageLength, calculated)
                     }
                 },
                 //An 8-byte correlation id (a Java long) matched across a request/response pair; opaque,

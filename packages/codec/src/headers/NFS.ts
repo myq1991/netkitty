@@ -143,9 +143,10 @@ export class NFS extends BaseHeader {
                         if (!this.#isTcp()) return
                         const last: boolean = !!this.instance.lastFragment.getValue(true)
                         const provided: number | undefined = this.instance.fragmentLength.getValue()
-                        if (provided !== undefined && provided !== null) {
+                        const given: boolean = provided !== undefined && provided !== null
+                        if (given) {
                             //Honored verbatim (a crafted frame may lie about the fragment length).
-                            let value: number = provided
+                            let value: number = this.instance.fragmentLength.getValue(0)
                             if (value > 2147483647) {
                                 this.recordError(this.instance.fragmentLength.getPath(), 'Maximum value is 2147483647')
                                 value = 2147483647
@@ -157,16 +158,19 @@ export class NFS extends BaseHeader {
                             this.instance.fragmentLength.setValue(value)
                             this.writeBytes(0, UInt32ToBuffer(((last ? 0x80000000 : 0) + value) >>> 0))
                         } else {
-                            //Derive after the message bytes are written: the fragment length counts exactly
-                            //the RPC message (everything after this 4-byte prefix).
                             this.writeBytes(0, UInt32ToBuffer(last ? 0x80000000 : 0))
-                            this.addPostSelfEncodeHandler((): void => {
-                                const messageLength: number = this.headerLength - 4
-                                const value: number = messageLength > 0 ? messageLength : 0
-                                this.instance.fragmentLength.setValue(value)
-                                this.writeBytes(0, UInt32ToBuffer(((last ? 0x80000000 : 0) + value) >>> 0))
-                            }, 0)
                         }
+                        //Derive after the message bytes are written: the fragment length counts exactly
+                        //the RPC message (everything after this 4-byte prefix). A given one that differs is
+                        //warned; the last-fragment flag is a field of its own, so only the 31 length bits
+                        //are compared and the flag is kept as given.
+                        this.addPostSelfEncodeHandler((): void => {
+                            const messageLength: number = this.headerLength - 4
+                            const value: number = messageLength > 0 ? messageLength : 0
+                            if (given) return this.warnIfGivenDiffers(this.instance.fragmentLength, value)
+                            this.instance.fragmentLength.setValue(value)
+                            this.writeBytes(0, UInt32ToBuffer(((last ? 0x80000000 : 0) + value) >>> 0))
+                        }, 0)
                     }
                 },
                 //==== RPC message (RFC 5531 §9) ====

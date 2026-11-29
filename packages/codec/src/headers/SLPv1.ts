@@ -82,11 +82,12 @@ export class SLPv1 extends BaseHeader {
                     },
                     encode: function (this: SLPv1): void {
                         //Length counts the whole message = 12-byte common header + body. Honored when
-                        //supplied (a crafted message may lie); else derived from the body bytes.
+                        //supplied (a crafted message may lie, warned when it differs); else derived from the
+                        //body bytes.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 12 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 12 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -94,6 +95,7 @@ export class SLPv1 extends BaseHeader {
                         if (value < 0) value = 0
                         this.instance.length.setValue(value)
                         this.writeBytes(2, Buffer.from([(value >> 8) & 0xff, value & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //Flags: bit 0 Overflow, bit 1 Monolingual, bit 2 URL Auth, bit 3 Attr Auth, bit 4 Fresh;

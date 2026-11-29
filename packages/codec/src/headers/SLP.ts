@@ -119,11 +119,12 @@ export class SLP extends BaseHeader {
                     },
                     encode: function (this: SLP): void {
                         //Length counts the whole message = 14-byte common header + Language Tag + body.
-                        //Honored when supplied (a crafted message may lie); else derived from the fields.
+                        //Honored when supplied (a crafted message may lie, warned when it differs); else
+                        //derived from the fields.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 14 + HexToBuffer(this.instance.langTag.getValue('')).length + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 14 + HexToBuffer(this.instance.langTag.getValue('')).length + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 16777215) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 16777215')
                             value = 16777215
@@ -131,6 +132,7 @@ export class SLP extends BaseHeader {
                         if (value < 0) value = 0
                         this.instance.length.setValue(value)
                         this.writeBytes(2, Buffer.from([(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //Flags: bit 0 Overflow, bit 1 Fresh, bit 2 Request-multicast; the remaining 13 bits are
@@ -151,11 +153,12 @@ export class SLP extends BaseHeader {
                     },
                     encode: function (this: SLP): void {
                         //Length of the Language Tag that follows. Honored when supplied (a crafted message
-                        //may lie); else derived from the Language Tag bytes.
+                        //may lie, warned when it differs); else derived from the Language Tag bytes. The tag
+                        //and the body are placed by the tag's own octets, not by this value.
                         const provided: number | undefined = this.instance.langTagLen.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.langTag.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.langTag.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.langTagLen.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -163,6 +166,7 @@ export class SLP extends BaseHeader {
                         if (value < 0) value = 0
                         this.instance.langTagLen.setValue(value)
                         this.writeBytes(12, Buffer.from([(value >> 8) & 0xff, value & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.langTagLen, calculated)
                     }
                 },
                 //The Language Tag (US-ASCII, e.g. "en"), kept verbatim as hex so any tag round-trips

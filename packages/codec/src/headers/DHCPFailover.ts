@@ -48,17 +48,19 @@ export class DHCPFailover extends BaseHeader {
                     },
                     encode: function (this: DHCPFailover): void {
                         //Message Length counts the whole message = 2-byte length + 1-byte type + payload.
-                        //Honored when supplied (a crafted message may lie); else derived from the payload.
+                        //Honored when supplied (a crafted message may lie, warned when it differs); else
+                        //derived from the payload.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 3 + HexToBuffer(this.instance.payload.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 3 + HexToBuffer(this.instance.payload.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(0, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //Default: 11, CONTACT, the keep-alive a failover peer sends (see payload).

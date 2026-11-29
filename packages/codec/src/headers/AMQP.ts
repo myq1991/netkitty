@@ -208,11 +208,14 @@ export class AMQP extends BaseHeader {
                     encode: function (this: AMQP): void {
                         if (this.#isHandshake()) return
                         //Length counts the payload octets between the header and the frame-end marker.
-                        //Honored when supplied (a crafted frame may lie); else derived from the payload.
+                        //Honored when supplied (a crafted frame may lie); else derived from the payload. A
+                        //given length places the frame-end octet (see frameEnd) but not the payload, which is
+                        //always written whole, so a length that differs from the payload's octets is warned:
+                        //the frame end then lands inside the payload or after zero fill.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.payload.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.payload.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -223,6 +226,7 @@ export class AMQP extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(3, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //The frame payload, kept verbatim. Bounded by the length field (payload ends at offset

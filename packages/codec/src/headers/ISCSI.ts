@@ -4,6 +4,8 @@ import {DemuxProducer} from '../types/DemuxProducer'
 import {CodecModule} from '../types/CodecModule'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
+import {BufferToUInt8} from '../helper/BufferToNumber'
+import {UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -25,14 +27,14 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * immediate / final / totalAHSLength / dataSegmentLength / initiatorTaskTag — and every other BHS byte is
  * kept verbatim as bounded opcode-specific hex, together covering all 48 bytes exactly once (no field
  * overlaps another, so reserved bits and opcode-specific fields round-trip untouched). DataSegmentLength
- * is honored when supplied (a crafted PDU may lie), else derived from the actual data segment. The AHS and
- * the (4-byte-padded) data segment follow, each bounded by the on-wire TCP payload (derived from the IP
- * length) so a lying length never reads past the datagram; the data segment's alignment padding is
- * consumed on decode and re-emitted as zeros on encode. This layer consumes exactly one PDU (BHS + AHS +
- * data + pad); trailing bytes — a header/data digest (negotiated, so not modelled) or a pipelined PDU —
- * are left to the codec's recursion / RawData. A well-formed PDU round-trips byte-for-byte; a PDU these
- * fields cannot hold (AHS or data shorter than announced, padding missing or not zero) records an error at
- * the field, so the codec keeps its bytes as raw instead.
+ * and TotalAHSLength are honored when supplied (a crafted PDU may lie), else derived from the actual data
+ * segment and AHS. The AHS and the (4-byte-padded) data segment follow, each bounded by the on-wire TCP
+ * payload (derived from the IP length) so a lying length never reads past the datagram; the data segment's
+ * alignment padding is consumed on decode and re-emitted as zeros on encode. This layer consumes exactly
+ * one PDU (BHS + AHS + data + pad); trailing bytes — a header/data digest (negotiated, so not modelled) or
+ * a pipelined PDU — are left to the codec's recursion / RawData. A well-formed PDU round-trips
+ * byte-for-byte; a PDU these fields cannot hold (AHS or data shorter than announced, padding missing or not
+ * zero) records an error at the field, so the codec keeps its bytes as raw instead.
  */
 export class ISCSI extends BaseHeader {
 
@@ -171,8 +173,36 @@ export class ISCSI extends BaseHeader {
                 },
                 //Bytes 2-3, opcode-specific (e.g. Login Version-max / Version-min), kept verbatim.
                 opcodeSpecific1: this.fieldHex('opcodeSpecific1', 2, 2, 'Opcode-Specific (bytes 2-3)'),
-                //Byte 4: TotalAHSLength, a count of 4-byte AHS words; bounds where the data segment begins.
-                totalAHSLength: this.fieldUInt('totalAHSLength', 4, 1, 'Total AHS Length'),
+                //Byte 4: TotalAHSLength, a count of 4-byte AHS words, padding included (RFC 7143 §11.2); it
+                //places the data segment. Honored when supplied (a crafted PDU may lie, warned when it
+                //differs from the AHS written); else derived from the AHS, so the data segment follows it.
+                totalAHSLength: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Total AHS Length',
+                    minimum: 0,
+                    maximum: 255,
+                    decode: function (this: ISCSI): void {
+                        this.instance.totalAHSLength.setValue(BufferToUInt8(this.readBytes(4, 1)))
+                    },
+                    encode: function (this: ISCSI): void {
+                        const provided: number | undefined = this.instance.totalAHSLength.getValue()
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = Math.ceil(HexToBuffer(this.instance.ahs.getValue('')).length / 4)
+                        let value: number = provided ?? calculated
+                        if (value > 255) {
+                            this.recordError(this.instance.totalAHSLength.getPath(), 'Maximum value is 255')
+                            value = 255
+                        }
+                        if (value < 0) {
+                            this.recordError(this.instance.totalAHSLength.getPath(), 'Minimum value is 0')
+                            value = 0
+                        }
+                        this.instance.totalAHSLength.setValue(value)
+                        this.writeBytes(4, UInt8ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.totalAHSLength, calculated)
+                    }
+                },
                 //Bytes 5-7: DataSegmentLength (24-bit). Honored when supplied (a crafted PDU may lie), else
                 //derived from the actual data segment length.
                 dataSegmentLength: {
@@ -185,10 +215,13 @@ export class ISCSI extends BaseHeader {
                         this.instance.dataSegmentLength.setValue(this.readBits(5, 3, 0, 24))
                     },
                     encode: function (this: ISCSI): void {
+                        //A given length decides whether the data segment's padding is written (see
+                        //dataSegment), never how many data octets are: those are the data segment's own, so a
+                        //given length that differs from them is warned.
                         const provided: number | undefined = this.instance.dataSegmentLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.dataSegment.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.dataSegment.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 16777215) {
                             this.recordError(this.instance.dataSegmentLength.getPath(), 'Maximum value is 16777215')
                             value = 16777215
@@ -199,6 +232,7 @@ export class ISCSI extends BaseHeader {
                         }
                         this.instance.dataSegmentLength.setValue(value)
                         this.writeBits(5, 3, 0, 24, value)
+                        if (given) this.warnIfGivenDiffers(this.instance.dataSegmentLength, calculated)
                     }
                 },
                 //Bytes 8-15: LUN or opcode-specific fields (e.g. Login's ISID + TSIH), kept verbatim.

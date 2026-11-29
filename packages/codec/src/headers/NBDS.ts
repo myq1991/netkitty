@@ -86,17 +86,20 @@ export class NBDS extends BaseHeader {
                         this.instance.dgmLength.setValue(BufferToUInt16(this.readBytes(10, 2)))
                     },
                     encode: function (this: NBDS): void {
+                        //Other types have no Datagram Length on the wire: nothing is written, so nothing to warn.
                         if (!NBDS.#isDirect(this.instance.msgType.getValue(0))) return
+                        //A given length that differs from the body written is warned.
                         const provided: number | undefined = this.instance.dgmLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.dgmLength.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         this.instance.dgmLength.setValue(value)
                         this.writeBytes(10, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.dgmLength, calculated)
                     }
                 },
                 //Direct/Broadcast only: the 2-byte Packet Offset (fragmentation offset within the datagram).

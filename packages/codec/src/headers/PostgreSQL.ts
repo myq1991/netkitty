@@ -147,10 +147,11 @@ export class PostgreSQL extends BaseHeader {
                     },
                     encode: function (this: PostgreSQL): void {
                         const startup: boolean = this.#isStartupEncode()
+                        //A given length that differs from 4 + the body written is warned.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 4 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 4 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -161,6 +162,7 @@ export class PostgreSQL extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(startup ? 0 : 1, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //The message body after the length word, kept verbatim. For a TYPED message the body is at

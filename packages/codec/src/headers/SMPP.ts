@@ -54,11 +54,11 @@ export class SMPP extends BaseHeader {
                     },
                     encode: function (this: SMPP): void {
                         //command_length counts the whole PDU = 16-byte header + body. Honored when
-                        //supplied (a crafted PDU may lie); else derived from the body.
+                        //supplied (a crafted PDU may lie, warned when it differs); else derived from the body.
                         const provided: number | undefined = this.instance.commandLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 16 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 16 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.commandLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -69,6 +69,7 @@ export class SMPP extends BaseHeader {
                         }
                         this.instance.commandLength.setValue(value)
                         this.writeBytes(0, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.commandLength, calculated)
                     }
                 },
                 //The operation code; the 0x80000000 bit marks a response. Kept as an unclamped uint32

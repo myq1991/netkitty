@@ -66,10 +66,11 @@ export class Kafka extends BaseHeader {
                             this.instance.apiVersion.setValue(0)
                             this.instance.payload.setValue('ffff')
                         }
+                        //A given size that differs from 8 + the payload written is warned.
                         const provided: number | undefined = this.instance.messageSize.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 8 + HexToBuffer(this.instance.payload.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 8 + HexToBuffer(this.instance.payload.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.messageSize.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -80,6 +81,7 @@ export class Kafka extends BaseHeader {
                         }
                         this.instance.messageSize.setValue(value)
                         this.writeBytes(0, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.messageSize, calculated)
                     }
                 },
                 apiKey: this.fieldUInt('apiKey', 4, 2, 'API Key'),

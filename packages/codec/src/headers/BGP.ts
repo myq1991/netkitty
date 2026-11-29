@@ -51,11 +51,11 @@ export class BGP extends BaseHeader {
                     },
                     encode: function (this: BGP): void {
                         //Length counts the whole message = 19-byte header + body. Honored when supplied
-                        //(a crafted message may lie); else derived from the body.
+                        //(a crafted message may lie, warned when it differs); else derived from the body.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 19 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 19 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -63,6 +63,7 @@ export class BGP extends BaseHeader {
                         if (value < 19) this.recordError(this.instance.length.getPath(), 'Length should be at least 19')
                         this.instance.length.setValue(value)
                         this.writeBytes(16, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 type: this.fieldUInt('type', 18, 1, 'Type'),

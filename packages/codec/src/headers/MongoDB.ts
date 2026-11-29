@@ -83,10 +83,11 @@ export class MongoDB extends BaseHeader {
                         this.instance.messageLength.setValue((b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0)
                     },
                     encode: function (this: MongoDB): void {
+                        //A given length that differs from the 16-byte header + the body written is warned.
                         const provided: number | undefined = this.instance.messageLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 16 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 16 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.messageLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -97,6 +98,7 @@ export class MongoDB extends BaseHeader {
                         }
                         this.instance.messageLength.setValue(value)
                         this.writeBytes(0, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >>> 24) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.messageLength, calculated)
                     }
                 },
                 requestID: this.#fieldUInt32LE('requestID', 4, 'Request ID'),

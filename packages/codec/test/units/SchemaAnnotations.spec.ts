@@ -18,7 +18,7 @@ import {tsharkAvailable, tsharkFields} from '../lib/Tshark'
  * Each annotation must be exercised by at least one well-formed packet: the fixture corpus plus the
  * CONSTRUCTED packets below, which build the shapes the corpus lacks (TCP-framed Kerberos/NFS, binary
  * SSH/Memcached, RTP CSRC/extension, IGMPv3 query, Teredo authentication, L2TP offset, R-GOOSE init
- * vector, a padded SCTP chunk, S7comm data, populated DNS-family record sections).
+ * vector, a padded SCTP chunk, an iSCSI AHS, S7comm data, populated DNS-family record sections).
  */
 
 const SCHEMAS: {[id: string]: any} = Object.fromEntries(codec.CODEC_SCHEMAS.map((codecSchema: CodecSchema): [string, any] => [codecSchema.id, codecSchema.schema]))
@@ -255,6 +255,15 @@ const CONSTRUCTED: {name: string, build: () => Promise<Buffer>}[] = [
             sctp.chunks = [...sctp.chunks, {type: 0, flags: 3, value: '0000000100000002000300000000aabbcc'}]
             return build(layers)
         }
+    },
+    {
+        //A bidirectional SCSI Command (XDWRITEREAD(10), F/R/W set, Expected Data Transfer Length 512, CmdSN 1,
+        //ExpStatSN 1) with its Expected Bidirectional Read-Data Length AHS (RFC 7143 §11.2.1.2) of 512
+        name: 'iscsi scsi command with additional header segment',
+        build: async (): Promise<Buffer> => build([...await tcpStack(3260), {
+            id: 'iscsi',
+            data: {opcode: 1, final: true, opcodeSpecificFlags: 0x61, initiatorTaskTag: '00000001', opcodeSpecific2: '00000200000000010000000153000000000000000100000000000000', ahs: '0005020000000200'}
+        }])
     },
     {
         name: 's7comm with data',

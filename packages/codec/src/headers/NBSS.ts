@@ -101,11 +101,12 @@ export class NBSS extends BaseHeader {
                     encode: function (this: NBSS): void {
                         //The low 16 bits of the trailer byte count. Honored when supplied (a crafted PDU may
                         //lie); else derived from the actual payload length (its low 16 bits — the E bit lives
-                        //in the verbatim FLAGS byte and is not synthesized here).
+                        //in the verbatim FLAGS byte and is not synthesized here). A given value that differs
+                        //from those low 16 bits is warned.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.payload.getValue('')).length % 0x10000
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.payload.getValue('')).length % 0x10000
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -116,6 +117,7 @@ export class NBSS extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //The PDU payload after the 4-byte header, kept verbatim. Bounded by the 17-bit declared

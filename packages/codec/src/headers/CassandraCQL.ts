@@ -75,11 +75,11 @@ export class CassandraCQL extends BaseHeader {
                     },
                     encode: function (this: CassandraCQL): void {
                         //Length counts only the body that follows the 9-byte header. Honored when supplied
-                        //(a crafted frame may lie); else derived from the body.
+                        //(a crafted frame may lie, warned when it differs from the body); else derived from it.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -90,6 +90,7 @@ export class CassandraCQL extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(5, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //The opcode-specific body after the 9-byte header, kept verbatim. Bounded by the Length

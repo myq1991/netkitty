@@ -58,17 +58,18 @@ export class OpenFlow extends BaseHeader {
                     },
                     encode: function (this: OpenFlow): void {
                         //Length counts the whole message = 8-byte header + body. Honored when supplied
-                        //(a crafted message may lie); else derived from the body.
+                        //(a crafted message may lie, warned when it differs); else derived from the body.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 8 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 8 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //Transaction ID (xid): the sender picks it and the peer echoes it on the matching reply.

@@ -126,10 +126,11 @@ export class SMB1 extends BaseHeader {
                             this.instance.command.setValue(0x72)
                             this.instance.body.setValue('000c00024e54204c4d20302e313200')
                         }
+                        //A given length that differs from the 32-byte header + the body written is warned.
                         const provided: number | undefined = this.instance.streamProtocolLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 32 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 32 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 16777215) {
                             this.recordError(this.instance.streamProtocolLength.getPath(), 'Maximum value is 16777215')
                             value = 16777215
@@ -140,6 +141,7 @@ export class SMB1 extends BaseHeader {
                         }
                         this.instance.streamProtocolLength.setValue(value)
                         this.writeBytes(1, Buffer.from([(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.streamProtocolLength, calculated)
                     }
                 },
                 //The 4-byte Protocol magic — 0xFF 'S' 'M' 'B' (ff534d42). Kept verbatim so a crafted magic

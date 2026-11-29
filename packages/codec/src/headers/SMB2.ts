@@ -128,10 +128,11 @@ export class SMB2 extends BaseHeader {
                             this.instance.command.setValue(0)
                             this.instance.body.setValue('2400010001000000000000000000000000000000000000000000000000000000000000000202')
                         }
+                        //A given length that differs from the 64-byte header + the body written is warned.
                         const provided: number | undefined = this.instance.streamProtocolLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 64 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 64 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 16777215) {
                             this.recordError(this.instance.streamProtocolLength.getPath(), 'Maximum value is 16777215')
                             value = 16777215
@@ -142,6 +143,7 @@ export class SMB2 extends BaseHeader {
                         }
                         this.instance.streamProtocolLength.setValue(value)
                         this.writeBytes(1, Buffer.from([(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.streamProtocolLength, calculated)
                     }
                 },
                 //The 4-byte ProtocolId magic — 0xFE 'S' 'M' 'B' (fe534d42). Kept verbatim so a crafted

@@ -151,11 +151,13 @@ export class Memcached extends BaseHeader {
                         this.instance.totalBodyLength.setValue(this.readBytes(8, 4).readUInt32BE(0))
                     },
                     encode: function (this: Memcached): void {
+                        //The text shape has no such field on the wire: nothing is written, so nothing to warn.
                         if (!this.instance.isBinary.getValue(false)) return
+                        //A given length that differs from the body written is warned.
                         const provided: number | undefined = this.instance.totalBodyLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.totalBodyLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -168,6 +170,7 @@ export class Memcached extends BaseHeader {
                         const buffer: Buffer = Buffer.alloc(4)
                         buffer.writeUInt32BE(value, 0)
                         this.writeBytes(8, buffer)
+                        if (given) this.warnIfGivenDiffers(this.instance.totalBodyLength, calculated)
                     }
                 },
                 opaque: Memcached.#binUInt('opaque', 12, 4, 'Opaque'),

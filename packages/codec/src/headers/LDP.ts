@@ -68,12 +68,12 @@ export class LDP extends BaseHeader {
                     },
                     encode: function (this: LDP): void {
                         //PDU Length counts every octet after the Version + PDU Length fields = LSR ID(4) +
-                        //Label Space(2) + messages. Honored when supplied (a crafted PDU may lie); else
-                        //derived from the messages hex (like BGP's Length).
+                        //Label Space(2) + messages. Honored when supplied (a crafted PDU may lie, warned
+                        //when it differs); else derived from the messages hex (like BGP's Length).
                         const provided: number | undefined = this.instance.pduLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 6 + HexToBuffer(this.instance.messages.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 6 + HexToBuffer(this.instance.messages.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 65535) {
                             this.recordError(this.instance.pduLength.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -84,6 +84,7 @@ export class LDP extends BaseHeader {
                         }
                         this.instance.pduLength.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.pduLength, calculated)
                     }
                 },
                 //The LSR (Label Switch Router) identifier — a 4-byte value carried as an IPv4 address.

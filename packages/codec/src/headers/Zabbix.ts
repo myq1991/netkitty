@@ -89,11 +89,12 @@ export class Zabbix extends BaseHeader {
                     },
                     encode: function (this: Zabbix): void {
                         //Data Length counts only the body that follows the 13-byte header (LITTLE-ENDIAN).
-                        //Honored when supplied (a crafted message may lie); else derived from the body.
+                        //Honored when supplied (a crafted message may lie, warned when it differs from the
+                        //body); else derived from the body.
                         const provided: number | undefined = this.instance.dataLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = provided ?? calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.dataLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -104,6 +105,7 @@ export class Zabbix extends BaseHeader {
                         }
                         this.instance.dataLength.setValue(value)
                         this.writeBytes(5, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >>> 24) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.dataLength, calculated)
                     }
                 },
                 //Reserved (LITTLE-ENDIAN): zero for an uncompressed message, the uncompressed body size
