@@ -838,7 +838,12 @@ export abstract class BaseHeader {
         if (this.errors.some((error: CodecErrorInfo): boolean => error.path === path)) return
         if (this.#inIPv4Fragment()) return
         const shown: string = typeof calculated === 'string' ? calculated.toLowerCase() : String(calculated)
-        this.recordError(path, `${this.#labelAt(path)} ${String(given)} differs from ${shown}, the value encode calculates for what is written; written as given`, 'warning')
+        const label: string = this.#labelAt(path)
+        //A length over TCP larger than what this frame carries is what a PDU continued in the next
+        //segment looks like: say so, since a captured frame shows it unedited
+        const continued: boolean = typeof calculated !== 'string' && Number(given) > Number(calculated) && !/checksum|crc|check/i.test(label)
+            && (this.prevCodecModules || []).some((layer: CodecModule): boolean => layer.id === 'tcp')
+        this.recordError(path, `${label} ${String(given)} differs from ${shown}, the value encode calculates for what is written; written as given${continued ? ' (over TCP, the rest may follow in the next segment)' : ''}`, 'warning')
     }
 
     /**
