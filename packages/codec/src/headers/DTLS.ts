@@ -98,9 +98,9 @@ export class DTLS extends BaseHeader {
                     encode: function (this: DTLS): void {
                         //Honored when supplied (a crafted record may lie); else derived from the Fragment.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.fragment.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.fragment.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -111,6 +111,7 @@ export class DTLS extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(11, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //The record Fragment (the sub-protocol payload), kept verbatim. Bounded by the decoded

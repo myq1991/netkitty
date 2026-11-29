@@ -159,9 +159,9 @@ export class SSH extends BaseHeader {
                         //Honored when supplied (a crafted message may lie); else derived from the data —
                         //packet_length = 1 (padding_length byte) + payload + padding = 1 + data.length.
                         const provided: number | undefined = this.instance.packetLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.data.getValue('')).length + 1
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.data.getValue('')).length + 1
+                        let value: number = given ? provided as number : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.packetLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -174,6 +174,7 @@ export class SSH extends BaseHeader {
                         const buffer: Buffer = Buffer.alloc(4)
                         buffer.writeUInt32BE(value, 0)
                         this.writeBytes(0, buffer)
+                        if (given) this.warnIfGivenDiffers(this.instance.packetLength, calculated)
                     }
                 },
                 paddingLength: {

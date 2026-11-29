@@ -101,9 +101,9 @@ export class TacacsPlus extends BaseHeader {
                         //(a crafted packet may lie); else derived from the body. TACACS+ is big-endian, so
                         //UInt32ToBuffer (BE) is used directly — no hand little-endian assembly.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -114,6 +114,7 @@ export class TacacsPlus extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(8, UInt32ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //The body after the 12-byte header, kept verbatim (usually encrypted). Bounded by the

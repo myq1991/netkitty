@@ -84,9 +84,9 @@ export class Skinny extends BaseHeader {
                         //Data Length and Header Version fields. Honored when supplied (a crafted message
                         //may lie); else derived from the body.
                         const provided: number | undefined = this.instance.dataLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 4 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 4 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.dataLength.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -97,6 +97,7 @@ export class Skinny extends BaseHeader {
                         }
                         this.instance.dataLength.setValue(value)
                         this.writeBytes(0, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >>> 24) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.dataLength, calculated)
                     }
                 },
                 //A reserved field, conventionally 0; some builds carry a header/protocol version here.

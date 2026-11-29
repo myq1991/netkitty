@@ -5,6 +5,7 @@ import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /**
  * One RTPS submessage kept structurally but with its body verbatim. `submessageId` + `flags` +
@@ -49,6 +50,16 @@ export class RTPS extends BaseHeader {
     /** The EndiannessFlag is the low bit of the flags octet: set → little-endian submessage header. */
     static #isLittleEndian(flags: number): boolean {
         return (flags & 0x01) === 0x01
+    }
+
+    /**
+     * A submessage's given field as warnIfGivenDiffers reads it: array items are kept as plain values,
+     * with no field node of their own, so this stands in for one with the value and its path.
+     * @param path
+     * @param value
+     */
+    static #itemField(path: string, value: unknown): FlexibleObject {
+        return {getValue: (): unknown => value, getPath: (): string => path} as unknown as FlexibleObject
     }
 
     static #buildSchema(): ProtocolJSONSchema {
@@ -143,14 +154,15 @@ export class RTPS extends BaseHeader {
                         const submessages: RtpsSubmessage[] | undefined = this.instance.submessages.getValue()
                         if (!submessages) return
                         let offset: number = 20
-                        submessages.forEach((submessage: RtpsSubmessage): void => {
+                        submessages.forEach((submessage: RtpsSubmessage, index: number): void => {
                             const submessageId: number = submessage.submessageId ? submessage.submessageId : 0
                             const flags: number = submessage.flags ? submessage.flags : 0
                             const body: Buffer = HexToBuffer(submessage.body ? submessage.body : '')
                             //Honor an explicitly supplied submessageLength verbatim (a number, including a
                             //legal 0 = "rest of message"); derive from the body length only when absent.
                             const provided: number | undefined = submessage.submessageLength
-                            let submessageLength: number = (provided !== undefined && provided !== null) ? provided : body.length
+                            const given: boolean = provided !== undefined && provided !== null
+                            let submessageLength: number = given ? provided : body.length
                             if (submessageLength > 65535) submessageLength = 65535
                             if (submessageLength < 0) submessageLength = 0
                             this.writeBytes(offset, Buffer.from([submessageId & 0xff, flags & 0xff]))
@@ -159,6 +171,11 @@ export class RTPS extends BaseHeader {
                                 ? Buffer.from([submessageLength & 0xff, (submessageLength >> 8) & 0xff])
                                 : Buffer.from([(submessageLength >> 8) & 0xff, submessageLength & 0xff])
                             this.writeBytes(offset + 2, lengthBytes)
+                            //0 on the last submessage, of any kind but PAD (0x01) and INFO_TS (0x09), says the
+                            //body runs to the end of the message (DDSI-RTPS octetsToNextHeader): it holds for
+                            //any body, not only an empty one.
+                            const toEnd: boolean = submessageLength === 0 && index === submessages.length - 1 && submessageId !== 0x01 && submessageId !== 0x09
+                            if (given && !toEnd) this.warnIfGivenDiffers(RTPS.#itemField(`${this.instance.submessages.getPath(index)}.submessageLength`, provided), body.length)
                             offset += 4
                             if (body.length) {
                                 this.writeBytes(offset, body)

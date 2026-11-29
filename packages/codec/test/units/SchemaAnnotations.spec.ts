@@ -17,8 +17,9 @@ import {tsharkAvailable, tsharkFields} from '../lib/Tshark'
  *  - byteAlignment:  encode pads the field to a multiple of N bytes.
  * Each annotation must be exercised by at least one well-formed packet: the fixture corpus plus the
  * CONSTRUCTED packets below, which build the shapes the corpus lacks (TCP-framed Kerberos/NFS, binary
- * SSH/Memcached, RTP CSRC/extension, IGMPv3 query, Teredo authentication, L2TP offset, R-GOOSE init
- * vector, a padded SCTP chunk, an iSCSI AHS, S7comm data, populated DNS-family record sections).
+ * SSH/Memcached, RTP CSRC/extension, RTCP report block, IGMPv3 query, Teredo authentication, L2TP offset,
+ * R-GOOSE init vector, a padded SCTP chunk, an iSCSI AHS, S7comm data, populated DNS-family record sections,
+ * an RMCP ASF message with data).
  */
 
 const SCHEMAS: {[id: string]: any} = Object.fromEntries(codec.CODEC_SCHEMAS.map((codecSchema: CodecSchema): [string, any] => [codecSchema.id, codecSchema.schema]))
@@ -211,6 +212,15 @@ const CONSTRUCTED: {name: string, build: () => Promise<Buffer>}[] = [
         build: async (): Promise<Buffer> => {
             const layers: Layers = await fixtureLayers('rtp/avp')
             Object.assign(layers[3].data, {csrc: ['11111111', '22222222'], extension: true, extensionHeader: {profile: 1, data: 'aabbccddeeff0011'}})
+            return build(layers)
+        }
+    },
+    {
+        name: 'rtcp sender report with a report block',
+        build: async (): Promise<Buffer> => {
+            const layers: Layers = await fixtureLayers('rtcp/sender-report')
+            //Sender info, then one 24-octet report block: SSRC, loss, highest sequence, jitter, LSR, DLSR.
+            layers[3].data.body += '0a0b0c0d' + '00000000' + '00001234' + '00000010' + '00000000' + '00000000'
             return build(layers)
         }
     },

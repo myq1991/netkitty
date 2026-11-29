@@ -89,9 +89,10 @@ export class OpenVPN extends BaseHeader {
                     encode: function (this: OpenVPN): void {
                         if (!this.#isTcp()) return
                         const provided: number | undefined = this.instance.length.getValue()
-                        if (provided !== undefined && provided !== null) {
+                        const given: boolean = provided !== undefined && provided !== null
+                        if (given) {
                             //Honored verbatim (a crafted frame may lie about the record length).
-                            let value: number = provided
+                            let value: number = provided as number
                             if (value > 65535) {
                                 this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                                 value = 65535
@@ -103,16 +104,17 @@ export class OpenVPN extends BaseHeader {
                             this.instance.length.setValue(value)
                             this.writeBytes(0, UInt16ToBuffer(value))
                         } else {
-                            //Derive after the packet bytes are written: the prefix counts exactly the
-                            //OpenVPN packet (everything after this 2-byte prefix).
                             this.writeBytes(0, UInt16ToBuffer(0))
-                            this.addPostSelfEncodeHandler((): void => {
-                                const packetLength: number = this.headerLength - 2
-                                const value: number = packetLength > 0 ? (packetLength > 65535 ? 65535 : packetLength) : 0
-                                this.instance.length.setValue(value)
-                                this.writeBytes(0, UInt16ToBuffer(value))
-                            }, 0)
                         }
+                        //Derive after the packet bytes are written: the prefix counts exactly the
+                        //OpenVPN packet (everything after this 2-byte prefix).
+                        this.addPostSelfEncodeHandler((): void => {
+                            const packetLength: number = this.headerLength - 2 > 0 ? this.headerLength - 2 : 0
+                            if (given) return this.warnIfGivenDiffers(this.instance.length, packetLength)
+                            const value: number = packetLength > 65535 ? 65535 : packetLength
+                            this.instance.length.setValue(value)
+                            this.writeBytes(0, UInt16ToBuffer(value))
+                        }, 0)
                     }
                 },
                 //==== opcode/key-id octet ====

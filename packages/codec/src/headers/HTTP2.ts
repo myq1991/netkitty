@@ -79,9 +79,9 @@ export class HTTP2 extends BaseHeader {
                     },
                     encode: function (this: HTTP2): void {
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.payload.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.payload.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 16777215) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 16777215')
                             value = 16777215
@@ -92,6 +92,7 @@ export class HTTP2 extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(24, Buffer.from([(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //Frame Type (RFC 7540 §6): 0 DATA, 1 HEADERS, 4 SETTINGS, 6 PING, 8 WINDOW_UPDATE, … Kept

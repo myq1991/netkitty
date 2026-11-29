@@ -6,6 +6,7 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt8, BufferToUInt16, BufferToUInt32} from '../helper/BufferToNumber'
 import {UInt8ToBuffer, UInt16ToBuffer, UInt32ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /**
  * One ISAKMP/IKE generic payload (RFC 7296 §3.2): its own Next Payload pointer, the critical bit + the
@@ -50,6 +51,16 @@ export class ISAKMP extends BaseHeader {
         const length: number = this.instance.length.getValue(0)
         if (length >= 28 && length < available) available = length
         return available < 0 ? 0 : available
+    }
+
+    /**
+     * A payload's given field as warnIfGivenDiffers reads it: array items are kept as plain values, with
+     * no field node of their own, so this stands in for one with the value and its path.
+     * @param path
+     * @param value
+     */
+    static #itemField(path: string, value: unknown): FlexibleObject {
+        return {getValue: (): unknown => value, getPath: (): string => path} as unknown as FlexibleObject
     }
 
     static #buildSchema(): ProtocolJSONSchema {
@@ -97,17 +108,19 @@ export class ISAKMP extends BaseHeader {
                         //Honor an explicitly-set Length (even a decoded malformed one, so it round-trips
                         //byte-for-byte); auto-compute the whole-message length only when absent (crafting).
                         const length: number | undefined = this.instance.length.getValue()
-                        if (length !== undefined && length !== null) {
+                        const given: boolean = length !== undefined && length !== null
+                        if (given) {
                             this.instance.length.setValue(length)
-                            this.writeBytes(24, UInt32ToBuffer(length))
+                            this.writeBytes(24, UInt32ToBuffer(length as number))
                         } else {
                             this.writeBytes(24, UInt32ToBuffer(0))
-                            //After the payload chain has encoded, the header length is the whole message.
-                            this.addPostSelfEncodeHandler((): void => {
-                                this.instance.length.setValue(this.length)
-                                this.writeBytes(24, UInt32ToBuffer(this.length))
-                            }, 1)
                         }
+                        //After the payload chain has encoded, the header length is the whole message.
+                        this.addPostSelfEncodeHandler((): void => {
+                            if (given) return this.warnIfGivenDiffers(this.instance.length, this.length)
+                            this.instance.length.setValue(this.length)
+                            this.writeBytes(24, UInt32ToBuffer(this.length))
+                        }, 1)
                     }
                 },
                 payloads: {
@@ -155,17 +168,19 @@ export class ISAKMP extends BaseHeader {
                         const payloads: ISAKMPPayload[] = this.instance.payloads.getValue([])
                         if (!payloads) return
                         let offset: number = 28
-                        for (const payload of payloads) {
+                        for (let index: number = 0; index < payloads.length; index++) {
+                            const payload: ISAKMPPayload = payloads[index]
                             const body: Buffer = HexToBuffer(payload.body ? payload.body : '')
                             //Honor an explicit Payload Length (byte-perfect for decoded frames), else derive
                             //it from the body (4-byte generic header + body).
-                            const payloadLength: number = (payload.payloadLength !== undefined && payload.payloadLength !== null)
-                                ? payload.payloadLength
-                                : body.length + 4
+                            const given: boolean = payload.payloadLength !== undefined && payload.payloadLength !== null
+                            const calculated: number = body.length + 4
+                            const payloadLength: number = given ? payload.payloadLength : calculated
                             const criticalReserved: number = (payload.critical ? 0x80 : 0) | ((payload.reserved ? payload.reserved : 0) & 0x7f)
                             this.writeBytes(offset, UInt8ToBuffer(payload.nextPayload ? payload.nextPayload : 0))
                             this.writeBytes(offset + 1, UInt8ToBuffer(criticalReserved))
                             this.writeBytes(offset + 2, UInt16ToBuffer(payloadLength))
+                            if (given) this.warnIfGivenDiffers(ISAKMP.#itemField(`${this.instance.payloads.getPath(index)}.payloadLength`, payloadLength), calculated)
                             offset += 4
                             if (body.length) {
                                 this.writeBytes(offset, body)

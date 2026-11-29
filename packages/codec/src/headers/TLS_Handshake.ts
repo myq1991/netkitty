@@ -85,6 +85,23 @@ export class TLS_Handshake extends BaseHeader {
     }
 
     /**
+     * Whether a record of `length` octets ends right after whole handshake messages (a type octet, a
+     * 3-octet length and the body) that follow this layer's message in the encoded packet. A record that
+     * ends inside a message, or past the packet, does not.
+     * @param length
+     */
+    #endsAfterWholeMessages(length: number): boolean {
+        const recordEnd: number = this.startPos + 5 + length
+        if (recordEnd > this.packet.length) return false
+        let offset: number = this.endPos
+        while (offset < recordEnd) {
+            if (offset + 4 > recordEnd) return false
+            offset += 4 + this.packet.readUIntBE(offset + 1, 3)
+        }
+        return offset === recordEnd
+    }
+
+    /**
      * Structurally decode a ClientHello (handshake type 1) body starting at record offset 9.
      * Throws on any bound overrun / trailing bytes so the caller can fall back to raw.
      */
@@ -493,7 +510,16 @@ export class TLS_Handshake extends BaseHeader {
                 },
                 encode: (): void => {
                     if (!this.isLeftOut(this.instance.length)) {
-                        this.writeBytes(3, UInt16ToBuffer(this.instance.length.getValue(0)))
+                        const length: number = this.instance.length.getValue(0)
+                        this.writeBytes(3, UInt16ToBuffer(length))
+                        //A record may carry several handshake messages (RFC 5246 6.2.1, RFC 8446 5.1); the
+                        //ones after this layer's are written by the layers that follow, so the given Length
+                        //is checked once the packet is written, and is no mismatch when the record ends
+                        //right after whole messages.
+                        this.addPostPacketEncodeHandler((): void => {
+                            if (this.#endsAfterWholeMessages(length)) return
+                            this.warnIfGivenDiffers(this.instance.length, this.length - 5)
+                        })
                         return
                     }
                     //The record payload: every octet this layer writes after the 5-octet record header.
@@ -646,7 +672,8 @@ export class TLS_Handshake extends BaseHeader {
             },
             //The handshake message length. A fragment's may exceed the body this record carries (the
             //message continues in later records), so it is written as given; left out, it is the body
-            //this layer writes after the 4-octet handshake header.
+            //this layer writes after the 4-octet handshake header. A given one that differs from that body
+            //is warned about all the same: the record on its own does not hold the message it announces.
             handshakeLength: {
                 type: 'integer',
                 autoCalculated: true,
@@ -658,13 +685,11 @@ export class TLS_Handshake extends BaseHeader {
                 },
                 encode: (): void => {
                     const write: (length: number) => void = (length: number): void => this.writeBytes(6, HexToBuffer(length.toString(16).padStart(6, '0')))
-                    if (!this.isLeftOut(this.instance.handshakeLength)) {
-                        write(this.instance.handshakeLength.getValue(0))
-                        return
-                    }
-                    write(0)
+                    const given: boolean = !this.isLeftOut(this.instance.handshakeLength)
+                    write(given ? this.instance.handshakeLength.getValue(0) : 0)
                     this.addPostSelfEncodeHandler((): void => {
                         let length: number = this.length - 9
+                        if (given) return this.warnIfGivenDiffers(this.instance.handshakeLength, length)
                         if (length > 16777215) {
                             this.recordError(this.instance.handshakeLength.getPath(), 'Maximum value is 16777215')
                             length = 16777215

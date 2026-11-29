@@ -80,11 +80,12 @@ export class CoAP extends BaseHeader {
                     ...this.#bitField('tokenLength', 4, 4, 15, 'Token Length'),
                     autoCalculated: true,
                     encode: function (this: CoAP): void {
+                        let tokenLength: number = HexToBuffer(this.instance.token.getValue('')).length
                         if (!this.isLeftOut(this.instance.tokenLength)) {
                             this.writeBits(0, 1, 4, 4, this.instance.tokenLength.getValue(0))
+                            this.warnIfGivenDiffers(this.instance.tokenLength, tokenLength)
                             return
                         }
-                        let tokenLength: number = HexToBuffer(this.instance.token.getValue('')).length
                         if (tokenLength > 8) this.recordError(this.instance.tokenLength.getPath(), 'A CoAP token is at most 8 octets (RFC 7252 section 3)')
                         if (tokenLength > 15) tokenLength = 15
                         this.instance.tokenLength.setValue(tokenLength)

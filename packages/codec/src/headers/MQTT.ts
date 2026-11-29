@@ -121,13 +121,15 @@ export class MQTT extends BaseHeader {
                         //payload byte length. Re-emitted as a canonical varint — reproduces the wire bytes
                         //for well-formed (minimally encoded) frames.
                         const provided: number | undefined = this.instance.remainingLength.getValue()
-                        const value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.payload.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.payload.getValue('')).length
+                        const value: number = given ? provided as number : calculated
                         this.instance.remainingLength.setValue(value)
                         const varint: Buffer = this.#writeRemainingLength(value)
                         this.#varintLength = varint.length
                         this.writeBytes(1, varint)
+                        //Whatever the varint's size, the payload follows it, so the count is the payload's octets.
+                        if (given) this.warnIfGivenDiffers(this.instance.remainingLength, calculated)
                     }
                 },
                 //Variable Header + Payload, kept verbatim. Starts after the fixed header (offset 1 + the

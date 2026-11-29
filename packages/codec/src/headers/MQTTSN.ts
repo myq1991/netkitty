@@ -83,13 +83,14 @@ export class MQTTSN extends BaseHeader {
                     },
                     encode: function (this: MQTTSN): void {
                         const provided: number | undefined = this.instance.length.getValue()
+                        const given: boolean = provided !== undefined && provided !== null
+                        const bodyLength: number = HexToBuffer(this.instance.body.getValue('')).length
                         let value: number
-                        if (provided !== undefined && provided !== null) {
-                            value = provided
+                        if (given) {
+                            value = provided as number
                         } else {
                             //Derive: whole-message = 1-octet-Length(1) + Message Type(1) + body. If that
                             //overflows the 1-octet form (>255) the escape form adds 2 more Length octets.
-                            const bodyLength: number = HexToBuffer(this.instance.body.getValue('')).length
                             value = 2 + bodyLength
                             if (value > 255) value = 4 + bodyLength
                         }
@@ -107,6 +108,9 @@ export class MQTTSN extends BaseHeader {
                         } else {
                             this.writeBytes(0, UInt8ToBuffer(value))
                         }
+                        //A given Length picks the Length form written, and the message is as long as that
+                        //form plus the Message Type and body: a 3-octet form makes a 252-octet body 256 long.
+                        if (given) this.warnIfGivenDiffers(this.instance.length, MQTTSN.#prefixSizeFor(value) + 1 + bodyLength)
                     }
                 },
                 //Message Type octet (0x00 ADVERTISE, 0x04 CONNECT, 0x05 CONNACK, 0x0C PUBLISH, 0x12

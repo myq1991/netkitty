@@ -59,20 +59,22 @@ export class STUN extends BaseHeader {
                     },
                     encode: function (this: STUN): void {
                         const messageLength: number = this.instance.messageLength.getValue(0)
-                        if (!this.isLeftOut(this.instance.messageLength)) {
+                        const given: boolean = !this.isLeftOut(this.instance.messageLength)
+                        if (given) {
                             this.instance.messageLength.setValue(messageLength)
                             this.writeBytes(2, UInt16ToBuffer(messageLength))
                         } else {
                             this.writeBytes(2, UInt16ToBuffer(0))
                             this.instance.messageLength.setValue(0)
-                            //After every field (attributes included) has encoded, the header length is
-                            //20 + attribute bytes; fill in the real Message Length.
-                            this.addPostSelfEncodeHandler((): void => {
-                                const attributeBytes: number = this.length - 20 < 0 ? 0 : this.length - 20
-                                this.instance.messageLength.setValue(attributeBytes)
-                                this.writeBytes(2, UInt16ToBuffer(attributeBytes))
-                            }, 1)
                         }
+                        //After every field (attributes included) has encoded, the header length is
+                        //20 + attribute bytes; fill in the real Message Length.
+                        this.addPostSelfEncodeHandler((): void => {
+                            const attributeBytes: number = this.length - 20 < 0 ? 0 : this.length - 20
+                            if (given) return this.warnIfGivenDiffers(this.instance.messageLength, attributeBytes)
+                            this.instance.messageLength.setValue(attributeBytes)
+                            this.writeBytes(2, UInt16ToBuffer(attributeBytes))
+                        }, 1)
                     }
                 },
                 //Default 0x2112A442: the fixed Magic Cookie (RFC 5389 §6), and what match() requires.

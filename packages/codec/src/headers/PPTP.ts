@@ -54,9 +54,9 @@ export class PPTP extends BaseHeader {
                         //(length + pduType + magicCookie + controlMessageType + reserved0) + body. Honored
                         //when supplied (a crafted message may lie); else derived from the body.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 12 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 12 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -67,6 +67,7 @@ export class PPTP extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(0, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //The PDU type (RFC 2637 §2.1). 1 = control message; this codec structures control

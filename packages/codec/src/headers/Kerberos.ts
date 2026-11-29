@@ -132,8 +132,9 @@ export class Kerberos extends BaseHeader {
                     encode: function (this: Kerberos): void {
                         if (!(this.prevCodecModule && this.prevCodecModule.id === 'tcp')) return
                         const provided: number | undefined = this.instance.recordLength.getValue()
-                        if (provided !== undefined && provided !== null) {
-                            let value: number = provided
+                        const given: boolean = provided !== undefined && provided !== null
+                        if (given) {
+                            let value: number = provided as number
                             if (value > 4294967295) {
                                 this.recordError(this.instance.recordLength.getPath(), 'Maximum value is 4294967295')
                                 value = 4294967295
@@ -145,16 +146,17 @@ export class Kerberos extends BaseHeader {
                             this.instance.recordLength.setValue(value)
                             this.writeBytes(0, UInt32ToBuffer(value))
                         } else {
-                            //Derive after the message bytes have been written: the record length counts
-                            //exactly the app-tagged message (everything after this 4-byte prefix).
                             this.writeBytes(0, UInt32ToBuffer(0))
-                            this.addPostSelfEncodeHandler((): void => {
-                                const messageLength: number = this.headerLength - 4
-                                const value: number = messageLength > 0 ? messageLength : 0
-                                this.instance.recordLength.setValue(value)
-                                this.writeBytes(0, UInt32ToBuffer(value))
-                            }, 0)
                         }
+                        //Derive after the message bytes have been written: the record length counts
+                        //exactly the app-tagged message (everything after this 4-byte prefix).
+                        this.addPostSelfEncodeHandler((): void => {
+                            const messageLength: number = this.headerLength - 4
+                            const value: number = messageLength > 0 ? messageLength : 0
+                            if (given) return this.warnIfGivenDiffers(this.instance.recordLength, value)
+                            this.instance.recordLength.setValue(value)
+                            this.writeBytes(0, UInt32ToBuffer(value))
+                        }, 0)
                     }
                 },
                 //The message-type application tag (0x6a AS-REQ … 0x7e KRB-ERROR). It is the outer BER tag

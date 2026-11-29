@@ -8,6 +8,12 @@ import {UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
+ * The items a first packet's 5-bit count counts: `calculated` is the count encode writes when it is left
+ * out, and `fits` says whether a given count describes the octets written as well.
+ */
+type RTCPItemCount = {calculated: number, fits: (count: number) => boolean}
+
+/**
  * RTCP — RTP Control Protocol (RFC 3550 §6), the companion control channel to RTP. Rides UDP on
  * dynamically negotiated ports (classically the RTP media port + 1, or multiplexed onto the media port
  * with rtcp-mux, RFC 5761), so there is no fixed well-known port; a small set of common defaults is
@@ -25,7 +31,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * by the Length field — packet-type-specific decoding of SR sender info / report blocks / SDES chunks
  * is a later enrichment), and keeps any further compound packets verbatim as `rest` hex (bounded by
  * the UDP payload). The Length is honored when supplied (a crafted packet may lie) else derived from
- * the body; every field is width-clamped so a decoded value always re-encodes. A well-formed datagram
+ * the body, and so is the SR/RR/SDES/BYE count, from the items the SSRC field and body hold; every
+ * field is width-clamped so a decoded value always re-encodes. A well-formed datagram
  * round-trips byte-for-byte.
  */
 export class RTCP extends BaseHeader {
@@ -34,6 +41,68 @@ export class RTCP extends BaseHeader {
 
     public get SCHEMA(): ProtocolJSONSchema {
         return (RTCP.#schemaCache ??= RTCP.#buildSchema())
+    }
+
+    /**
+     * The items the first packet's count counts, found in the octets it writes after the common header
+     * (the SSRC field and `body`, less the padding a set P bit ends it with: the last octet is the pad
+     * count, RFC 3550 6.4.1). Undefined for the packet types whose count is no count of items.
+     * - SR / RR: 24-octet report blocks, after the SR's 20-octet sender info. Fewer blocks than fit
+     *   leave a profile-specific extension after them (6.4.1), so a smaller count fits as well.
+     * - SDES: chunks, each an SSRC, items and null octets to the next 32-bit boundary (6.5).
+     * - BYE: identifiers, then an optional reason: a length octet, the text and null octets to the next
+     *   32-bit boundary (6.6). Identifiers and a reason look alike, so any count after which what is left
+     *   reads as a reason (or nothing) fits; the calculated one is the smallest such count from 1 (the
+     *   SSRC field), or every whole word when none is.
+     * @param packetType
+     * @param ssrc the SSRC field's octets
+     * @param body
+     * @param padded the P bit
+     */
+    static #itemCount(packetType: number, ssrc: Buffer, body: Buffer, padded: boolean): RTCPItemCount | undefined {
+        const pad: number = padded && body.length ? Math.min(body[body.length - 1], body.length) : 0
+        const end: number = body.length - pad
+        switch (packetType) {
+            case 200:
+            case 201: {
+                const blocks: number = Math.max(0, Math.floor((end - (packetType === 200 ? 20 : 0)) / 24))
+                return {calculated: blocks, fits: (count: number): boolean => count <= blocks}
+            }
+            case 202: {
+                //The SSRC field opens the first chunk; its items start the body (on a 32-bit boundary).
+                let chunks: number = 1
+                let offset: number = 0
+                while (offset < end) {
+                    if (body[offset] !== 0) {
+                        offset += 2 + (offset + 1 < end ? body[offset + 1] : 0)
+                        continue
+                    }
+                    offset = (Math.floor(offset / 4) + 1) * 4
+                    if (offset >= end) break
+                    chunks++
+                    offset += 4
+                }
+                return {calculated: chunks, fits: (count: number): boolean => count === chunks}
+            }
+            case 203: {
+                const octets: Buffer = Buffer.concat([ssrc, body.subarray(0, end)])
+                const fits: (count: number) => boolean = (count: number): boolean => {
+                    if (count * 4 > octets.length) return false
+                    const reason: Buffer = octets.subarray(count * 4)
+                    if (!reason.length) return true
+                    const textEnd: number = 1 + reason[0]
+                    return reason.length === Math.ceil(textEnd / 4) * 4 && reason.subarray(textEnd).every((octet: number): boolean => octet === 0)
+                }
+                let calculated: number = Math.floor(octets.length / 4)
+                for (let count: number = 1; count < calculated; count++) {
+                    if (!fits(count)) continue
+                    calculated = count
+                    break
+                }
+                return {calculated: calculated, fits: fits}
+            }
+        }
+        return undefined
     }
 
     static #buildSchema(): ProtocolJSONSchema {
@@ -82,9 +151,12 @@ export class RTCP extends BaseHeader {
                     }
                 },
                 //5-bit count: Reception Report Count (SR/RR) or Source Count (SDES/BYE), packet-type
-                //dependent. Kept as a plain integer; its per-type semantics are UI enrichment for later.
+                //dependent. Kept as a plain integer. Left out, it is the count of what the first packet
+                //writes for those four types (see #itemCount), and 0 for the others, where it is a subtype
+                //(APP) or feedback message type (RTPFB/PSFB) that nothing written gives away.
                 reportCount: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Report/Source Count',
                     minimum: 0,
                     maximum: 31,
@@ -93,9 +165,25 @@ export class RTCP extends BaseHeader {
                     },
                     encode: function (this: RTCP): void {
                         const node: any = this.instance.reportCount
-                        let value: number = node.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
-                        if (value > 31) value = 31
-                        if (value < 0) value = 0
+                        const count: RTCPItemCount | undefined = RTCP.#itemCount(
+                            this.instance.packetType.getValue(0),
+                            HexToBuffer(this.instance.ssrc.getValue('00000000')),
+                            HexToBuffer(this.instance.body.getValue('')),
+                            !!this.instance.padding.getValue(0)
+                        )
+                        let value: number
+                        if (node.isUndefined() && count) {
+                            value = count.calculated
+                            if (value > 31) {
+                                this.recordError(node.getPath(), 'Maximum value is 31')
+                                value = 31
+                            }
+                        } else {
+                            value = node.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                            if (value > 31) value = 31
+                            if (value < 0) value = 0
+                            if (count && !count.fits(value)) this.warnIfGivenDiffers(node, count.calculated)
+                        }
                         node.setValue(value)
                         this.writeBits(0, 1, 3, 5, value)
                     }
@@ -118,9 +206,9 @@ export class RTCP extends BaseHeader {
                         //packet is the 8-byte header+SSRC plus `body`. Honored when supplied (a crafted
                         //packet may lie); else derived from the body length.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : Math.floor((8 + HexToBuffer(this.instance.body.getValue('')).length) / 4) - 1
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = Math.floor((8 + HexToBuffer(this.instance.body.getValue('')).length) / 4) - 1
+                        let value: number = given ? provided as number : calculated
                         if (value < 0) value = 0
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
@@ -128,6 +216,7 @@ export class RTCP extends BaseHeader {
                         }
                         this.instance.length.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.length, calculated)
                     }
                 },
                 //SSRC of the sender (SR/RR/report-bearing types). Kept verbatim as hex — an identifier the

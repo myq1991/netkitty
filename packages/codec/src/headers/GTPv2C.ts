@@ -128,21 +128,19 @@ export class GTPv2C extends BaseHeader {
                         //Sequence Number, the 1-byte Spare, and all IEs. Honoured when supplied (a crafted
                         //message may lie); else derived from the actual fields.
                         const provided: number | undefined = this.instance.messageLength.getValue()
-                        let value: number
-                        if (provided !== undefined && provided !== null) {
-                            value = provided
-                        } else {
-                            let iesBytes: number = 0
-                            const ies: Gtpv2Ie[] = this.instance.ies.getValue([])
-                            if (ies) for (const ie of ies) iesBytes += 4 + HexToBuffer(ie.value ? ie.value : '').length
-                            value = (this.#teidPresent() ? 4 : 0) + 3 + 1 + iesBytes
-                        }
+                        const given: boolean = provided !== undefined && provided !== null
+                        let iesBytes: number = 0
+                        const ies: Gtpv2Ie[] = this.instance.ies.getValue([])
+                        if (ies) for (const ie of ies) iesBytes += 4 + HexToBuffer(ie.value ? ie.value : '').length
+                        const calculated: number = (this.#teidPresent() ? 4 : 0) + 3 + 1 + iesBytes
+                        let value: number = given ? provided as number : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.messageLength.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         this.instance.messageLength.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.messageLength, calculated)
                     }
                 },
                 //4-byte TEID, present only when the T flag is set. Kept verbatim as hex.

@@ -121,3 +121,42 @@ test('RTCP is strictly port-bucketed and guards Version; junk and truncation sur
     const truncated: CodecDecodeResult[] = await codec.decode(full.subarray(0, full.length - 5))
     assert.ok(truncated.length > 0, 'decoder must always produce at least one layer')
 })
+
+// The RTCP layer decoded back from `data` encoded over UDP/5005, and the warnings encode reports on it.
+async function encodeRTCP(data: object): Promise<{rtcp: any, warnings: string[]}> {
+    const {packet, errors}: CodecEncodeResult = await codec.encode([
+        {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
+        {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2', protocol: 17}},
+        {id: 'udp', data: {srcport: 5005, dstport: 5005}},
+        {id: 'rtcp', data: {version: 2, padding: 0, ssrc: '11223344', ...data}}
+    ])
+    const warnings: string[] = errors.filter((error: any): boolean => error.id === 'rtcp' && error.severity === 'warning').map((error: any): string => `${error.path}: ${error.message}`)
+    return {rtcp: Layer(await codec.decode(packet), 'rtcp').data, warnings: warnings}
+}
+
+const reportBlock: string = '0a0b0c0d' + '00000000' + '00001234' + '00000010' + '00000000' + '00000000'
+
+// Left out, the count is what the first packet carries: SR/RR report blocks (after the SR's sender info,
+// padding not counted), SDES chunks, BYE identifiers ahead of a reason. APP's subtype stays 0.
+test('RTCP derives a left-out count from the report blocks, chunks or identifiers written', async (): Promise<void> => {
+    assert.strictEqual((await encodeRTCP({packetType: 201, body: reportBlock + reportBlock})).rtcp.reportCount, 2, 'RR blocks')
+    assert.strictEqual((await encodeRTCP({packetType: 200, body: '00'.repeat(20) + reportBlock})).rtcp.reportCount, 1, 'SR blocks after the sender info')
+    assert.strictEqual((await encodeRTCP({packetType: 200, padding: 1, body: '00'.repeat(20) + reportBlock + '00000004'})).rtcp.reportCount, 1, 'padding is no block')
+    assert.strictEqual((await encodeRTCP({packetType: 202, body: '0103616263000000' + '55667788' + '01017800'})).rtcp.reportCount, 2, 'SDES chunks')
+    assert.strictEqual((await encodeRTCP({packetType: 203, body: '55667788' + '03627965'})).rtcp.reportCount, 2, 'BYE identifiers, then the reason "bye"')
+    assert.strictEqual((await encodeRTCP({packetType: 203, body: '55667788' + '99aabbcc'})).rtcp.reportCount, 3, 'BYE identifiers only')
+    assert.strictEqual((await encodeRTCP({packetType: 204, body: '6e616d65'})).rtcp.reportCount, 0, 'APP subtype is not derived')
+})
+
+// Given, the count is written as given and warned about only when no reading of the bytes agrees with it:
+// fewer SR/RR blocks leave a profile-specific extension, and a BYE count may leave a reason behind.
+test('RTCP writes a given count as given and warns when the packet cannot hold it', async (): Promise<void> => {
+    const tooMany: {rtcp: any, warnings: string[]} = await encodeRTCP({packetType: 201, reportCount: 3, body: reportBlock + reportBlock})
+    assert.strictEqual(tooMany.rtcp.reportCount, 3, 'written as given')
+    assert.deepStrictEqual(tooMany.warnings, ['reportCount: Report/Source Count 3 differs from 2, the value encode calculates for what is written; written as given'])
+    assert.deepStrictEqual((await encodeRTCP({packetType: 201, reportCount: 1, body: reportBlock + reportBlock})).warnings, [], 'the second block can be an extension')
+    assert.strictEqual((await encodeRTCP({packetType: 202, reportCount: 1, body: '0103616263000000' + '55667788' + '01017800'})).warnings.length, 1, 'SDES chunks miscounted')
+    assert.deepStrictEqual((await encodeRTCP({packetType: 203, reportCount: 2, body: '55667788' + '03627965'})).warnings, [], 'BYE with a reason')
+    assert.strictEqual((await encodeRTCP({packetType: 203, reportCount: 2, body: '55667788' + '99aabbcc'})).warnings.length, 1, 'what is left is no reason')
+    assert.deepStrictEqual((await encodeRTCP({packetType: 204, reportCount: 5, body: '6e616d65'})).warnings, [], 'APP subtype is no count')
+})

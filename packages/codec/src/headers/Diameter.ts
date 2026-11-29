@@ -6,6 +6,7 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt8, BufferToUInt32} from '../helper/BufferToNumber'
 import {UInt8ToBuffer, UInt32ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {FlexibleObject} from '../lib/FlexibleObject'
 
 /** One Diameter AVP. `length` is the on-wire AVP Length (header + data, NOT padding); `padding` is the
  *  verbatim 4-byte-alignment pad kept so the message round-trips byte-for-byte; `vendorId` is present
@@ -61,6 +62,16 @@ export class Diameter extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
+    /**
+     * An AVP's given field as warnIfGivenDiffers reads it: array items are kept as plain values, with no
+     * field node of their own, so this stands in for one with the value and its path.
+     * @param path
+     * @param value
+     */
+    static #itemField(path: string, value: unknown): FlexibleObject {
+        return {getValue: (): unknown => value, getPath: (): string => path} as unknown as FlexibleObject
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -83,16 +94,18 @@ export class Diameter extends BaseHeader {
                         //The Message Length counts the whole message — the 20-byte header plus every padded
                         //AVP — which is exactly this header's final length after the AVPs have encoded.
                         const messageLength: number | undefined = this.instance.messageLength.getValue()
-                        if (messageLength !== undefined && messageLength !== null) {
+                        const given: boolean = messageLength !== undefined && messageLength !== null
+                        if (given) {
                             this.instance.messageLength.setValue(messageLength)
-                            this.writeBytes(1, Diameter.#uint24ToBuffer(messageLength))
+                            this.writeBytes(1, Diameter.#uint24ToBuffer(messageLength as number))
                         } else {
                             this.writeBytes(1, Diameter.#uint24ToBuffer(0))
-                            this.addPostSelfEncodeHandler((): void => {
-                                this.instance.messageLength.setValue(this.length)
-                                this.writeBytes(1, Diameter.#uint24ToBuffer(this.length))
-                            }, 1)
                         }
+                        this.addPostSelfEncodeHandler((): void => {
+                            if (given) return this.warnIfGivenDiffers(this.instance.messageLength, this.length)
+                            this.instance.messageLength.setValue(this.length)
+                            this.writeBytes(1, Diameter.#uint24ToBuffer(this.length))
+                        }, 1)
                     }
                 },
                 commandFlags: this.fieldUInt('commandFlags', 4, 1, 'Command Flags'),
@@ -179,7 +192,9 @@ export class Diameter extends BaseHeader {
                         const avps: DiameterAVP[] = this.instance.avps.getValue([])
                         if (!avps) return
                         let offset: number = 20
-                        for (const avp of avps) {
+                        for (let index: number = 0; index < avps.length; index++) {
+                            const avp: DiameterAVP = avps[index]
+                            const path: string = this.instance.avps.getPath(index)
                             const flags: number = avp.flags ? avp.flags : 0
                             const hasVendor: boolean = (flags & 0x80) !== 0
                             const headerSize: number = hasVendor ? 12 : 8
@@ -187,12 +202,13 @@ export class Diameter extends BaseHeader {
                             //Honor an explicit AVP Length (a crafted AVP may lie / a decoded one carries its
                             //on-wire value); else derive it from the header size + data. For a decoded AVP
                             //these agree exactly, so the walk advances identically to decode.
-                            const avpLength: number = (avp.length !== undefined && avp.length !== null)
-                                ? avp.length
-                                : headerSize + data.length
+                            const lengthGiven: boolean = avp.length !== undefined && avp.length !== null
+                            const calculatedLength: number = headerSize + data.length
+                            const avpLength: number = lengthGiven ? avp.length : calculatedLength
                             this.writeBytes(offset, UInt32ToBuffer(avp.code ? avp.code : 0))
                             this.writeBytes(offset + 4, UInt8ToBuffer(flags))
                             this.writeBytes(offset + 5, Diameter.#uint24ToBuffer(avpLength))
+                            if (lengthGiven) this.warnIfGivenDiffers(Diameter.#itemField(`${path}.length`, avpLength), calculatedLength)
                             let dataOffset: number = offset + 8
                             if (hasVendor) {
                                 this.writeBytes(offset + 8, UInt32ToBuffer(avp.vendorId ? avp.vendorId : 0))
@@ -200,10 +216,17 @@ export class Diameter extends BaseHeader {
                             }
                             if (data.length) this.writeBytes(dataOffset, data)
                             //Padding is kept verbatim so a non-zero/truncated pad round-trips; when absent
-                            //(crafting) it is derived as zero bytes to the next 4-byte boundary.
-                            const padding: Buffer = (avp.padding !== undefined && avp.padding !== null)
+                            //(crafting) it is derived as zero bytes to the next 4-byte boundary. That boundary
+                            //follows the AVP Length written, which is also where the padding goes.
+                            const paddingGiven: boolean = avp.padding !== undefined && avp.padding !== null
+                            const paddingLength: number = (4 - (avpLength % 4)) % 4
+                            const padding: Buffer = paddingGiven
                                 ? HexToBuffer(avp.padding)
-                                : Buffer.alloc((4 - (avpLength % 4)) % 4, 0)
+                                : Buffer.alloc(paddingLength, 0)
+                            //A given pad is compared by its length only: the AVP Length decides how many pad
+                            //octets there are, not what they hold, so non-zero ones of the right length are fine.
+                            const octets: (count: number) => string = (count: number): string => count === 1 ? '1 octet' : `${count} octets`
+                            if (paddingGiven) this.warnIfGivenDiffers(Diameter.#itemField(`${path}.padding`, octets(padding.length)), octets(paddingLength))
                             if (padding.length) this.writeBytes(offset + avpLength, padding)
                             offset += avpLength + padding.length
                         }

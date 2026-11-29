@@ -80,9 +80,9 @@ export class EAPOL extends BaseHeader {
                         //Body Length counts only the body that follows the 4-byte header. Honored when
                         //supplied (a crafted frame may lie); else derived from the body byte count.
                         const provided: number | undefined = this.instance.bodyLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.bodyLength.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -93,6 +93,7 @@ export class EAPOL extends BaseHeader {
                         }
                         this.instance.bodyLength.setValue(value)
                         this.writeBytes(2, Buffer.from([(value >> 8) & 0xff, value & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.bodyLength, calculated)
                     }
                 },
                 //The type-specific body (EAP message / EAPOL-Key descriptor / …), kept verbatim. Bounded

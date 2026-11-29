@@ -127,14 +127,12 @@ export class TLS_Heartbeat extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    if (!this.isLeftOut(this.instance.length)) {
-                        this.writeBytes(3, UInt16ToBuffer(this.instance.length.getValue(0)))
-                        return
-                    }
+                    const given: boolean = !this.isLeftOut(this.instance.length)
+                    this.writeBytes(3, UInt16ToBuffer(given ? this.instance.length.getValue(0) : 0))
                     //The record payload: every octet this layer writes after the 5-octet record header.
-                    this.writeBytes(3, UInt16ToBuffer(0))
                     this.addPostSelfEncodeHandler((): void => {
                         let length: number = this.length - 5
+                        if (given) return this.warnIfGivenDiffers(this.instance.length, length)
                         if (length > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             length = 65535
@@ -197,11 +195,13 @@ export class TLS_Heartbeat extends BaseHeader {
                 },
                 encode: (): void => {
                     //Computed right here, not after the layer: padding is placed after payloadLength octets.
+                    const calculated: number = HexToBuffer(this.instance.payloadMessage.getValue('')).length
                     let payloadLength: number
                     if (!this.isLeftOut(this.instance.payloadLength)) {
                         payloadLength = this.instance.payloadLength.getValue(0)
+                        this.warnIfGivenDiffers(this.instance.payloadLength, calculated)
                     } else {
-                        payloadLength = HexToBuffer(this.instance.payloadMessage.getValue('')).length
+                        payloadLength = calculated
                         if (payloadLength > 65535) {
                             this.recordError(this.instance.payloadLength.getPath(), 'Maximum value is 65535')
                             payloadLength = 65535

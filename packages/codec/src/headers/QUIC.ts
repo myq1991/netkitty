@@ -140,13 +140,14 @@ export class QUIC extends BaseHeader {
                     },
                     encode: function (this: QUIC): void {
                         const provided: number | undefined = this.instance.dcidLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.dcid.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.dcid.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 255) value = 255
                         if (value < 0) value = 0
                         this.instance.dcidLength.setValue(value)
                         this.writeBytes(5, UInt8ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.dcidLength, calculated)
                     }
                 },
                 //Destination Connection ID, kept verbatim. Bounded by DCID Len and the UDP payload.
@@ -175,13 +176,14 @@ export class QUIC extends BaseHeader {
                     },
                     encode: function (this: QUIC): void {
                         const provided: number | undefined = this.instance.scidLength.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : HexToBuffer(this.instance.scid.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = HexToBuffer(this.instance.scid.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 255) value = 255
                         if (value < 0) value = 0
                         this.instance.scidLength.setValue(value)
                         this.writeBytes(this.#scidLengthOffset(), UInt8ToBuffer(value))
+                        if (given) this.warnIfGivenDiffers(this.instance.scidLength, calculated)
                     }
                 },
                 //Source Connection ID, kept verbatim. Offset is dynamic (after the SCID Length octet).

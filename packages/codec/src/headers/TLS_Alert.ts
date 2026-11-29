@@ -164,14 +164,12 @@ export class TLS_Alert extends BaseHeader {
                     this.instance.length.setValue(BufferToUInt16(this.readBytes(3, 2)))
                 },
                 encode: (): void => {
-                    if (!this.isLeftOut(this.instance.length)) {
-                        this.writeBytes(3, UInt16ToBuffer(this.instance.length.getValue(0)))
-                        return
-                    }
+                    const given: boolean = !this.isLeftOut(this.instance.length)
+                    this.writeBytes(3, UInt16ToBuffer(given ? this.instance.length.getValue(0) : 0))
                     //The record payload: every octet this layer writes after the 5-octet record header.
-                    this.writeBytes(3, UInt16ToBuffer(0))
                     this.addPostSelfEncodeHandler((): void => {
                         let length: number = this.length - 5
+                        if (given) return this.warnIfGivenDiffers(this.instance.length, length)
                         if (length > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             length = 65535

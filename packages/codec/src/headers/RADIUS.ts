@@ -61,17 +61,19 @@ export class RADIUS extends BaseHeader {
                         //Honor an explicitly-set Length (even 0 — so a decoded malformed Length=0 still
                         //round-trips byte-for-byte); auto-compute only when the field is absent (crafting).
                         const length: number | undefined = this.instance.length.getValue()
-                        if (length !== undefined && length !== null) {
+                        const given: boolean = length !== undefined && length !== null
+                        if (given) {
                             this.instance.length.setValue(length)
-                            this.writeBytes(2, UInt16ToBuffer(length))
+                            this.writeBytes(2, UInt16ToBuffer(length as number))
                         } else {
                             this.writeBytes(2, UInt16ToBuffer(0))
-                            //After the attributes have encoded, the header length is the whole message.
-                            this.addPostSelfEncodeHandler((): void => {
-                                this.instance.length.setValue(this.length)
-                                this.writeBytes(2, UInt16ToBuffer(this.length))
-                            }, 1)
                         }
+                        //After the attributes have encoded, the header length is the whole message.
+                        this.addPostSelfEncodeHandler((): void => {
+                            if (given) return this.warnIfGivenDiffers(this.instance.length, this.length)
+                            this.instance.length.setValue(this.length)
+                            this.writeBytes(2, UInt16ToBuffer(this.length))
+                        }, 1)
                     }
                 },
                 authenticator: this.fieldHex('authenticator', 4, 16, 'Authenticator'),

@@ -117,10 +117,11 @@ export class RTP extends BaseHeader {
                     },
                     encode: function (this: RTP): void {
                         const provided: number | undefined = this.instance.csrcCount.getValue()
+                        const given: boolean = provided !== undefined && provided !== null
                         const csrc: unknown = this.instance.csrc.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : (Array.isArray(csrc) ? csrc.length : 0)
+                        //Every CSRC listed is written (by `body`), so the count is the list's length.
+                        const calculated: number = Array.isArray(csrc) ? csrc.length : 0
+                        let value: number = given ? provided as number : calculated
                         if (value > 15) {
                             this.recordError(this.instance.csrcCount.getPath(), 'Maximum value is 15')
                             value = 15
@@ -128,6 +129,7 @@ export class RTP extends BaseHeader {
                         if (value < 0) value = 0
                         this.instance.csrcCount.setValue(value)
                         this.writeBits(0, 1, 4, 4, value)
+                        if (given) this.warnIfGivenDiffers(this.instance.csrcCount, calculated)
                     }
                 },
                 //Byte 1 (MSB first): Marker(0) Payload Type(1-7).
@@ -239,15 +241,16 @@ export class RTP extends BaseHeader {
                             //Length honored when supplied (a crafted packet may lie), else derived from
                             //the data byte length (in 32-bit words).
                             const providedLength: number | undefined = this.instance.extensionHeader.length.getValue()
-                            let words: number = (providedLength !== undefined && providedLength !== null)
-                                ? providedLength
-                                : Math.ceil(dataBuffer.length / 4)
+                            const lengthGiven: boolean = providedLength !== undefined && providedLength !== null
+                            const calculatedWords: number = Math.ceil(dataBuffer.length / 4)
+                            let words: number = lengthGiven ? providedLength as number : calculatedWords
                             if (words > 65535) words = 65535
                             if (words < 0) words = 0
                             this.instance.extensionHeader.profile.setValue(profile)
                             this.instance.extensionHeader.length.setValue(words)
                             this.writeBytes(offset, UInt16ToBuffer(profile))
                             this.writeBytes(offset + 2, UInt16ToBuffer(words))
+                            if (lengthGiven) this.warnIfGivenDiffers(this.instance.extensionHeader.length, calculatedWords)
                             offset += 4
                             if (dataBuffer.length) {
                                 this.writeBytes(offset, dataBuffer)
