@@ -217,6 +217,11 @@ export class Memcached extends BaseHeader {
                         if (!this.instance.isBinary.getValue(false)) return
                         const body: string = this.instance.body.getValue('')
                         if (body) this.writeBytes(24, HexToBuffer(body))
+                        //The body is extras, key and value in a row, kept as one hex value, so the extras and
+                        //key lengths cannot be calculated from it; they can still claim more than it holds
+                        const octets: number = HexToBuffer(body).length
+                        const claimed: number = this.instance.extrasLength.getValue(0) + this.instance.keyLength.getValue(0)
+                        if (claimed > octets) this.recordError(this.instance.keyLength.getPath(), `Extras Length ${this.instance.extrasLength.getValue(0)} and Key Length ${this.instance.keyLength.getValue(0)} take ${claimed} octets, more than the ${octets} of the body written`, 'warning')
                     }
                 },
                 //Display-only text metadata: the leading token of the text payload (populated by the

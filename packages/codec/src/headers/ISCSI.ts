@@ -38,6 +38,9 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  */
 export class ISCSI extends BaseHeader {
 
+    //TotalAHSLength was left out and calculated, so the AHS is padded to the words it counts
+    #ahsLengthCalculated: boolean = false
+
     static #schemaCache: ProtocolJSONSchema | undefined
 
     public get SCHEMA(): ProtocolJSONSchema {
@@ -198,6 +201,7 @@ export class ISCSI extends BaseHeader {
                             this.recordError(this.instance.totalAHSLength.getPath(), 'Minimum value is 0')
                             value = 0
                         }
+                        this.#ahsLengthCalculated = !given
                         this.instance.totalAHSLength.setValue(value)
                         this.writeBytes(4, UInt8ToBuffer(value))
                         if (given) this.warnIfGivenDiffers(this.instance.totalAHSLength, calculated)
@@ -260,8 +264,12 @@ export class ISCSI extends BaseHeader {
                     },
                     encode: function (this: ISCSI): void {
                         if (this.instance.ahs.isUndefined()) return
-                        const ahs: string = this.instance.ahs.getValue('')
-                        if (ahs) this.writeBytes(48, HexToBuffer(ahs))
+                        const ahs: Buffer = HexToBuffer(this.instance.ahs.getValue(''))
+                        if (!ahs.length) return
+                        //With TotalAHSLength left out, the AHS is padded with zeros to the 4-octet words it
+                        //counts; a given one keeps the AHS as given (a capture cut inside it re-encodes as cut)
+                        const padded: boolean = this.#ahsLengthCalculated && ahs.length % 4 !== 0
+                        this.writeBytes(48, padded ? Buffer.concat([ahs, Buffer.alloc(4 - ahs.length % 4)]) : ahs)
                     }
                 },
                 //==== Data segment (RFC 7143 §11.5), kept verbatim ====
