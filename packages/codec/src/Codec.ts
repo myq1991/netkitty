@@ -597,11 +597,15 @@ export class Codec {
         })
         //Collect each layer's errors only now, so those recorded by packet-level post handlers (which
         //run after every layer is encoded) are reported too; layer order is preserved. Each names its
-        //layer by input index: reports holds one entry per input, in order.
+        //layer by input index: reports holds one entry per input, in order. The entries are this
+        //encode's own (its modules are not reused), so the index goes on them in place.
         const errors: CodecErrorInfo[] = []
         reports.forEach((report: CodecModule | CodecErrorInfo, layerIndex: number): void => {
-            if (Array.isArray((report as CodecModule).errors)) (report as CodecModule).errors.forEach((errorInfo: CodecErrorInfo): number => errors.push({...errorInfo, layerIndex: layerIndex}))
-            else errors.push({...(report as CodecErrorInfo), layerIndex: layerIndex})
+            const layerErrors: CodecErrorInfo[] = Array.isArray((report as CodecModule).errors) ? (report as CodecModule).errors : [report as CodecErrorInfo]
+            for (const errorInfo of layerErrors) {
+                errorInfo.layerIndex = layerIndex
+                errors.push(errorInfo)
+            }
         })
         return {
             packet: codecData.packetLength === undefined ? codecData.packet : codecData.packet.subarray(0, codecData.packetLength),
