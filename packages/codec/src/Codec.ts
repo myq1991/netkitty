@@ -484,7 +484,9 @@ export class Codec {
             const postDecodeHandlers: PostHandlerItem[] = ProcessPacketDecodePostHandlers(codecData.postHandlers)
             let postDecodeHandler: PostHandlerItem | undefined = postDecodeHandlers.shift()
             while (postDecodeHandler) {
-                await postDecodeHandler.handler()
+                //Only a handler that returns a Promise is awaited: most are synchronous
+                const handled: void | Promise<void> = postDecodeHandler.handler()
+                if (handled && typeof (handled as {then?: unknown}).then === 'function') await handled
                 postDecodeHandler = postDecodeHandlers.shift()
             }
             const suspect: boolean = codecModules.some((codecModule: CodecModule): boolean => codecModule.readPastEnd || codecModule.errors.some((error: CodecErrorInfo): boolean => error.severity === undefined || error.severity === 'error'))
@@ -567,7 +569,9 @@ export class Codec {
         const postEncodeHandlers: PostHandlerItem[] = ProcessPacketEncodePostHandlers(codecData.postHandlers)
         let postEncodeHandler: PostHandlerItem | undefined = postEncodeHandlers.shift()
         while (postEncodeHandler) {
-            await postEncodeHandler.handler()
+            //Only a handler that returns a Promise is awaited: most are synchronous
+            const handled: void | Promise<void> = postEncodeHandler.handler()
+            if (handled && typeof (handled as {then?: unknown}).then === 'function') await handled
             postEncodeHandler = postEncodeHandlers.shift()
         }
         //Trailer layers are written only now, once every packet-level post handler has run, so no

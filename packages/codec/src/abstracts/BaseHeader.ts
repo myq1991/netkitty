@@ -867,11 +867,12 @@ export abstract class BaseHeader {
     protected withOctetsZeroed<T>(offset: number, length: number, calculate: () => T): T {
         //Only the octets the layer has: zeroing past its end would make it longer
         const kept: Buffer = Buffer.from(this.readBytes(offset, length, true))
-        this.writeBytes(offset, Buffer.alloc(kept.length))
+        const at: number = this.getPacketOffset(offset)
+        this.codecData.packet.fill(0, at, at + kept.length)
         try {
             return calculate()
         } finally {
-            this.writeBytes(offset, kept)
+            kept.copy(this.codecData.packet, at)
         }
     }
 
@@ -941,6 +942,15 @@ export abstract class BaseHeader {
     protected ipPseudoHeader(protocol: number, upperLayerLength: number): Buffer | undefined {
         const ip: CodecModule | undefined = this.nearestIPModule()
         if (!ip) return undefined
+        //The addresses as the IP header carries them (written by now, on encode as on decode): no
+        //re-parsing of the address strings for every checksum
+        const addresses: Buffer | undefined = ip.endPos - ip.startPos >= (ip.id === 'ipv4' ? 20 : 40)
+            ? ip.packet.subarray(ip.startPos + (ip.id === 'ipv4' ? 12 : 8), ip.startPos + (ip.id === 'ipv4' ? 20 : 40))
+            : undefined
+        if (addresses) {
+            if (ip.id === 'ipv4') return Buffer.concat([addresses, UInt8ToBuffer(0), UInt8ToBuffer(protocol), UInt16ToBuffer(upperLayerLength)])
+            return Buffer.concat([addresses, UInt32ToBuffer(upperLayerLength), Buffer.alloc(3, 0), UInt8ToBuffer(protocol)])
+        }
         const sourceIp: unknown = ip.instance.sip.getValue()
         const destinationIp: unknown = ip.instance.dip.getValue()
         if (typeof sourceIp !== 'string' || typeof destinationIp !== 'string') return undefined
@@ -1139,7 +1149,9 @@ export abstract class BaseHeader {
         let postDecodeHandler: PostHandlerItem | undefined = postSelfDecodeHandlers.shift()
         while (postDecodeHandler) {
             try {
-                await postDecodeHandler.handler()
+                //Only a handler that returns a Promise is awaited: most are synchronous
+                const handled: void | Promise<void> = postDecodeHandler.handler()
+                if (handled && typeof (handled as {then?: unknown}).then === 'function') await handled
             } catch (e) {
                 this.recordError('', `Decode error: ${(e as Error).message}`)
             }
@@ -1175,7 +1187,9 @@ export abstract class BaseHeader {
         let postEncodeHandler: PostHandlerItem | undefined = postSelfEncodeHandlers.shift()
         while (postEncodeHandler) {
             try {
-                await postEncodeHandler.handler()
+                //Only a handler that returns a Promise is awaited: most are synchronous
+                const handled: void | Promise<void> = postEncodeHandler.handler()
+                if (handled && typeof (handled as {then?: unknown}).then === 'function') await handled
             } catch (e) {
                 this.recordError('', `Encode error: ${(e as Error).message}`)
             }
