@@ -92,7 +92,8 @@ export class RMCP extends BaseHeader {
                         type: {type: 'integer', label: 'Message Type', minimum: 0, maximum: 255},
                         tag: {type: 'integer', label: 'Message Tag', minimum: 0, maximum: 255},
                         reserved: {type: 'string', label: 'Reserved', contentEncoding: StringContentEncodingEnum.HEX},
-                        dataLength: {type: 'integer', label: 'Data Length', minimum: 0, maximum: 255},
+                        //The octets of data: left out, those written; given, written as given
+                        dataLength: {type: 'integer', label: 'Data Length', autoCalculated: true, minimum: 0, maximum: 255},
                         data: {type: 'string', label: 'Data', contentEncoding: StringContentEncodingEnum.HEX}
                     },
                     decode: function (this: RMCP): void {
@@ -129,8 +130,14 @@ export class RMCP extends BaseHeader {
                         this.writeBytes(8, UInt8ToBuffer(this.instance.asf.type.getValue(0)))
                         this.writeBytes(9, UInt8ToBuffer(this.instance.asf.tag.getValue(0)))
                         this.writeBytes(10, HexToBuffer(this.instance.asf.reserved.getValue('00')))
-                        this.writeBytes(11, UInt8ToBuffer(this.instance.asf.dataLength.getValue(0)))
                         const data: string = this.instance.asf.data.getValue('')
+                        const octets: number = HexToBuffer(data).length
+                        const given: boolean = !this.isLeftOut(this.instance.asf.dataLength)
+                        if (!given && octets > 255) this.recordError(this.instance.asf.dataLength.getPath(), 'Maximum value is 255')
+                        const dataLength: number = given ? this.instance.asf.dataLength.getValue(0) : Math.min(octets, 255)
+                        this.instance.asf.dataLength.setValue(dataLength)
+                        this.writeBytes(11, UInt8ToBuffer(dataLength))
+                        if (given) this.warnIfGivenDiffers(this.instance.asf.dataLength, octets)
                         if (data) this.writeBytes(12, HexToBuffer(data))
                     }
                 },

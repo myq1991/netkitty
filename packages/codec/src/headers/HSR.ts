@@ -4,6 +4,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {UInt16ToHex} from '../helper/NumberToHex'
 import {BufferToHex} from '../helper/BufferToHex'
+import {HexToBuffer} from '../helper/HexToBuffer'
+import {Trailer} from './Trailer'
 
 /**
  * HSR — High-availability Seamless Redundancy (IEC 62439-3), an L2 redundancy tag carried with EtherType
@@ -43,21 +45,41 @@ export class HSR extends BaseHeader {
                     this.writeBits(0, 2, 0, 4, pathValue)
                 }
             },
+            //The octets from this tag to the end of the frame, Ethernet padding included and the FCS not
+            //(what Wireshark checks, and what Linux writes after padding a short frame to 66 octets).
+            //Not used on decode to bound the carried frame: the inner protocol bounds itself.
             lsduSize: {
                 type: 'integer',
+                autoCalculated: true,
                 minimum: 0,
                 maximum: 4095,
-                default: 0,
                 label: 'LSDU Size',
-                //A plain read/write field: NOT used to bound the carried frame (the inner protocol
-                //self-bounds via its own length semantics).
                 decode: (): void => {
                     this.instance.lsduSize.setValue(this.readBits(0, 2, 4, 12))
                 },
                 encode: (): void => {
-                    const lsduSizeValue: number = this.instance.lsduSize.getValue(0)
+                    const given: boolean = !this.isLeftOut(this.instance.lsduSize)
+                    const lsduSizeValue: number = given ? this.instance.lsduSize.getValue(0) : 0
                     this.instance.lsduSize.setValue(lsduSizeValue)
                     this.writeBits(0, 2, 4, 12, lsduSizeValue)
+                    //Once every layer above is written; trailer bytes are written after that, so their
+                    //count comes from their data
+                    this.addPostPacketEncodeHandler((): void => {
+                        let lsduSize: number = 0
+                        let counting: boolean = false
+                        for (const codecModule of this.codecModules) {
+                            if (codecModule === this) counting = true
+                            if (!counting) continue
+                            lsduSize += codecModule instanceof Trailer ? HexToBuffer(String(codecModule.instance.data.getValue(''))).length : codecModule.length
+                        }
+                        if (given) return this.warnIfGivenDiffers(this.instance.lsduSize, lsduSize)
+                        if (lsduSize > 4095) {
+                            this.recordError(this.instance.lsduSize.getPath(), 'Maximum value is 4095')
+                            lsduSize = 4095
+                        }
+                        this.instance.lsduSize.setValue(lsduSize)
+                        this.writeBits(0, 2, 4, 12, lsduSize)
+                    }, 1)
                 }
             },
             seqNr: BaseHeader.fieldUInt('seqNr', 2, 2, 'Sequence Number'),

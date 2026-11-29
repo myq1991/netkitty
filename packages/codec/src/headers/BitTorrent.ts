@@ -1,8 +1,10 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
+import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
+import {UInt8ToBuffer} from '../helper/NumberToBuffer'
 
 /**
  * BitTorrent — peer wire protocol (BEP 3) handshake, carried over TCP on dynamic/ephemeral ports.
@@ -31,9 +33,9 @@ export class BitTorrent extends BaseHeader {
             type: 'object',
             summary: 'BitTorrent handshake infoHash=${infoHash}',
             properties: {
-                //Protocol string length — always 0x13 (19) for the BEP 3 handshake. Kept as a plain uint8
-                //(a crafted handshake may lie); the signature match already guards real traffic.
-                pstrlen: {...this.fieldUInt('pstrlen', 0, 1, 'Protocol String Length'), default: 19},
+                //Protocol string length — always 0x13 (19) for the BEP 3 handshake, the 19 octets of pstr
+                //written. Written as given (a crafted handshake may lie), with a warning when it is not 19.
+                pstrlen: BitTorrent.#pstrlenField(),
                 //The 19-byte protocol identifier "BitTorrent protocol". Kept verbatim as hex so any
                 //byte edit round-trips; the human-readable form is UI enrichment for later.
                 pstr: {...this.fieldHex('pstr', 1, 19, 'Protocol String'), default: '426974546f7272656e742070726f746f636f6c'},
@@ -45,6 +47,20 @@ export class BitTorrent extends BaseHeader {
                 //20-byte peer identifier chosen by the connecting client (often an ASCII client tag +
                 //random suffix). Verbatim hex.
                 peerId: this.fieldHex('peerId', 48, 20, 'Peer ID')
+            }
+        }
+    }
+
+    static #pstrlenField(): ProtocolFieldJSONSchema {
+        return {
+            ...this.fieldUInt('pstrlen', 0, 1, 'Protocol String Length'),
+            autoCalculated: true,
+            encode: function (this: BitTorrent): void {
+                const given: boolean = !this.isLeftOut(this.instance.pstrlen)
+                const pstrlen: number = given ? this.instance.pstrlen.getValue(0) : 19
+                this.instance.pstrlen.setValue(pstrlen)
+                this.writeBytes(0, UInt8ToBuffer(pstrlen))
+                if (given) this.warnIfGivenDiffers(this.instance.pstrlen, 19)
             }
         }
     }

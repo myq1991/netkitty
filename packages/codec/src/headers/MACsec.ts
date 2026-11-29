@@ -4,6 +4,8 @@ import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
+import {BufferToUInt8} from '../helper/BufferToNumber'
+import {UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -86,8 +88,28 @@ export class MACsec extends BaseHeader {
                 changed: this.#fieldBits('changed', 5, 1, 'Changed Text (C)'),
                 //Association Number — the low 2 bits of SecTAG byte 0.
                 an: this.#fieldBits('an', 6, 2, 'Association Number (AN)'),
-                //Short Length — secured-data octet count when < 48, else 0. Informational; honored verbatim.
-                shortLength: this.fieldUInt('shortLength', 1, 1, 'Short Length (SL)'),
+                //Short Length — the secured-data octet count when below 48, else 0 (IEEE 802.1AE 9.7). Left
+                //out, that of the secured data written; given, written as given (with a warning when it
+                //differs). Decode does not bound the secured data by it.
+                shortLength: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Short Length (SL)',
+                    minimum: 0,
+                    maximum: 255,
+                    decode: function (this: MACsec): void {
+                        this.instance.shortLength.setValue(BufferToUInt8(this.readBytes(1, 1)))
+                    },
+                    encode: function (this: MACsec): void {
+                        const octets: number = HexToBuffer(String(this.instance.securedData.getValue(''))).length
+                        const calculated: number = octets < 48 ? octets : 0
+                        const given: boolean = !this.isLeftOut(this.instance.shortLength)
+                        const shortLength: number = given ? this.instance.shortLength.getValue(0) : calculated
+                        this.instance.shortLength.setValue(shortLength)
+                        this.writeBytes(1, UInt8ToBuffer(shortLength))
+                        if (given) this.warnIfGivenDiffers(this.instance.shortLength, calculated)
+                    }
+                },
                 //Packet Number — big-endian 32-bit anti-replay counter.
                 packetNumber: this.fieldUInt('packetNumber', 2, 4, 'Packet Number'),
                 //Secure Channel Identifier — 8 octets, present only when the SC bit is set. Its presence

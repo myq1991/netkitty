@@ -185,6 +185,14 @@ async function withAllSections(fixture: string, id: string): Promise<Buffer> {
 }
 
 const CONSTRUCTED: {name: string, build: () => Promise<Buffer>}[] = [
+    {
+        name: 'rmcp asf presence pong',
+        build: async (): Promise<Buffer> => {
+            const layers: Layers = await fixtureLayers('rmcp/asf-presence-ping')
+            Object.assign(layers[layers.length - 1].data.asf, {type: 0x40, data: '000011be000000008100000000000000'})
+            return build(layers)
+        }
+    },
     {name: 'kerberos over TCP', build: async (): Promise<Buffer> => build([...await tcpStack(88), await fixtureLayer('kerberos/asreq', 'kerberos')])},
     {name: 'nfs over TCP', build: async (): Promise<Buffer> => build([...await tcpStack(2049), await fixtureLayer('nfs/getattr-udp', 'nfs')])},
     {

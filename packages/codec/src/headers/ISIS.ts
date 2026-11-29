@@ -3,6 +3,8 @@ import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
+import {BufferToUInt8} from '../helper/BufferToNumber'
+import {UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 /**
@@ -25,6 +27,9 @@ export class ISIS extends BaseHeader {
         return (ISIS.#schemaCache ??= ISIS.#buildSchema())
     }
 
+    //Fixed header octets per PDU type: LAN Hellos and LSPs 27, the point-to-point Hello 20, CSNPs 33, PSNPs 17
+    static readonly #HEADER_OCTETS: Record<number, number> = {15: 27, 16: 27, 17: 20, 18: 27, 20: 27, 24: 33, 25: 33, 26: 17, 27: 17}
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -38,17 +43,36 @@ export class ISIS extends BaseHeader {
                         //An L1 LAN Hello with no body at all (absent, not empty — decode always sets it) is
                         //one from system 0000.0000.0001 on LAN 0000.0000.0001.01 (circuit type L1, holding
                         //time 30 s, priority 64, PDU length 42) with the Protocols Supported (IPv4), Area
-                        //Addresses (49.0001) and IP Interface Address (10.0.0.1) TLVs, and the Length
-                        //Indicator of its 27-octet header when that is left out too — so a layer added with
-                        //defaults is a hello Wireshark reads as IS-IS.
+                        //Addresses (49.0001) and IP Interface Address (10.0.0.1) TLVs (the Length Indicator
+                        //left out is that of its 27-octet header) — so a layer added with defaults is a hello
+                        //Wireshark reads as IS-IS.
                         if ([undefined, null].includes(this.instance.body.getValue()) && this.instance.pduType.getValue() === 15) {
                             this.instance.body.setValue('01000000000001001e002a40000000000001018101cc01040349000184040a000001')
-                            if ([undefined, null].includes(this.instance.lengthIndicator.getValue())) this.instance.lengthIndicator.setValue(27)
                         }
                         this.writeBytes(0, HexToBuffer(this.instance.irpDiscriminator.getValue('00')))
                     }
                 },
-                lengthIndicator: this.fieldUInt('lengthIndicator', 1, 1, 'Length Indicator'),
+                //The octets of the fixed header, set by the PDU type (ISO/IEC 10589 9.5–9.13). Left out, that
+                //of a known PDU type (0 for another one); given, written as given, with a warning when a known
+                //type's differs.
+                lengthIndicator: {
+                    type: 'integer',
+                    autoCalculated: true,
+                    label: 'Length Indicator',
+                    minimum: 0,
+                    maximum: 255,
+                    decode: function (this: ISIS): void {
+                        this.instance.lengthIndicator.setValue(BufferToUInt8(this.readBytes(1, 1)))
+                    },
+                    encode: function (this: ISIS): void {
+                        const calculated: number | undefined = ISIS.#HEADER_OCTETS[this.instance.pduType.getValue(0)]
+                        const given: boolean = !this.isLeftOut(this.instance.lengthIndicator)
+                        const lengthIndicator: number = given ? this.instance.lengthIndicator.getValue(0) : calculated ?? 0
+                        this.instance.lengthIndicator.setValue(lengthIndicator)
+                        this.writeBytes(1, UInt8ToBuffer(lengthIndicator))
+                        if (given && calculated !== undefined) this.warnIfGivenDiffers(this.instance.lengthIndicator, calculated)
+                    }
+                },
                 //Default 1, as ISO/IEC 10589 sets it in every PDU.
                 versionProtocolIdExtension: {...this.fieldUInt('versionProtocolIdExtension', 2, 1, 'Version/Protocol Id Extension'), default: 1},
                 idLength: this.fieldUInt('idLength', 3, 1, 'ID Length'),

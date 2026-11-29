@@ -4,6 +4,7 @@ import {LoadPacket} from '../../lib/Fixtures'
 import {AssertRoundTrip, AssertDecodeSurvives, AssertLayers, Layer, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
+import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
 
 // HSR (IEC 62439-3 Clause 5, EtherType 0x892F) inserts a 6-byte tag after the Ethernet header and then
 // carries the ORIGINAL EtherType + payload. This fixture carries GOOSE (carried EtherType 0x88b8): the
@@ -13,7 +14,7 @@ test('HSR over GOOSE: field decode + byte-perfect round-trip + inner GOOSE dispa
     AssertLayers(decoded, ['eth', 'hsr', 'goose'])
     const hsr: any = Layer(decoded, 'hsr').data
     assert.strictEqual(hsr.path, 1, 'Path = top 4 bits of the first word')
-    assert.strictEqual(hsr.lsduSize, 0x099, 'LSDUsize = low 12 bits of the first word')
+    assert.strictEqual(hsr.lsduSize, 0x097, 'LSDUsize = low 12 bits of the first word')
     assert.strictEqual(hsr.seqNr, 0x002a, 'SeqNr')
     assert.strictEqual(hsr.etherType, '88b8', 'carried EtherType stored as a lowercase 4-hex string')
 })
@@ -98,4 +99,16 @@ test('HSR truncation survives; non-892f Ethernet is not claimed as HSR', async (
     ])
     const decoded: CodecDecodeResult[] = await codec.decode(packet)
     assert.ok(!decoded.some((l: CodecDecodeResult): boolean => l.id === 'hsr'), 'a non-892f frame must not decode as HSR')
+})
+
+// LSDU size left out is the octets from the HSR tag to the end of the frame, Ethernet padding (a trailer)
+// included, as Wireshark checks it and Linux writes it; a given one that differs is written and reported.
+test('HSR LSDU size left out counts the tag, the payload and the padding; a given one that differs is reported', async (): Promise<void> => {
+    const arp: CodecEncodeInput[] = [{id: 'eth', data: {}}, {id: 'hsr', data: {}}, {id: 'arp', data: {}}]
+    const plain: CodecEncodeResult = await codec.encode(arp)
+    assert.strictEqual((Layer(await codec.decode(plain.packet), 'hsr').data as any).lsduSize, 6 + 28)
+    const padded: CodecEncodeResult = await codec.encode([...arp, {id: 'trailer', data: {data: '00'.repeat(12)}}])
+    assert.strictEqual((Layer(await codec.decode(padded.packet), 'hsr').data as any).lsduSize, 6 + 28 + 12)
+    const given: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'hsr', data: {lsduSize: 30}}, {id: 'arp', data: {}}])
+    assert.ok(given.errors.some((error: any): boolean => error.id === 'hsr' && error.path === 'lsduSize' && error.message === 'LSDU Size 30 differs from 34, the value encode calculates for what is written; written as given'))
 })

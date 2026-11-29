@@ -114,13 +114,14 @@ export class SOCKS5 extends BaseHeader {
                         this.writeBytes(0, Buffer.from([value]))
                     }
                 },
-                //GREETING shape: the count of authentication methods the client offers.
+                //GREETING shape: the count of authentication methods the client offers. Left out, the
+                //number of methods written; given, written as given, with a warning when it differs.
                 nMethods: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Number of Methods',
                     minimum: 0,
                     maximum: 255,
-                    default: 1,
                     decode: function (this: SOCKS5): void {
                         if ((this.instance.messageType.getValue('other') as string) !== 'greeting') {
                             this.instance.nMethods.setValue(0)
@@ -131,7 +132,10 @@ export class SOCKS5 extends BaseHeader {
                     encode: function (this: SOCKS5): void {
                         if ((this.instance.messageType.getValue('other') as string) !== 'greeting') return
                         const node: any = this.instance.nMethods
-                        let value: number = node.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                        const methods: number = HexToBuffer(String(this.instance.methods.getValue(''))).length
+                        const given: boolean = !this.isLeftOut(node)
+                        if (given) this.warnIfGivenDiffers(node, methods)
+                        let value: number = given ? node.getValue(0) : methods
                         if (value > 255) {
                             this.recordError(node.getPath(), 'Maximum value is 255')
                             value = 255

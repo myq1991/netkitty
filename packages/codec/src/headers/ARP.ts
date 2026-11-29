@@ -40,13 +40,15 @@ export class ARP extends BaseHeader {
                         label: 'Type',
                         minimum: 0,
                         maximum: 65535,
+                        //Ethernet, the hardware the MAC addresses below are
+                        default: 1,
                         decode: (): void => {
                             //Hardware type is an unsigned 16-bit field (RFC 826); a signed read would
                             //turn values >= 0x8000 negative and mismatch the unsigned encode path.
                             this.instance.hardware.type.setValue(BufferToUInt16(this.readBytes(0, 2)))
                         },
                         encode: (): void => {
-                            let hwType: number = this.instance.hardware.type.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                            let hwType: number = this.instance.hardware.type.getValue(1)
                             if (hwType > 65535) {
                                 this.recordError(this.instance.hardware.type.getPath(), 'Maximum value is 65535')
                                 hwType = 65535
@@ -59,8 +61,10 @@ export class ARP extends BaseHeader {
                             this.writeBytes(0, UInt16ToBuffer(hwType))
                         }
                     },
+                    //The octets of each MAC address, which this header always writes as 6
                     size: {
                         type: 'number',
+                        autoCalculated: true,
                         label: 'Size',
                         minimum: 0,
                         maximum: 255,
@@ -68,7 +72,9 @@ export class ARP extends BaseHeader {
                             this.instance.hardware.size.setValue(BufferToUInt8(this.readBytes(4, 1)))
                         },
                         encode: (): void => {
-                            let hwSize: number = this.instance.hardware.size.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                            const given: boolean = !this.isLeftOut(this.instance.hardware.size)
+                            let hwSize: number = this.instance.hardware.size.getValue(6)
+                            if (given) this.warnIfGivenDiffers(this.instance.hardware.size, 6)
                             if (hwSize > 255) {
                                 this.recordError(this.instance.hardware.size.getPath(), 'Maximum value is 255')
                                 hwSize = 255
@@ -93,11 +99,13 @@ export class ARP extends BaseHeader {
                         minLength: 4,
                         maxLength: 4,
                         contentEncoding: StringContentEncodingEnum.HEX,
+                        //IPv4, the protocol the addresses below are
+                        default: '0800',
                         decode: (): void => {
                             this.instance.protocol.type.setValue(BufferToHex(this.readBytes(2, 2)))
                         },
                         encode: (): void => {
-                            const protoTypeHex: string = this.instance.protocol.type.getValue('0000', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                            const protoTypeHex: string = this.instance.protocol.type.getValue('0800')
                             let protoType: number = HexToUInt16(protoTypeHex)
                             if (isNaN(protoType)) {
                                 this.recordError(this.instance.protocol.type.getPath(), 'Invalid hex value')
@@ -107,8 +115,10 @@ export class ARP extends BaseHeader {
                             this.writeBytes(2, UInt16ToBuffer(protoType))
                         }
                     },
+                    //The octets of each IPv4 address, which this header always writes as 4
                     size: {
                         type: 'number',
+                        autoCalculated: true,
                         label: 'Size',
                         minimum: 0,
                         maximum: 255,
@@ -116,7 +126,9 @@ export class ARP extends BaseHeader {
                             this.instance.protocol.size.setValue(BufferToUInt8(this.readBytes(5, 1)))
                         },
                         encode: (): void => {
-                            let protoSize: number = this.instance.protocol.size.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                            const given: boolean = !this.isLeftOut(this.instance.protocol.size)
+                            let protoSize: number = this.instance.protocol.size.getValue(4)
+                            if (given) this.warnIfGivenDiffers(this.instance.protocol.size, 4)
                             if (protoSize > 255) {
                                 this.recordError(this.instance.protocol.size.getPath(), 'Maximum value is 255')
                                 protoSize = 255
@@ -135,15 +147,16 @@ export class ARP extends BaseHeader {
                 type: 'integer',
                 label: 'Opcode',
                 //A value field (any 16-bit opcode can be decoded and must re-encode); 1–4 are the
-                //request/reply/RARP codes, anything else is flagged, not rejected.
+                //request/reply/RARP codes, anything else is flagged, not rejected. Default: a request.
                 minimum: 0,
                 maximum: 65535,
+                default: 1,
                 decode: (): void => {
                     this.instance.opcode.setValue(BufferToUInt16(this.readBytes(6, 2)))
                     if (![1, 2, 3, 4].includes(this.instance.opcode.getValue())) this.recordError(this.instance.opcode.getPath(), 'Opcode should be 1, 2, 3 or 4')
                 },
                 encode: (): void => {
-                    const opcode: number = this.instance.opcode.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
+                    const opcode: number = this.instance.opcode.getValue(1)
                     if (![1, 2, 3, 4].includes(opcode)) this.recordError(this.instance.opcode.getPath(), 'Opcode should be 1, 2, 3 or 4')
                     this.instance.opcode.setValue(opcode)
                     this.writeBytes(6, UInt16ToBuffer(opcode))
