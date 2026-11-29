@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {ProtocolFieldJSONSchema} from '../schema/ProtocolFieldJSONSchema'
 import {DemuxProducer} from '../types/DemuxProducer'
@@ -151,6 +152,9 @@ export class WebSocket extends BaseHeader {
     //it claims a TCP payload whose first two bytes are a plausible frame (a valid opcode, no reserved
     //bits) — enough to guard against obvious non-frames while the caller has opted in.
     public readonly matchKeys: string[] = []
+
+    //Listed after TCP when opted in, the parent its match() requires
+    public readonly heuristicParents: HeuristicParent[] = ['tcp']
 
     public match(): boolean {
         const prev: any = this.prevCodecModule

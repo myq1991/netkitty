@@ -580,7 +580,7 @@ test('GOOSE whose goosePdu tag is not 61 keeps it raw and re-encodes as captured
     assert.ok(goose.errors.some((error): boolean => error.message.includes('the goosePdu tag is 62, not 61')), JSON.stringify(goose.errors))
 })
 
-const N34_PDU = (): any => ({
+const PDU_TWO_ITEMS = (): any => ({
     gocbRef: 'IED1LD0/LLN0$GO$gcb01', timeAllowedtoLive: 2000, datSet: 'IED1LD0/LLN0$DataSet01', goID: 'gcb01', t: '0', stNum: 1, sqNum: 0,
     simulation: false, confRev: 1, ndsCom: false, allData: [{dataType: 'Boolean', value: true}, {dataType: 'INT8', value: 5}]
 })
@@ -595,14 +595,14 @@ function gooseWarnings(errors: CodecErrorInfo[]): string[] {
 test('GOOSE numDatSetEntries left out is the number of allData items written', async (): Promise<void> => {
     const unknown: any = {dataType: 'Unknown', tag: '8c', value: '0102'}
     for (const allData of [[], [{dataType: 'Boolean', value: true}, {dataType: 'INT8', value: 5}], [unknown, {dataType: 'Structure', value: [{dataType: 'Boolean', value: false}, unknown]}]]) {
-        const pdu: any = {...N34_PDU(), allData: allData}
+        const pdu: any = {...PDU_TWO_ITEMS(), allData: allData}
         const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: pdu}}])
         assert.deepStrictEqual(gooseWarnings(result.errors), [], JSON.stringify(allData))
         const goose: CodecDecodeResult = Layer(await AssertRoundTrip(result.packet), 'goose')
         assert.strictEqual((goose.data as any).goosePdu.numDatSetEntries, allData.length)
         assert.deepStrictEqual(goose.errors, [])
     }
-    const given: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: {...N34_PDU(), numDatSetEntries: 0}}}])
+    const given: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: {...PDU_TWO_ITEMS(), numDatSetEntries: 0}}}])
     assert.deepStrictEqual(gooseWarnings(given.errors), ['GIVEN_DIFFERS goosePdu.numDatSetEntries: NumDatSetEntries 0 differs from 2, the value encode calculates for what is written; written as given'])
     assert.strictEqual((Layer(await codec.decode(given.packet), 'goose').data as any).goosePdu.numDatSetEntries, 0, 'written as given')
     //A layer added with defaults: one allData item, counted
@@ -611,7 +611,7 @@ test('GOOSE numDatSetEntries left out is the number of allData items written', a
 })
 
 test('GOOSE numDatSetEntries left out passes tshark', {skip: !tsharkAvailable()}, async (): Promise<void> => {
-    const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: N34_PDU()}}])
+    const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: PDU_TWO_ITEMS()}}])
     assert.deepStrictEqual(tsharkFields([result.packet], ['goose.numDatSetEntries', '_ws.malformed'])[0], {'goose.numDatSetEntries': ['2'], '_ws.malformed': []})
 })
 
@@ -643,7 +643,7 @@ test('GOOSE goosePdu fields left out: the required ones are reported, the option
         gocbRef: 'GoCBReference', timeAllowedtoLive: 'TimeAllowedtoLive', datSet: 'DatSet', t: 'TimeStamp', stNum: 'StNum', sqNum: 'SqNum', confRev: 'ConfRev', allData: 'AllData'
     }
     for (const field of [...Object.keys(required), 'goID', 'simulation', 'ndsCom']) {
-        const pdu: any = N34_PDU()
+        const pdu: any = PDU_TWO_ITEMS()
         delete pdu[field]
         const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: pdu}}])
         const goose: CodecDecodeResult = Layer(await codec.decode(result.packet), 'goose')
@@ -663,7 +663,7 @@ test('GOOSE goosePdu fields left out: the required ones are reported, the option
 })
 
 test('GOOSE without its optional goosePdu fields passes tshark', {skip: !tsharkAvailable()}, async (): Promise<void> => {
-    const pdu: any = N34_PDU()
+    const pdu: any = PDU_TWO_ITEMS()
     for (const field of ['goID', 'simulation', 'ndsCom']) delete pdu[field]
     const result: CodecEncodeResult = await codec.encode([{id: 'eth', data: {}}, {id: 'goose', data: {appid: 1, goosePdu: pdu}}])
     assert.deepStrictEqual(tsharkFields([result.packet], ['goose.numDatSetEntries', '_ws.malformed'])[0], {'goose.numDatSetEntries': ['2'], '_ws.malformed': []})
