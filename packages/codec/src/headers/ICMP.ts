@@ -5,42 +5,22 @@ import {BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToHex} from '../helper/BufferToHex'
+import {InternetChecksum} from '../helper/Checksum'
+import {Trailer} from './Trailer'
 
 export class ICMP extends BaseHeader {
 
     /**
-     * Calculate ICMPv4 checksum, over the message with the checksum field as zero
-     * @protected
+     * The ICMP message: this header and the layers written after it (data given as a raw layer is part of
+     * it), trailing bytes past the IP payload (a trailer) not included
+     * @private
      */
-    protected calculateIcmpChecksum(): number {
-        const icmpHeader: Buffer = Buffer.concat([
-            UInt8ToBuffer(this.instance.type.getValue(0)),
-            UInt8ToBuffer(this.instance.code.getValue(0)),
-            UInt16ToBuffer(0),
-            UInt16ToBuffer(this.instance.ident.getValue(0)),
-            UInt16ToBuffer(this.instance.seq.getValue(0)),
-            Buffer.from(this.instance.message.getValue(''), 'hex')
-        ])
-        const paddedBuffer: Buffer = icmpHeader.length % 2 === 1 ?
-            Buffer.concat([
-                icmpHeader,
-                UInt8ToBuffer(0)
-            ]) : icmpHeader
-
-        // 4. 计算 checksum
-        let checksum: number = 0
-        for (let i: number = 0; i < paddedBuffer.length; i += 2) {
-            const word: number = (paddedBuffer[i] << 8) | (paddedBuffer[i + 1] || 0)
-            checksum += word
-
-            // 处理溢出
-            if (checksum > 0xFFFF) {
-                checksum = (checksum & 0xFFFF) + 1
-            }
+    #message(): Buffer {
+        let end: number = this.endPos
+        for (const layer of this.codecModules.slice(this.codecModules.indexOf(this) + 1)) {
+            if (!(layer instanceof Trailer)) end = Math.max(end, layer.endPos)
         }
-
-        // 取反得到最终 checksum
-        return (~checksum) & 0xFFFF
+        return this.packet.subarray(this.startPos, end)
     }
 
     public SCHEMA: ProtocolJSONSchema = {
@@ -85,14 +65,17 @@ export class ICMP extends BaseHeader {
                 },
                 encode: (): void => {
                     const given: boolean = !this.isLeftOut(this.instance.checksum)
-                    let checksum: number = this.instance.checksum.getValue(0)
+                    const checksum: number = given ? this.instance.checksum.getValue(0) : 0
                     this.instance.checksum.setValue(checksum)
                     this.writeBytes(2, UInt16ToBuffer(checksum))
-                    //Calculated from the field values, which are what the fields after this one write
-                    checksum = this.calculateIcmpChecksum()
-                    if (given) return this.warnIfGivenDiffers(this.instance.checksum, checksum)
-                    this.instance.checksum.setValue(checksum)
-                    this.writeBytes(2, UInt16ToBuffer(checksum))
+                    //Over the whole message, once every layer is written (the checksum field as zero)
+                    this.addPostPacketEncodeHandler((): void => {
+                        const calculate: () => number = (): number => InternetChecksum(this.#message())
+                        if (given) return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(2, 2, calculate))
+                        const calculated: number = calculate()
+                        this.instance.checksum.setValue(calculated)
+                        this.writeBytes(2, UInt16ToBuffer(calculated))
+                    })
                 }
             },
             ident: {

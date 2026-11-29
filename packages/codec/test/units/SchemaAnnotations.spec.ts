@@ -19,7 +19,7 @@ import {tsharkAvailable, tsharkFields} from '../lib/Tshark'
  * CONSTRUCTED packets below, which build the shapes the corpus lacks (TCP-framed Kerberos/NFS, binary
  * SSH/Memcached, RTP CSRC/extension, RTCP report block, IGMPv3 query, Teredo authentication, L2TP offset,
  * R-GOOSE init vector, a padded SCTP chunk, an iSCSI AHS, S7comm data, populated DNS-family record sections,
- * an RMCP ASF message with data).
+ * an RMCP ASF message with data, a GRE checksum).
  */
 
 const SCHEMAS: {[id: string]: any} = Object.fromEntries(codec.CODEC_SCHEMAS.map((codecSchema: CodecSchema): [string, any] => [codecSchema.id, codecSchema.schema]))
@@ -186,6 +186,10 @@ async function withAllSections(fixture: string, id: string): Promise<Buffer> {
 }
 
 const CONSTRUCTED: {name: string, build: () => Promise<Buffer>}[] = [
+    {
+        name: 'gre with a checksum',
+        build: async (): Promise<Buffer> => build([...(await fixtureLayers('memcached/get')).slice(0, 2), {id: 'gre', data: {flags: {checksum: true}}}, {id: 'ipv4', data: {sip: '1.1.1.1', dip: '2.2.2.2'}}, {id: 'udp', data: {srcport: 1, dstport: 2}}, {id: 'raw', data: {data: 'aabbcc'}}])
+    },
     {
         name: 'rmcp asf presence pong',
         build: async (): Promise<Buffer> => {
@@ -463,6 +467,7 @@ const AUTO_CALCULATED_BYTE_EXCEPTIONS: {[packetField: string]: string} = {
 const TSHARK_CONSTRUCTED: string = 'only CONSTRUCTED packets carry it; checked by "constructed packets dissect in tshark without malformed or error-level expert info"'
 
 const AUTO_CALCULATED_UNVERIFIED: {[field: string]: string} = {
+    'gre.checksum': 'no capture here carries one; GivenCalculated.spec "tshark finds the ICMP and GRE checksums encode calculates good" checks gre.checksum.status',
     'dns.additionals[].name.raw': TSHARK_CONSTRUCTED,
     'dns.answers[].name.raw': TSHARK_CONSTRUCTED,
     'dns.authorities[].name.raw': TSHARK_CONSTRUCTED,

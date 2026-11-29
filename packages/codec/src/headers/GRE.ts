@@ -7,6 +7,8 @@ import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToUInt16, BufferToUInt32} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt32ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {InternetChecksum} from '../helper/Checksum'
+import {Trailer} from './Trailer'
 
 /**
  * GRE — Generic Routing Encapsulation (RFC 2784 + key/sequence extensions RFC 2890), carried directly
@@ -19,8 +21,8 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  * Like GENEVE, the inner frame is dispatched by Protocol Type: an ethertype demux producer routes an
  * inner IPv4/IPv6 packet (0x0800/0x86dd) to IPv4/IPv6 (which accept a 'gre' parent), while a Transparent
  * Ethernet Bridging payload (0x6558) falls through to EthernetII (guarded to that type). The GRE
- * checksum is honored verbatim, not recomputed (encode is a faithful executor); a well-formed GRE
- * message round-trips byte-for-byte. The legacy Routing (R=1, RFC 1701) fields are not parsed.
+ * checksum (with the C flag) is calculated over the header and payload when left out, and written as
+ * given otherwise; a well-formed GRE message round-trips byte-for-byte. The legacy Routing (R=1, RFC 1701) fields are not parsed.
  */
 export class GRE extends BaseHeader {
 
@@ -123,7 +125,9 @@ export class GRE extends BaseHeader {
                         this.writeBytes(2, HexToBuffer(hex.padStart(4, '0').slice(-4)))
                     }
                 },
-                checksum: {type: 'integer', label: 'Checksum', minimum: 0, maximum: 65535},
+                //With the C flag: the Internet checksum of the GRE header and its payload (RFC 2784 2.5), left
+                //out calculated over every layer written after this one; given, written as given
+                checksum: {type: 'integer', label: 'Checksum', autoCalculated: true, minimum: 0, maximum: 65535},
                 reserved1: {type: 'string', label: 'Reserved', contentEncoding: StringContentEncodingEnum.HEX, hidden: true},
                 keyValue: {type: 'string', label: 'Key', contentEncoding: StringContentEncodingEnum.HEX},
                 sequenceNumber: {type: 'integer', label: 'Sequence Number', minimum: 0, maximum: 4294967295},
@@ -171,10 +175,22 @@ export class GRE extends BaseHeader {
                         const hasSeq: boolean = !!this.instance.flags.sequence.getValue()
                         let offset: number = 4
                         if (hasChecksum) {
-                            //Honored verbatim, not recomputed — a crafted GRE may carry any checksum.
-                            this.writeBytes(offset, UInt16ToBuffer(this.instance.checksum.getValue(0)))
+                            const given: boolean = !this.isLeftOut(this.instance.checksum)
+                            this.writeBytes(offset, UInt16ToBuffer(given ? this.instance.checksum.getValue(0) : 0))
                             this.writeBytes(offset + 2, HexToBuffer(this.instance.reserved1.getValue('0000')))
                             offset += 4
+                            //Once the payload is written: the layers after this one, a trailer not included
+                            this.addPostPacketEncodeHandler((): void => {
+                                let end: number = this.endPos
+                                for (const layer of this.codecModules.slice(this.codecModules.indexOf(this) + 1)) {
+                                    if (!(layer instanceof Trailer)) end = Math.max(end, layer.endPos)
+                                }
+                                const calculate: () => number = (): number => InternetChecksum(this.packet.subarray(this.startPos, end))
+                                if (given) return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(4, 2, calculate))
+                                const calculated: number = calculate()
+                                this.instance.checksum.setValue(calculated)
+                                this.writeBytes(4, UInt16ToBuffer(calculated))
+                            })
                         }
                         if (hasKey) {
                             this.writeBytes(offset, HexToBuffer(this.instance.keyValue.getValue('00000000')))

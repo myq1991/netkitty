@@ -5,11 +5,14 @@ import {BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
 import {CodecModule} from '../types/CodecModule'
+import {InternetChecksum} from '../helper/Checksum'
+import {Trailer} from './Trailer'
 
 export class ICMPv6 extends BaseHeader {
 
     /**
-     * Calculate ICMPv6 checksum, over the message with the checksum field as zero
+     * The ICMPv6 checksum over the pseudo-header and the message: this header and the layers written
+     * after it (data given as a raw layer is part of it), a trailer not included, the checksum as zero
      * @param record whether to record that there is no IPv6 layer to calculate it over
      * @returns undefined when there is no IPv6 layer beneath
      * @protected
@@ -17,31 +20,18 @@ export class ICMPv6 extends BaseHeader {
     protected calculateIcmpv6Checksum(record: boolean = true): number | undefined {
         //The pseudo-header comes from the nearest IPv6 layer beneath (past extension headers or an
         //IPv6-in-IPv6 tunnel's outer header).
-        const messageBody: Buffer = Buffer.from(this.instance.message.getValue(''), 'hex')
+        let end: number = this.endPos
+        for (const layer of this.codecModules.slice(this.codecModules.indexOf(this) + 1)) {
+            if (!(layer instanceof Trailer)) end = Math.max(end, layer.endPos)
+        }
+        const message: Buffer = this.packet.subarray(this.startPos, end)
         const ip: CodecModule | undefined = this.nearestIPModule()
-        const pseudoHeader: Buffer | undefined = ip && ip.id === 'ipv6' ? this.ipPseudoHeader(0x3a, messageBody.length + 4) : undefined
+        const pseudoHeader: Buffer | undefined = ip && ip.id === 'ipv6' ? this.ipPseudoHeader(0x3a, message.length) : undefined
         if (!pseudoHeader) {
             if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute ICMPv6 checksum: no IPv6 layer beneath ICMPv6')
             return undefined
         }
-
-        const icmpHeader: Buffer = Buffer.concat([
-            UInt8ToBuffer(this.instance.type.getValue(0)),
-            UInt8ToBuffer(this.instance.code.getValue(0)),
-            UInt16ToBuffer(0)
-        ])
-        const buffer: Buffer = Buffer.concat([
-            pseudoHeader,
-            icmpHeader,
-            messageBody
-        ])
-        const paddedBuffer: Buffer = buffer.length % 2 === 1 ? Buffer.concat([buffer, UInt8ToBuffer(0)]) : buffer
-        let checksum: number = 0
-        for (let i: number = 0; i < paddedBuffer.length; i += 2) {
-            checksum += (paddedBuffer[i] << 8) | (paddedBuffer[i + 1] || 0)
-            if (checksum > 0xFFFF) checksum = (checksum & 0xFFFF) + 1
-        }
-        return (~checksum) & 0xFFFF
+        return InternetChecksum(pseudoHeader, message)
     }
 
     public SCHEMA: ProtocolJSONSchema = {
@@ -93,18 +83,20 @@ export class ICMPv6 extends BaseHeader {
                 },
                 encode: (): void => {
                     const given: boolean = !this.isLeftOut(this.instance.checksum)
-                    let checksum: number = this.instance.checksum.getValue(0)
+                    const checksum: number = given ? this.instance.checksum.getValue(0) : 0
                     this.instance.checksum.setValue(checksum)
                     this.writeBytes(2, UInt16ToBuffer(checksum))
-                    //Calculated from the field values, which are what the field after this one writes
-                    const calculated: number | undefined = this.calculateIcmpv6Checksum(!given)
-                    if (given) {
-                        if (calculated !== undefined) this.warnIfGivenDiffers(this.instance.checksum, calculated)
-                        return
-                    }
-                    checksum = calculated ?? 0
-                    this.instance.checksum.setValue(checksum)
-                    this.writeBytes(2, UInt16ToBuffer(checksum))
+                    //Over the whole message, once every layer is written (the checksum field as zero)
+                    this.addPostPacketEncodeHandler((): void => {
+                        if (given) {
+                            const calculated: number | undefined = this.withOctetsZeroed(2, 2, (): number | undefined => this.calculateIcmpv6Checksum(false))
+                            if (calculated !== undefined) this.warnIfGivenDiffers(this.instance.checksum, calculated)
+                            return
+                        }
+                        const calculated: number = this.calculateIcmpv6Checksum(true) ?? 0
+                        this.instance.checksum.setValue(calculated)
+                        this.writeBytes(2, UInt16ToBuffer(calculated))
+                    })
                 }
             },
             message: {

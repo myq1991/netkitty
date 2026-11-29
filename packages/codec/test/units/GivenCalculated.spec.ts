@@ -8,6 +8,7 @@ import {CodecEncodeResult} from '../../src/types/CodecEncodeResult'
 import {CodecErrorInfo} from '../../src/types/CodecErrorInfo'
 import {CodecSchema} from '../../src/types/CodecSchema'
 import {NextLayer, ConsistencyIssue} from '../../src/types/LayerGraph'
+import {tsharkAvailable, tsharkFields} from '../lib/Tshark'
 
 /**
  * A length, count or checksum that is given is written as given, so an inconsistent frame can still be
@@ -156,6 +157,7 @@ const CONSTRUCTED: {name: string, layers: () => Promise<Layers>}[] = [
     }},
     {name: 'ssh binary packet', layers: async (): Promise<Layers> => overTCP(22, {id: 'ssh', data: {isIdentification: false, paddingLength: 6, data: 'aabbccddeeff0011223344'}})},
     {name: 'memcached binary request', layers: async (): Promise<Layers> => overTCP(11211, {id: 'memcached', data: {isBinary: true, magic: 128, opcode: 0, keyLength: 3, extrasLength: 0, dataType: 0, status: 0, opaque: 0, cas: '0000000000000000', body: '666f6f'}})},
+    {name: 'gre with a checksum', layers: async (): Promise<Layers> => [...TCP.slice(0, 2), {id: 'gre', data: {flags: {checksum: true}}}, {id: 'ipv4', data: {sip: '1.1.1.1', dip: '2.2.2.2'}}, {id: 'udp', data: {srcport: 1, dstport: 2}}, {id: 'raw', data: {data: 'aabbcc'}}]},
     {name: 'rtp with an extension header', layers: async (): Promise<Layers> => [...TCP.slice(0, 2), {id: 'udp', data: {srcport: 5004, dstport: 5004}}, {id: 'rtp', data: {payloadType: 0, extension: true, extensionHeader: {profile: 1, data: 'aabbccddeeff0011'}}}]}
 ]
 
@@ -340,4 +342,42 @@ test('DNS section counts left out are the entries written; given ones that diffe
     assert.strictEqual((leftOut[3].data as any).questions.length, 2)
     const given: CodecEncodeResult = await codec.encode(stack({qdcount: 3, questions: [question]}))
     assert.ok(given.errors.some((error: CodecErrorInfo): boolean => error.id === 'dns' && error.path === 'qdcount' && error.severity === 'warning'))
+})
+
+function internetSum(octets: Buffer): number {
+    let sum: number = 0
+    for (let i: number = 0; i < octets.length; i += 2) sum += (octets[i] << 8) | (i + 1 < octets.length ? octets[i + 1] : 0)
+    while (sum > 0xffff) sum = (sum & 0xffff) + (sum >>> 16)
+    return sum
+}
+
+test('ICMP and GRE checksums cover the layers written after them', async (): Promise<void> => {
+    const ip: CodecEncodeInput = {id: 'ipv4', data: {sip: '10.0.0.9', dip: '10.0.0.2'}}
+    const icmp: Buffer = (await codec.encode([{id: 'eth', data: {}}, ip, {id: 'icmp', data: {type: 8, code: 0}}, {id: 'raw', data: {data: 'aabbccdd'}}])).packet
+    assert.strictEqual(internetSum(icmp.subarray(34)), 0xffff, 'ICMP data given as raw is covered')
+    const gre: Buffer = (await codec.encode([{id: 'eth', data: {}}, ip, {id: 'gre', data: {flags: {checksum: true}}}, {id: 'ipv4', data: {sip: '1.1.1.1', dip: '2.2.2.2'}}, {id: 'udp', data: {srcport: 1, dstport: 2}}, {id: 'raw', data: {data: 'aabbcc'}}])).packet
+    assert.strictEqual(internetSum(gre.subarray(34)), 0xffff, 'the GRE header and its payload')
+    const decoded: CodecDecodeResult[] = await codec.decode(gre)
+    const edited: Layers = decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: structuredClone(layer.data)}))
+    ;(edited[2].data as any).checksum = 1
+    assert.ok((await codec.encode(edited)).errors.some((error: CodecErrorInfo): boolean => error.id === 'gre' && error.path === 'checksum' && error.severity === 'warning'))
+})
+
+test('a TPKT Length ending where a raw tail starts is the next PDU, not a mismatch', async (): Promise<void> => {
+    const tcp: Layers = overTCP(102, {id: 'raw', data: {data: '0300000b02f080aabbccdd' + '0300000b02f080aabbccdd'}})
+    const decoded: CodecDecodeResult[] = await codec.decode((await codec.encode(tcp)).packet)
+    assert.deepStrictEqual(decoded.map((layer: CodecDecodeResult): string => layer.id), ['eth', 'ipv4', 'tcp', 'tpkt', 'cotp', 'raw'])
+    const result: CodecEncodeResult = await codec.encode(decoded.map((layer: CodecDecodeResult): CodecEncodeInput => ({id: layer.id, data: layer.data})))
+    assert.deepStrictEqual(result.errors.filter((error: CodecErrorInfo): boolean => error.id === 'tpkt' && error.severity === 'warning'), [])
+})
+
+test('tshark finds the ICMP and GRE checksums encode calculates good', {skip: !tsharkAvailable() && 'tshark not available'}, async (): Promise<void> => {
+    const ip: CodecEncodeInput = {id: 'ipv4', data: {sip: '10.0.0.9', dip: '10.0.0.2'}}
+    const packets: Buffer[] = [
+        (await codec.encode([{id: 'eth', data: {}}, ip, {id: 'icmp', data: {type: 8, code: 0}}, {id: 'raw', data: {data: 'aabbccdd'}}])).packet,
+        (await codec.encode([{id: 'eth', data: {}}, ip, {id: 'gre', data: {flags: {checksum: true}}}, {id: 'ipv4', data: {sip: '1.1.1.1', dip: '2.2.2.2'}}, {id: 'udp', data: {srcport: 1, dstport: 2}}, {id: 'raw', data: {data: 'aabbcc'}}])).packet
+    ]
+    const rows: {[field: string]: string[]}[] = tsharkFields(packets, ['icmp.checksum.status', 'gre.checksum.status'])
+    assert.deepStrictEqual(rows[0]['icmp.checksum.status'], ['1'])
+    assert.deepStrictEqual(rows[1]['gre.checksum.status'], ['1'])
 })
