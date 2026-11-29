@@ -53,15 +53,6 @@ export class ISAKMP extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
-    /**
-     * A payload's given field as warnIfGivenDiffers reads it: array items are kept as plain values, with
-     * no field node of their own, so this stands in for one with the value and its path.
-     * @param path
-     * @param value
-     */
-    static #itemField(path: string, value: unknown): FlexibleObject {
-        return {getValue: (): unknown => value, getPath: (): string => path} as unknown as FlexibleObject
-    }
 
     static #buildSchema(): ProtocolJSONSchema {
         return {
@@ -123,6 +114,22 @@ export class ISAKMP extends BaseHeader {
                         }, 1)
                     }
                 },
+                //IKEv1 with the Encryption flag (0x01) set: everything after the header is ciphertext
+                //(RFC 2408 3.1), kept whole and verbatim, and payloads are absent. Given, it is written in
+                //their place.
+                encryptedPayloads: {
+                    type: 'string',
+                    label: 'Encrypted Payloads',
+                    contentEncoding: StringContentEncodingEnum.HEX,
+                    decode: function (this: ISAKMP): void {
+                        if (!this.#ikev1Encrypted()) return
+                        const end: number = this.#available()
+                        this.instance.encryptedPayloads.setValue(end > 28 ? BufferToHex(this.readBytes(28, end - 28)) : '')
+                    },
+                    encode: function (this: ISAKMP): void {
+                        if (!this.isLeftOut(this.instance.encryptedPayloads)) this.writeBytes(28, HexToBuffer(this.instance.encryptedPayloads.getValue()))
+                    }
+                },
                 payloads: {
                     type: 'array',
                     label: 'Payloads',
@@ -138,6 +145,7 @@ export class ISAKMP extends BaseHeader {
                         }
                     },
                     decode: function (this: ISAKMP): void {
+                        if (this.#ikev1Encrypted()) return
                         const end: number = this.#available()
                         const payloads: ISAKMPPayload[] = []
                         let offset: number = 28
@@ -165,6 +173,7 @@ export class ISAKMP extends BaseHeader {
                         this.instance.payloads.setValue(payloads)
                     },
                     encode: function (this: ISAKMP): void {
+                        if (!this.isLeftOut(this.instance.encryptedPayloads)) return
                         const payloads: ISAKMPPayload[] = this.instance.payloads.getValue([])
                         if (!payloads) return
                         let offset: number = 28
@@ -180,7 +189,7 @@ export class ISAKMP extends BaseHeader {
                             this.writeBytes(offset, UInt8ToBuffer(payload.nextPayload ? payload.nextPayload : 0))
                             this.writeBytes(offset + 1, UInt8ToBuffer(criticalReserved))
                             this.writeBytes(offset + 2, UInt16ToBuffer(payloadLength))
-                            if (given) this.warnIfGivenDiffers(ISAKMP.#itemField(`${this.instance.payloads.getPath(index)}.payloadLength`, payloadLength), calculated)
+                            if (given) this.warnIfGivenItemDiffers(`${this.instance.payloads.getPath(index)}.payloadLength`, payloadLength, calculated)
                             offset += 4
                             if (body.length) {
                                 this.writeBytes(offset, body)
@@ -191,6 +200,13 @@ export class ISAKMP extends BaseHeader {
                 }
             }
         }
+    }
+
+    //Decode: an IKEv1 message whose payloads are encrypted (major version 1, Encryption flag 0x01)
+    #ikev1Encrypted(): boolean {
+        const major: number = this.instance.version.major.getValue(0)
+        const flags: number = this.instance.flags.getValue(0)
+        return major === 1 && (flags & 0x01) === 0x01
     }
 
     public readonly id: string = 'isakmp'

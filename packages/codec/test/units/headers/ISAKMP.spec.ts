@@ -34,7 +34,7 @@ test('ISAKMP crafted IKEv1 (version 1.0) re-encodes byte-identically', async ():
         {id: 'isakmp', data: {
             initiatorSPI: 'aabbccddeeff0011', responderSPI: '2233445566778899',
             nextPayload: 8, // Hash payload (IKEv1)
-            version: {major: 1, minor: 0}, exchangeType: 5, flags: 0x01, messageId: 0x12345678,
+            version: {major: 1, minor: 0}, exchangeType: 5, flags: 0x00, messageId: 0x12345678,
             length: 40,
             payloads: [
                 {nextPayload: 0, critical: false, reserved: 0, payloadLength: 12, body: 'deadbeef11223344'}
@@ -125,4 +125,28 @@ test('ISAKMP multi-payload chain (critical + reserved bits) round-trips exactly'
     assert.strictEqual(isakmp.payloads[2].critical, true)
     assert.strictEqual(isakmp.payloads[2].reserved, 42)
     assert.strictEqual((await codec.encode(decoded)).packet.toString('hex'), packet.toString('hex'), 'byte-perfect')
+})
+
+// IKEv1 with the Encryption flag (0x01): the payloads after the header are ciphertext (RFC 2408 3.1), kept
+// whole as encryptedPayloads instead of being walked as a payload chain, so the Length is not reported.
+test('ISAKMP IKEv1 encrypted payloads are kept whole and re-encode byte-identically', async (): Promise<void> => {
+    const ciphertext: string = 'c3'.repeat(32)
+    const {packet}: CodecEncodeResult = await codec.encode([
+        {id: 'eth', data: {dmac: '00:00:00:00:00:00', smac: '00:00:00:00:00:00', etherType: '0800'}},
+        {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2', protocol: 17}},
+        {id: 'udp', data: {srcport: 500, dstport: 500}},
+        {id: 'isakmp', data: {
+            initiatorSPI: 'aabbccddeeff0011', responderSPI: '2233445566778899', nextPayload: 8,
+            version: {major: 1, minor: 0}, exchangeType: 5, flags: 0x01, messageId: 1, encryptedPayloads: ciphertext
+        }}
+    ])
+    const decoded: CodecDecodeResult[] = await codec.decode(packet)
+    AssertLayers(decoded, ['eth', 'ipv4', 'udp', 'isakmp'])
+    const isakmp: any = Layer(decoded, 'isakmp').data
+    assert.strictEqual(isakmp.length, 60)
+    assert.strictEqual(isakmp.encryptedPayloads, ciphertext)
+    assert.strictEqual(isakmp.payloads, undefined)
+    const again: CodecEncodeResult = await codec.encode(decoded)
+    assert.strictEqual(again.packet.toString('hex'), packet.toString('hex'), 'byte-perfect')
+    assert.deepStrictEqual(again.errors.filter((error: any): boolean => error.id === 'isakmp' && error.severity === 'warning'), [])
 })

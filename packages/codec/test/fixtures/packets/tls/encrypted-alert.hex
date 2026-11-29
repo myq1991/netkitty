@@ -1,0 +1,3 @@
+# TLS 1.2 Alert record sent after ChangeCipherSpec: the 26-octet record is an encrypted alert (no level or description in the clear),
+# kept whole as encryptedAlert. source: pcaps/cms_sassn6_2_tls重新连接失败用例.pcapng frame 148; tshark: "Encrypted Alert"
+7897c37718209c2f9d7e80ed0800450000474542400080060000c0a87c0cc0a87c64e045238e050673266b488960501800ff79fb0000150303001abf05fee485e0fef5801847623c1ccec8e9ec94cc396b47db50ca

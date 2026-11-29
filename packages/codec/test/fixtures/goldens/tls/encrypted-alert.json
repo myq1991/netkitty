@@ -1,0 +1,72 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "78:97:c3:77:18:20",
+      "smac": "9c:2f:9d:7e:80:ed",
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 4,
+      "hdrLen": 20,
+      "dsfield": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "length": 71,
+      "id": 17730,
+      "flags": {
+        "rb": 0,
+        "df": 1,
+        "mf": 0
+      },
+      "fragOffset": 0,
+      "ttl": 128,
+      "protocol": 6,
+      "checksum": 0,
+      "sip": "192.168.124.12",
+      "dip": "192.168.124.100"
+    },
+    "errors": []
+  },
+  {
+    "id": "tcp",
+    "data": {
+      "srcport": 57413,
+      "dstport": 9102,
+      "seq": 84308774,
+      "ack": 1799915872,
+      "hdrLen": 20,
+      "flags": {
+        "res": 0,
+        "ae": false,
+        "cwr": false,
+        "ece": false,
+        "urg": false,
+        "ack": true,
+        "push": true,
+        "rst": false,
+        "syn": false,
+        "fin": false
+      },
+      "window": 255,
+      "checksum": 31227,
+      "urgPtr": 0
+    },
+    "errors": []
+  },
+  {
+    "id": "tls-alert",
+    "data": {
+      "contentType": 21,
+      "version": "TLS1.2",
+      "length": 26,
+      "encryptedAlert": "bf05fee485e0fef5801847623c1ccec8e9ec94cc396b47db50ca"
+    },
+    "errors": []
+  }
+]

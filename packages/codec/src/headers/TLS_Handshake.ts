@@ -9,6 +9,8 @@ import {
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {HexToBuffer} from '../helper/HexToBuffer'
+import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
+import {CodecModule} from '../types/CodecModule'
 
 enum TLSver {
     SSL_3_0 = 'SSL3.0',
@@ -90,6 +92,33 @@ export class TLS_Handshake extends BaseHeader {
      * ends inside a message, or past the packet, does not.
      * @param length
      */
+    //Handshake types sent in plaintext: the TLS 1.2 and earlier messages before ChangeCipherSpec (the
+    //CertificateURL, CertificateStatus and SupplementalData extensions' included) and the TLS 1.3 hellos
+    static readonly #PLAINTEXT_TYPES: number[] = [0, 1, 2, 3, 4, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23]
+
+    //This record is an encrypted handshake message (see encryptedMessage)
+    #encrypted: boolean = false
+
+    /**
+     * Decode: whether the record is not plaintext handshake messages — it follows a ChangeCipherSpec in
+     * this segment, or its content does not read as messages: a type no plaintext message has, or messages
+     * that leave a partial message header at the record end. A message running past the record end is
+     * a fragment and does not count; neither does a record cut by the capture before it can tell.
+     */
+    #encryptedRecord(): boolean {
+        if (this.prevCodecModules.some((layer: CodecModule): boolean => layer.id === 'tls-ccsp')) return true
+        const available: number = this.packet.length - this.startPos
+        const recordEnd: number = 5 + this.instance.length.getValue(0)
+        let offset: number = 5
+        while (offset < recordEnd) {
+            if (offset + 4 > recordEnd) return true
+            if (offset + 4 > available) return false
+            if (!TLS_Handshake.#PLAINTEXT_TYPES.includes(this.packet[this.startPos + offset])) return true
+            offset += 4 + this.packet.readUIntBE(this.startPos + offset + 1, 3)
+        }
+        return false
+    }
+
     #endsAfterWholeMessages(length: number): boolean {
         const recordEnd: number = this.startPos + 5 + length
         if (recordEnd > this.packet.length) return false
@@ -535,12 +564,33 @@ export class TLS_Handshake extends BaseHeader {
                     })
                 }
             },
+            //A record whose content is not plaintext handshake messages: one after a ChangeCipherSpec in the
+            //same segment (the Finished of TLS 1.2 and earlier), or one whose content does not read as
+            //handshake messages (a type no plaintext message has, or messages that do not fill the record).
+            //Kept whole and verbatim, as Wireshark shows an Encrypted Handshake Message; the fields of a
+            //message are then absent. Given, it is written in place of the message.
+            encryptedMessage: {
+                type: 'string',
+                contentEncoding: StringContentEncodingEnum.HEX,
+                label: 'Encrypted Handshake Message',
+                decode: (): void => {
+                    this.#encrypted = this.#encryptedRecord()
+                    if (!this.#encrypted) return
+                    const available: number = Math.max(this.packet.length - this.startPos - 5, 0)
+                    this.instance.encryptedMessage.setValue(BufferToHex(this.readBytes(5, Math.min(this.instance.length.getValue(0), available))))
+                },
+                encode: (): void => {
+                    this.#encrypted = !this.isLeftOut(this.instance.encryptedMessage)
+                    if (this.#encrypted) this.writeBytes(5, HexToBuffer(this.instance.encryptedMessage.getValue()))
+                }
+            },
             handshakeType: {
                 type: 'string',
                 label: 'Handshake Type',
                 minimum: 0,
                 maximum: 65535,
                 decode: (): void => {
+                    if (this.#encrypted) return
                     const handshakeType: number = BufferToUInt8(this.readBytes(5, 1))
                     switch (handshakeType) {
                         case 0: {
@@ -597,6 +647,7 @@ export class TLS_Handshake extends BaseHeader {
                     }
                 },
                 encode: (): void => {
+                    if (this.#encrypted) return
                     const handshakeType: string = this.instance.handshakeType.getValue('0')
                     switch (handshakeType) {
                         case HandshakeType.Handshake_1: {
@@ -681,9 +732,11 @@ export class TLS_Handshake extends BaseHeader {
                 minimum: 0,
                 maximum: 16777215,
                 decode: (): void => {
+                    if (this.#encrypted) return
                     this.instance.handshakeLength.setValue(BufferToUInt32(this.readBytes(6, 3)))
                 },
                 encode: (): void => {
+                    if (this.#encrypted) return
                     const write: (length: number) => void = (length: number): void => this.writeBytes(6, HexToBuffer(length.toString(16).padStart(6, '0')))
                     const given: boolean = !this.isLeftOut(this.instance.handshakeLength)
                     write(given ? this.instance.handshakeLength.getValue(0) : 0)
@@ -747,6 +800,7 @@ export class TLS_Handshake extends BaseHeader {
                     raw: {type: 'string', contentEncoding: 'hex', label: 'Unparsed Body'}
                 },
                 decode: (): void => {
+                    if (this.#encrypted) return
                     const handshakeLength: number = (this.instance.handshakeLength.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found')))
                     //handshakeLength describes the whole (possibly reassembled) message, which may
                     //span multiple TLS records. The body carried by THIS record is bounded by the
@@ -771,6 +825,7 @@ export class TLS_Handshake extends BaseHeader {
                     }
                 },
                 encode: (): void => {
+                    if (this.#encrypted) return
                     const md: any = this.instance.messagedata
                     if (this.messagedataRawFallbackActive()) {
                         this.writeBytes(9, HexToBuffer(md.raw.getValue().toString()))

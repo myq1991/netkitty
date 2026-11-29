@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert'
 import {LoadPacket} from '../../lib/Fixtures'
-import {AssertRoundTrip, Layer, Decode, codec} from '../../lib/RoundTrip'
+import {AssertRoundTrip, AssertLayers, Layer, Decode, codec} from '../../lib/RoundTrip'
 import {CodecDecodeResult} from '../../../src/types/CodecDecodeResult'
 import {CodecEncodeInput} from '../../../src/types/CodecEncodeInput'
 import {CodecEncodeResult} from '../../../src/types/CodecEncodeResult'
@@ -245,4 +245,32 @@ test('TLS server name with a non-ASCII octet re-encodes as captured', async (): 
     const handshake: any = Layer(await AssertRoundTrip(frame), 'tls-handshake').data
     const serverName: any = handshake.messagedata.extensions.find((extension: any): boolean => extension.name === 'server_name')
     assert.strictEqual(serverName.serverNames[0].hostName, 'åxample.com')
+})
+
+// Content a record carries in ciphertext is kept whole: an Alert record of other than 2 octets (sent after
+// ChangeCipherSpec) as encryptedAlert, and a Handshake record after a ChangeCipherSpec in the same segment
+// (the Finished) as encryptedMessage. Their lengths then match what is written, so re-encoding warns of none.
+test('TLS encrypted alerts and handshake messages are kept whole, with no length warning', async (): Promise<void> => {
+    const alert: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('tls/encrypted-alert').buffer)
+    AssertLayers(alert, ['eth', 'ipv4', 'tcp', 'tls-alert'])
+    const alertData: any = Layer(alert, 'tls-alert').data
+    assert.strictEqual(alertData.encryptedAlert.length, 26 * 2)
+    assert.strictEqual(alertData.levelType, undefined)
+    assert.strictEqual(alertData.descriptionType, undefined)
+    const flight: CodecDecodeResult[] = await AssertRoundTrip(LoadPacket('tls/encrypted-finished').buffer)
+    AssertLayers(flight, ['eth', 'ipv4', 'tcp', 'tls-handshake', 'tls-ccsp', 'tls-handshake'])
+    const finished: any = flight[5].data
+    assert.strictEqual(finished.length, 40)
+    assert.strictEqual(finished.encryptedMessage.length, 40 * 2)
+    assert.strictEqual(finished.handshakeType, undefined)
+    for (const decoded of [alert, flight]) {
+        const result: CodecEncodeResult = await codec.encode(decoded)
+        assert.deepStrictEqual(result.errors.filter((error: any): boolean => error.id.startsWith('tls') && error.severity === 'warning'), [])
+    }
+    //Given in place of the fields, the encrypted content is written as given
+    const built: CodecEncodeResult = await codec.encode([
+        {id: 'eth', data: {}}, {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}}, {id: 'tcp', data: {srcport: 443, dstport: 40000}},
+        {id: 'tls-alert', data: {version: 'TLS1.2', encryptedAlert: 'aa'.repeat(26)}}
+    ])
+    assert.strictEqual(built.packet.subarray(54).toString('hex'), '150303001a' + 'aa'.repeat(26))
 })

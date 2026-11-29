@@ -114,3 +114,23 @@ test('RTPS rejects a non-magic UDP payload, and truncation survives', async (): 
     const full: Buffer = LoadPacket('rtps/info-ts-data').buffer
     await AssertDecodeSurvives(full.subarray(0, full.length - 8))
 })
+
+// octetsToNextHeader 0 means "to the end of the message" except on PAD and INFO_TS, whose 0 is an empty
+// body (RTPS 2.3 9.4.5.1.3): a non-last INFO_TS with 0 is followed at once by the next submessage, which
+// used to be swallowed into it.
+test('RTPS INFO_TS with octetsToNextHeader 0 is empty and the next submessage follows', async (): Promise<void> => {
+    const rtps: string = '52545053' + '0201' + '0101' + '00'.repeat(12) + '09010000' + '15010400' + 'aabbccdd'
+    const {packet}: CodecEncodeResult = await codec.encode([
+        {id: 'eth', data: {etherType: '0800'}},
+        {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2', protocol: 17}},
+        {id: 'udp', data: {srcport: 7400, dstport: 7400}},
+        {id: 'raw', data: {data: rtps}}
+    ])
+    const decoded: CodecDecodeResult[] = await AssertRoundTrip(packet)
+    assert.deepStrictEqual((Layer(decoded, 'rtps').data as any).submessages, [
+        {submessageId: 9, flags: 1, submessageLength: 0, body: ''},
+        {submessageId: 0x15, flags: 1, submessageLength: 4, body: 'aabbccdd'}
+    ])
+    const again: CodecEncodeResult = await codec.encode(decoded)
+    assert.deepStrictEqual(again.errors.filter((error: any): boolean => error.id === 'rtps' && error.severity === 'warning'), [])
+})

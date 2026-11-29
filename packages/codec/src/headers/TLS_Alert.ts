@@ -2,6 +2,9 @@ import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {BufferToInt8, BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
+import {BufferToHex} from '../helper/BufferToHex'
+import {HexToBuffer} from '../helper/HexToBuffer'
+import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 
 enum TLSver {
     SSL_3_0 = 'SSL3.0',
@@ -62,6 +65,9 @@ enum Description_type {
  * requires a Content Type of 21 and a recognized legacy Version (0x0300-0x0304).
  */
 export class TLS_Alert extends BaseHeader {
+
+    //This record is an encrypted alert (see encryptedAlert)
+    #encrypted: boolean = false
     public SCHEMA: ProtocolJSONSchema = {
         type: 'object',
         properties: {
@@ -179,12 +185,32 @@ export class TLS_Alert extends BaseHeader {
                     })
                 }
             },
+            //An alert is two octets; a record of another length is an encrypted alert (sent after
+            //ChangeCipherSpec), kept whole and verbatim as Wireshark shows an Encrypted Alert, with no level
+            //or description. Given, it is written in place of them.
+            encryptedAlert: {
+                type: 'string',
+                contentEncoding: StringContentEncodingEnum.HEX,
+                label: 'Encrypted Alert',
+                decode: (): void => {
+                    const length: number = this.instance.length.getValue(0)
+                    this.#encrypted = length !== 2
+                    if (!this.#encrypted) return
+                    const available: number = Math.max(this.packet.length - this.startPos - 5, 0)
+                    this.instance.encryptedAlert.setValue(BufferToHex(this.readBytes(5, Math.min(length, available))))
+                },
+                encode: (): void => {
+                    this.#encrypted = !this.isLeftOut(this.instance.encryptedAlert)
+                    if (this.#encrypted) this.writeBytes(5, HexToBuffer(this.instance.encryptedAlert.getValue()))
+                }
+            },
             levelType: {
                 type: 'string',
                 label: 'Alert Level Type ',
                 minimum: 0,
                 maximum: 255,
                 decode: (): void => {
+                    if (this.#encrypted) return
                     this.instance.levelType.setValue(BufferToUInt8(this.readBytes(5, 1)))
                     const type: number = this.instance.levelType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (type) {
@@ -202,6 +228,7 @@ export class TLS_Alert extends BaseHeader {
                     }
                 },
                 encode: (): void => {
+                    if (this.#encrypted) return
                     const type: string = this.instance.levelType.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (type) {
                         case 'Warning': {
@@ -229,6 +256,7 @@ export class TLS_Alert extends BaseHeader {
                 minimum: 0,
                 maximum: 255,
                 decode: (): void => {
+                    if (this.#encrypted) return
                     this.instance.descriptionType.setValue(BufferToUInt8(this.readBytes(6, 1)))
                     const type: number = this.instance.descriptionType.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (type) {
@@ -374,6 +402,7 @@ export class TLS_Alert extends BaseHeader {
                     }
                 },
                 encode: (): void => {
+                    if (this.#encrypted) return
                     const type: string = this.instance.descriptionType.getValue('0', (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     switch (type) {
                         case Description_type.code_0: {

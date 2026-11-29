@@ -52,15 +52,6 @@ export class RTPS extends BaseHeader {
         return (flags & 0x01) === 0x01
     }
 
-    /**
-     * A submessage's given field as warnIfGivenDiffers reads it: array items are kept as plain values,
-     * with no field node of their own, so this stands in for one with the value and its path.
-     * @param path
-     * @param value
-     */
-    static #itemField(path: string, value: unknown): FlexibleObject {
-        return {getValue: (): unknown => value, getPath: (): string => path} as unknown as FlexibleObject
-    }
 
     static #buildSchema(): ProtocolJSONSchema {
         return {
@@ -134,9 +125,11 @@ export class RTPS extends BaseHeader {
                                 : ((lengthBytes[0] << 8) | lengthBytes[1])
                             offset += 4
                             //A submessageLength of 0 means "the rest of the message" (only legal on the
-                            //last submessage). Otherwise the body is `submessageLength` bytes, clamped to
-                            //the bytes actually present so a lying length cannot read past the buffer.
-                            let bodyLength: number = submessageLength === 0 ? cap - offset : submessageLength
+                            //last submessage), except on PAD (0x01) and INFO_TS (0x09), whose 0 is an empty
+                            //body (RTPS 2.3 9.4.5.1.3). Otherwise the body is `submessageLength` bytes,
+                            //clamped to the bytes actually present so a lying length cannot read past the buffer.
+                            const toEnd: boolean = submessageLength === 0 && submessageId !== 0x01 && submessageId !== 0x09
+                            let bodyLength: number = toEnd ? cap - offset : submessageLength
                             if (bodyLength > cap - offset) bodyLength = cap - offset
                             if (bodyLength < 0) bodyLength = 0
                             const body: Buffer = bodyLength ? this.readBytes(offset, bodyLength) : Buffer.alloc(0)
@@ -175,7 +168,7 @@ export class RTPS extends BaseHeader {
                             //body runs to the end of the message (DDSI-RTPS octetsToNextHeader): it holds for
                             //any body, not only an empty one.
                             const toEnd: boolean = submessageLength === 0 && index === submessages.length - 1 && submessageId !== 0x01 && submessageId !== 0x09
-                            if (given && !toEnd) this.warnIfGivenDiffers(RTPS.#itemField(`${this.instance.submessages.getPath(index)}.submessageLength`, provided), body.length)
+                            if (given && !toEnd) this.warnIfGivenItemDiffers(`${this.instance.submessages.getPath(index)}.submessageLength`, provided, body.length)
                             offset += 4
                             if (body.length) {
                                 this.writeBytes(offset, body)

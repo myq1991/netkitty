@@ -1,0 +1,121 @@
+[
+  {
+    "id": "eth",
+    "data": {
+      "dmac": "32:c5:19:fc:d1:37",
+      "smac": "8e:ba:97:c1:87:e9",
+      "etherType": "0800"
+    },
+    "errors": []
+  },
+  {
+    "id": "ipv4",
+    "data": {
+      "version": 4,
+      "hdrLen": 20,
+      "dsfield": {
+        "dscp": 0,
+        "ecn": 0
+      },
+      "length": 198,
+      "id": 15485,
+      "flags": {
+        "rb": 0,
+        "df": 1,
+        "mf": 0
+      },
+      "fragOffset": 0,
+      "ttl": 47,
+      "protocol": 6,
+      "checksum": 18717,
+      "sip": "220.181.38.156",
+      "dip": "192.168.1.158"
+    },
+    "errors": []
+  },
+  {
+    "id": "tcp",
+    "data": {
+      "srcport": 443,
+      "dstport": 58887,
+      "seq": 4022844664,
+      "ack": 3654347706,
+      "hdrLen": 20,
+      "flags": {
+        "res": 0,
+        "ae": false,
+        "cwr": false,
+        "ece": false,
+        "urg": false,
+        "ack": true,
+        "push": true,
+        "rst": false,
+        "syn": false,
+        "fin": false
+      },
+      "window": 2584,
+      "checksum": 3341,
+      "urgPtr": 0
+    },
+    "errors": []
+  },
+  {
+    "id": "tls-handshake",
+    "data": {
+      "contentType": 22,
+      "version": "TLS1.2",
+      "length": 102,
+      "handshakeType": "ServerHello",
+      "handshakeLength": 98,
+      "messagedata": {
+        "version": "TLS1.2",
+        "random": "67ea0475658307c0797aca9a91d7a3377cefbd1b1b20fba99e59667f712526c4",
+        "sessionId": "b0fe2a1a7d9d29069421933e584f15b90c684b2e759ae7c2e308638175408a5e",
+        "cipherSuite": "c02f",
+        "compressionMethod": "00",
+        "extensions": [
+          {
+            "type": "ff01",
+            "name": "renegotiation_info",
+            "data": "00"
+          },
+          {
+            "type": "0010",
+            "name": "application_layer_protocol_negotiation",
+            "protocols": [
+              "http/1.1"
+            ]
+          },
+          {
+            "type": "000b",
+            "name": "ec_point_formats",
+            "ecPointFormats": [
+              "00"
+            ]
+          }
+        ]
+      }
+    },
+    "errors": []
+  },
+  {
+    "id": "tls-ccsp",
+    "data": {
+      "contentType": 20,
+      "version": "TLS1.2",
+      "length": 1,
+      "change_cipher_spec_message": "01"
+    },
+    "errors": []
+  },
+  {
+    "id": "tls-handshake",
+    "data": {
+      "contentType": 22,
+      "version": "TLS1.2",
+      "length": 40,
+      "encryptedMessage": "0000000000000000213536283a9ee41a7df4c722b21c4b33e6290a8c5d63481ea3913bc1ad3a068d"
+    },
+    "errors": []
+  }
+]
