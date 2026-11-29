@@ -100,13 +100,14 @@ export class TLS_Handshake extends BaseHeader {
     #encrypted: boolean = false
 
     /**
-     * Decode: whether the record is not plaintext handshake messages — it follows a ChangeCipherSpec in
-     * this segment, or its content does not read as messages: a type no plaintext message has, or messages
-     * that leave a partial message header at the record end. A message running past the record end is
-     * a fragment and does not count; neither does a record cut by the capture before it can tell.
+     * Decode: whether the record is not plaintext handshake messages. Its content does not read as
+     * messages (a type no plaintext message has, or a partial message header at the record end), or it
+     * follows a ChangeCipherSpec in this segment and its first message runs past the record end. Whole
+     * messages filling the record exactly are plaintext even after a ChangeCipherSpec (the TLS 1.3
+     * compatibility ChangeCipherSpec sent before a second ClientHello); without one, a message running
+     * past the record end is a fragment. A record the capture cuts before it can tell is plaintext.
      */
     #encryptedRecord(): boolean {
-        if (this.prevCodecModules.some((layer: CodecModule): boolean => layer.id === 'tls-ccsp')) return true
         const available: number = this.packet.length - this.startPos
         const recordEnd: number = 5 + this.instance.length.getValue(0)
         let offset: number = 5
@@ -116,7 +117,7 @@ export class TLS_Handshake extends BaseHeader {
             if (!TLS_Handshake.#PLAINTEXT_TYPES.includes(this.packet[this.startPos + offset])) return true
             offset += 4 + this.packet.readUIntBE(this.startPos + offset + 1, 3)
         }
-        return false
+        return offset > recordEnd && this.prevCodecModules.some((layer: CodecModule): boolean => layer.id === 'tls-ccsp')
     }
 
     #endsAfterWholeMessages(length: number): boolean {
@@ -564,9 +565,9 @@ export class TLS_Handshake extends BaseHeader {
                     })
                 }
             },
-            //A record whose content is not plaintext handshake messages: one after a ChangeCipherSpec in the
-            //same segment (the Finished of TLS 1.2 and earlier), or one whose content does not read as
-            //handshake messages (a type no plaintext message has, or messages that do not fill the record).
+            //A record whose content is not plaintext handshake messages (see #encryptedRecord): the Finished
+            //of TLS 1.2 and earlier after a ChangeCipherSpec in the same segment, or one whose content does
+            //not read as handshake messages (a type no plaintext message has, or a partial message header).
             //Kept whole and verbatim, as Wireshark shows an Encrypted Handshake Message; the fields of a
             //message are then absent. Given, it is written in place of the message.
             encryptedMessage: {
