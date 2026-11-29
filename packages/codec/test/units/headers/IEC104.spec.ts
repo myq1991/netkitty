@@ -291,8 +291,10 @@ function apduOf(result: CodecEncodeResult): string {
     return result.packet.subarray(54).toString('hex')
 }
 
+//The IEC 104 layer's own warnings: some captured fixtures carry a TCP checksum that does not match
+//their bytes, which TCP reports on its own layer.
 function warnings(result: CodecEncodeResult): string[] {
-    return result.errors.filter((error: any): boolean => error.severity !== 'info').map((error: any): string => `${error.path}: ${error.message}`)
+    return result.errors.filter((error: any): boolean => error.severity !== 'info' && error.id.startsWith('IEC104')).map((error: any): string => `${error.path}: ${error.message}`)
 }
 
 // The object count left out is the number of IOA items: one per object for SQ=0, one per element for

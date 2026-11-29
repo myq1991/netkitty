@@ -54,6 +54,7 @@ export class IEC104_S_Frame extends BaseHeader {
                 encode: (): void => {
                     if (!this.isLeftOut(this.instance.apduLength)) {
                         this.writeBytes(1, UInt8ToBuffer(this.instance.apduLength.getValue(0)))
+                        this.addPostSelfEncodeHandler((): void => this.warnIfGivenDiffers(this.instance.apduLength, this.length - 2))
                         return
                     }
                     this.writeBytes(1, UInt8ToBuffer(0))

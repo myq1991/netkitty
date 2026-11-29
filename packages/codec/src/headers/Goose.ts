@@ -319,7 +319,7 @@ export class Goose extends BaseHeader {
                         //decoded (it may itself be inconsistent in a malformed frame).
                         const rawBuffer: Buffer = Buffer.from(this.instance.goosePdu.raw.getValue().toString(), 'hex')
                         this.writeBytes(8, rawBuffer)
-                        if (!this.isLeftOut(this.instance.length)) return
+                        if (!this.isLeftOut(this.instance.length)) return this.warnIfGivenDiffers(this.instance.length, 8 + rawBuffer.length)
                         this.instance.length.setValue(8 + rawBuffer.length)
                         return
                     }
@@ -329,7 +329,7 @@ export class Goose extends BaseHeader {
                      * Update the length only if it is not set
                      * Update length(APPID's length + Length's length + Reserved1's length + Reserved2's length + goosePdu's length)
                      */
-                    if (!this.isLeftOut(this.instance.length)) return
+                    if (!this.isLeftOut(this.instance.length)) return this.warnIfGivenDiffers(this.instance.length, 2 + 2 + 2 + 2 + goosePduBuffer.length)
                     this.instance.length.setValue(2 + 2 + 2 + 2 + goosePduBuffer.length)
                 },
                 properties: {

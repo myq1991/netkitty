@@ -79,14 +79,16 @@ export class IPv4 extends BaseHeader {
                     this.instance.hdrLen.setValue(this.readBits(0, 1, 4, 4) * 4)
                 },
                 encode: function (this: IPv4): void {
-                    if (!this.isLeftOut(this.instance.hdrLen)) {
+                    const given: boolean = !this.isLeftOut(this.instance.hdrLen)
+                    if (given) {
                         const headerLength: number = this.instance.hdrLen.getValue(0)
                         if (headerLength < 20) this.recordError(this.instance.hdrLen.getPath(), 'Header length should be at least 20')
                         this.writeBits(0, 1, 4, 4, Math.floor(headerLength / 4))
-                        return
+                    } else {
+                        this.writeBits(0, 1, 4, 4, 0)
                     }
-                    this.writeBits(0, 1, 4, 4, 0)
                     this.addPostSelfEncodeHandler((): void => {
+                        if (given) return this.warnIfGivenDiffers(this.instance.hdrLen, this.length)
                         this.instance.hdrLen.setValue(this.length)
                         this.writeBits(0, 1, 4, 4, Math.floor(this.length / 4))
                     }, 10)
@@ -135,21 +137,19 @@ export class IPv4 extends BaseHeader {
                 },
                 encode: function (this: IPv4): void {
                     //Left out: the total length is only known once every layer above is encoded
-                    if (!this.isLeftOut(this.instance.length)) {
-                        this.writeBytes(2, UInt16ToBuffer(this.instance.length.getValue(0)))
-                    } else {
-                        this.writeBytes(2, UInt16ToBuffer(0))
-                        this.addPostPacketEncodeHandler((): void => {
-                            let startCount: boolean = false
-                            let totalLength: number = 0
-                            this.codecModules.forEach((codecModule: CodecModule): void => {
-                                if (codecModule === this) startCount = true
-                                if (startCount) totalLength += codecModule.length
-                            })
-                            this.instance.length.setValue(totalLength)
-                            this.writeBytes(2, UInt16ToBuffer(totalLength))
-                        }, 1)
-                    }
+                    const given: boolean = !this.isLeftOut(this.instance.length)
+                    this.writeBytes(2, UInt16ToBuffer(given ? this.instance.length.getValue(0) : 0))
+                    this.addPostPacketEncodeHandler((): void => {
+                        let startCount: boolean = false
+                        let totalLength: number = 0
+                        this.codecModules.forEach((codecModule: CodecModule): void => {
+                            if (codecModule === this) startCount = true
+                            if (startCount) totalLength += codecModule.length
+                        })
+                        if (given) return this.warnIfGivenDiffers(this.instance.length, totalLength)
+                        this.instance.length.setValue(totalLength)
+                        this.writeBytes(2, UInt16ToBuffer(totalLength))
+                    }, 1)
                 }
             },
             id: {
@@ -267,7 +267,8 @@ export class IPv4 extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(10, 2)))
                 },
                 encode: function (this: IPv4): void {
-                    if (!this.isLeftOut(this.instance.checksum)) {
+                    const given: boolean = !this.isLeftOut(this.instance.checksum)
+                    if (given) {
                         let checksum: number = this.instance.checksum.getValue(0)
                         checksum = checksum > 65535 ? 65535 : checksum
                         checksum = checksum < 0 ? 0 : checksum
@@ -276,12 +277,14 @@ export class IPv4 extends BaseHeader {
                     } else {
                         this.instance.checksum.setValue(0)
                         this.writeBytes(10, UInt16ToBuffer(0))
-                        this.addPostPacketEncodeHandler((): void => {
-                            const calcChecksum: number = this.calculateIPv4Checksum(this.packet.subarray(this.startPos, this.endPos))
-                            this.instance.checksum.setValue(calcChecksum)
-                            this.writeBytes(10, UInt16ToBuffer(calcChecksum))
-                        }, 2)
                     }
+                    this.addPostPacketEncodeHandler((): void => {
+                        const calculate: () => number = (): number => this.calculateIPv4Checksum(this.packet.subarray(this.startPos, this.endPos))
+                        if (given) return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(10, 2, calculate))
+                        const calcChecksum: number = calculate()
+                        this.instance.checksum.setValue(calcChecksum)
+                        this.writeBytes(10, UInt16ToBuffer(calcChecksum))
+                    }, 2)
                 }
             },
             sip: {

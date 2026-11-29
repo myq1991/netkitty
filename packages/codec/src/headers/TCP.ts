@@ -89,13 +89,13 @@ export class TCP extends BaseHeader {
      * @param tcpHeaderBuffer
      * @protected
      */
-    protected calculateTCPChecksum(tcpHeaderBuffer: Buffer): number {
+    protected calculateTCPChecksum(tcpHeaderBuffer: Buffer, record: boolean = true): number | undefined {
         //The pseudo-header comes from the nearest IPv4/IPv6 layer beneath, past AH or IPv6 extension
         //headers. A TCP layer with no IP beneath is a legitimate crafted stack: record it and leave 0.
         const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(6, tcpHeaderBuffer.length)
         if (!pseudoHeader) {
-            this.recordError(this.instance.checksum.getPath(), 'Cannot compute TCP checksum: no IP layer beneath TCP')
-            return 0
+            if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute TCP checksum: no IP layer beneath TCP')
+            return undefined
         }
         return InternetChecksum(pseudoHeader, tcpHeaderBuffer)
     }
@@ -232,16 +232,17 @@ export class TCP extends BaseHeader {
                     this.instance.hdrLen.setValue(this.readBits(12, 1, 0, 4) * 4)
                 },
                 encode: function (this: TCP): void {
-                    if (!this.isLeftOut(this.instance.hdrLen)) {
+                    const given: boolean = !this.isLeftOut(this.instance.hdrLen)
+                    if (given) {
                         const hdrLen: number = this.instance.hdrLen.getValue(0)
                         this.instance.hdrLen.setValue(hdrLen)
                         this.writeBits(12, 1, 0, 4, Math.floor(hdrLen / 4))
-                    } else {
-                        this.addPostSelfEncodeHandler((): void => {
-                            this.instance.hdrLen.setValue(Math.floor(this.length / 4) * 4)
-                            this.writeBits(12, 1, 0, 4, Math.floor(this.length / 4))
-                        }, 1)
                     }
+                    this.addPostSelfEncodeHandler((): void => {
+                        if (given) return this.warnIfGivenDiffers(this.instance.hdrLen, Math.floor(this.length / 4) * 4)
+                        this.instance.hdrLen.setValue(Math.floor(this.length / 4) * 4)
+                        this.writeBits(12, 1, 0, 4, Math.floor(this.length / 4))
+                    }, 1)
                 }
             },
             flags: {
@@ -414,26 +415,33 @@ export class TCP extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(16, 2)))
                 },
                 encode: function (this: TCP): void {
-                    if (!this.isLeftOut(this.instance.checksum)) {
+                    const given: boolean = !this.isLeftOut(this.instance.checksum)
+                    if (given) {
                         const checksum: number = this.instance.checksum.getValue(0)
                         this.instance.checksum.setValue(checksum)
                         this.writeBytes(16, UInt16ToBuffer(checksum))
                     } else {
                         this.instance.checksum.setValue(0)
                         this.writeBytes(16, UInt16ToBuffer(0))
-                        this.addPostPacketEncodeHandler((): void => {
-                            //Calculate checksum after packet encoded
-                            let startPos: number = 0
-                            let endPos: number = 0
-                            this.codecModules.forEach((codecModule: CodecModule): void => {
-                                if (codecModule === this) startPos = codecModule.startPos
-                                endPos = codecModule.endPos > endPos ? codecModule.endPos : endPos
-                            })
-                            const calcChecksum: number = this.calculateTCPChecksum(this.packet.subarray(startPos, endPos))
-                            this.instance.checksum.setValue(calcChecksum)
-                            this.writeBytes(16, UInt16ToBuffer(calcChecksum))
-                        }, 100)
                     }
+                    this.addPostPacketEncodeHandler((): void => {
+                        //Calculate checksum after packet encoded
+                        let startPos: number = 0
+                        let endPos: number = 0
+                        this.codecModules.forEach((codecModule: CodecModule): void => {
+                            if (codecModule === this) startPos = codecModule.startPos
+                            endPos = codecModule.endPos > endPos ? codecModule.endPos : endPos
+                        })
+                        const calculate: () => number | undefined = (): number | undefined => this.calculateTCPChecksum(this.packet.subarray(startPos, endPos), !given)
+                        if (given) {
+                            const calculated: number | undefined = this.withOctetsZeroed(16, 2, calculate)
+                            if (calculated !== undefined) this.warnIfGivenDiffers(this.instance.checksum, calculated)
+                            return
+                        }
+                        const calcChecksum: number = calculate() ?? 0
+                        this.instance.checksum.setValue(calcChecksum)
+                        this.writeBytes(16, UInt16ToBuffer(calcChecksum))
+                    }, 100)
                 }
             },
             urgPtr: {

@@ -776,6 +776,70 @@ export abstract class BaseHeader {
     }
 
     /**
+     * For an autoCalculated length, count or checksum that was given: warn when the given value differs
+     * from `calculated`, the value encode writes when the field is left out, worked out the same way
+     * over what is actually written. The given value stays the one written. Call it where the left-out
+     * branch calculates, once the bytes it covers are final. No warning is added when one is already
+     * recorded at the field's path (the header named the mismatch more precisely).
+     * @param field the given field
+     * @param calculated the value encode calculates for it
+     * @protected
+     */
+    protected warnIfGivenDiffers(field: FlexibleObject, calculated: number | bigint | string): void {
+        const given: unknown = field.getValue()
+        const same: boolean = typeof calculated === 'string'
+            ? String(given).toLowerCase() === calculated.toLowerCase()
+            : String(given) === String(calculated)
+        if (same) return
+        const path: string = field.getPath()
+        if (this.errors.some((error: CodecErrorInfo): boolean => error.path === path)) return
+        const shown: string = typeof calculated === 'string' ? calculated.toLowerCase() : String(calculated)
+        this.recordError(path, `${this.#labelAt(path)} ${String(given)} differs from ${shown}, the value encode calculates for what is written; written as given`, 'warning')
+    }
+
+    /**
+     * Run `calculate` with `length` octets at header-relative `offset` set to zero, then put the octets
+     * back: a checksum is calculated over its own field as zeros, and a given checksum already sits there.
+     * @param offset
+     * @param length
+     * @param calculate
+     * @protected
+     */
+    protected withOctetsZeroed<T>(offset: number, length: number, calculate: () => T): T {
+        const kept: Buffer = Buffer.from(this.readBytes(offset, length, true))
+        this.writeBytes(offset, Buffer.alloc(length))
+        try {
+            return calculate()
+        } finally {
+            this.writeBytes(offset, kept)
+        }
+    }
+
+    /**
+     * The schema label of the field at `path` (dotted, with [index] for array items), or the last path
+     * segment when the schema has none there
+     * @param path
+     * @private
+     */
+    #labelAt(path: string): string {
+        const segments: string[] = path.split('.').flatMap((segment: string): string[] => segment.split(/\[\d+\]/).filter((name: string): boolean => !!name).concat(/\[\d+\]$/.test(segment) ? ['[]'] : []))
+        let node: ProtocolFieldJSONSchema | undefined = this.SCHEMA as ProtocolFieldJSONSchema
+        for (const segment of segments) {
+            if (!node) break
+            const candidates: ProtocolFieldJSONSchema[] = [node, ...((node.anyOf || []) as ProtocolFieldJSONSchema[]), ...((node.oneOf || []) as ProtocolFieldJSONSchema[])]
+            if (segment === '[]') {
+                const items: unknown = candidates.map((candidate: ProtocolFieldJSONSchema): unknown => candidate.items).find((found: unknown): boolean => !!found && !Array.isArray(found))
+                node = items as ProtocolFieldJSONSchema | undefined
+                continue
+            }
+            node = candidates.map((candidate: ProtocolFieldJSONSchema): ProtocolFieldJSONSchema | undefined => candidate.properties ? candidate.properties[segment] as ProtocolFieldJSONSchema | undefined : undefined)
+                .find((found: ProtocolFieldJSONSchema | undefined): boolean => !!found)
+        }
+        const label: unknown = node ? node.label : undefined
+        return typeof label === 'string' && label ? label : path.replace(/^.*\./, '')
+    }
+
+    /**
      * The nearest IPv4 or IPv6 layer beneath this one, skipping whatever sits in between (AH, IPv6
      * extension headers, …); undefined when there is none.
      * @protected
