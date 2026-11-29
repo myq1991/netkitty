@@ -1,8 +1,6 @@
 import {DNS} from './DNS'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 
-/** A decoded DNS name {value, raw} — mirrors DNS's internal type (value = readable, raw = wire bytes). */
-type DnsName = {value: string, raw: string}
 
 /**
  * NBNS — NetBIOS Name Service (RFC 1002), the NetBIOS-over-TCP/IP name service on UDP 137. The message
@@ -53,21 +51,18 @@ export class NBNS extends DNS {
         return out
     }
 
-    protected readName(offset: number): {name: DnsName, next: number} {
-        const result: {name: DnsName, next: number} = super.readName(offset)
-        const parts: string[] = result.name.value.split('.')
+    //The NetBIOS name label decoded to "NAME<XX>"; DNS reads and re-emits the exact wire bytes
+    protected presentedName(labels: string): string {
+        const parts: string[] = labels.split('.')
         parts[0] = NBNS.#decodeNetBIOSName(parts[0])
-        return {name: {value: parts.join('.'), raw: result.name.raw}, next: result.next}
+        return parts.join('.')
     }
 
-    protected writeName(offset: number, name: DnsName | undefined): number {
-        //Byte-perfect for a decoded name: re-emit the exact wire bytes.
-        if (name && name.raw) return super.writeName(offset, name)
-        //Crafted from value: first-level-encode the NetBIOS name label, then let DNS build the labels.
-        const value: string = name && name.value ? name.value : ''
+    //A name written from value: first-level-encode the NetBIOS name label, then let DNS build the labels
+    protected writeNameValue(offset: number, value: string): number {
         const parts: string[] = value.split('.')
         parts[0] = NBNS.#encodeNetBIOSName(parts[0])
-        return super.writeName(offset, {value: parts.join('.'), raw: ''})
+        return super.writeNameValue(offset, parts.join('.'))
     }
 
     public readonly id: string = 'nbns'

@@ -108,10 +108,10 @@ export class DNS extends BaseHeader {
                         rcode: this.#flagInt('rcode', 3, 4, 4, 'Reply Code')
                     }
                 },
-                qdcount: this.fieldUInt('qdcount', 4, 2, 'Questions'),
-                ancount: this.fieldUInt('ancount', 6, 2, 'Answer RRs'),
-                nscount: this.fieldUInt('nscount', 8, 2, 'Authority RRs'),
-                arcount: this.fieldUInt('arcount', 10, 2, 'Additional RRs'),
+                qdcount: this.#countField('qdcount', 4, 'Questions', 'questions'),
+                ancount: this.#countField('ancount', 6, 'Answer RRs', 'answers'),
+                nscount: this.#countField('nscount', 8, 'Authority RRs', 'authorities'),
+                arcount: this.#countField('arcount', 10, 'Additional RRs', 'additionals'),
                 questions: {
                     type: 'array',
                     label: 'Queries',
@@ -166,6 +166,51 @@ export class DNS extends BaseHeader {
 
     //A resource-record section (Answer/Authority/Additional): NAME TYPE CLASS TTL RDLENGTH RDATA, each
     //continuing from the shared cursor. RDLENGTH is derived from the RDATA byte length on encode.
+    /**
+     * A section count at `offset`: left out, the number of entries written in `section`; given, written as
+     * given (a count decode reads past, or short of, the entries), with a warning when it differs
+     * @param name
+     * @param offset
+     * @param label
+     * @param section
+     * @private
+     */
+    static #countField(name: string, offset: number, label: string, section: string): ProtocolFieldJSONSchema {
+        return {
+            type: 'integer',
+            autoCalculated: true,
+            label: label,
+            minimum: 0,
+            maximum: 65535,
+            decode: function (this: DNS): void {
+                (this.instance as any)[name].setValue(BufferToUInt16(this.readBytes(offset, 2)))
+            },
+            encode: function (this: DNS): void {
+                const node: any = (this.instance as any)[name]
+                const entries: unknown = (this.instance as any)[section].getValue()
+                const written: number = Array.isArray(entries) ? entries.length : 0
+                if (this.isLeftOut(node)) {
+                    if (written > 65535) this.recordError(node.getPath(), 'Maximum value is 65535')
+                    node.setValue(Math.min(written, 65535))
+                    this.writeBytes(offset, UInt16ToBuffer(Math.min(written, 65535)))
+                    return
+                }
+                let value: number = node.getValue(0)
+                if (value > 65535) {
+                    this.recordError(node.getPath(), 'Maximum value is 65535')
+                    value = 65535
+                }
+                if (value < 0) {
+                    this.recordError(node.getPath(), 'Minimum value is 0')
+                    value = 0
+                }
+                node.setValue(value)
+                this.writeBytes(offset, UInt16ToBuffer(value))
+                this.warnIfGivenDiffers(node, written)
+            }
+        }
+    }
+
     static #recordSection(field: string, label: string, countField: string): ProtocolFieldJSONSchema {
         const nameSchema: ProtocolFieldJSONSchema = {
             type: 'object',
@@ -252,6 +297,20 @@ export class DNS extends BaseHeader {
      * labels plus the terminating null OR the 2-byte pointer, so endPos stays exact.
      */
     protected readName(offset: number): {name: DnsName, next: number} {
+        const {labels, physicalEnd}: {labels: string[], physicalEnd: number} = this.#resolveName(offset)
+        const rawLength: number = physicalEnd - offset
+        //Physically read the local name bytes (non-dry-run) so headerLength/endPos cover them.
+        const raw: string = rawLength > 0 ? BufferToHex(this.readBytes(offset, rawLength)) : ''
+        return {name: {value: this.presentedName(labels.join('.')), raw: raw}, next: physicalEnd}
+    }
+
+    /**
+     * The labels of the name at header-relative `offset`, following compression pointers (dry-run reads),
+     * and the offset just past its physical bytes (local labels plus the null or the 2-byte pointer)
+     * @param offset
+     * @private
+     */
+    #resolveName(offset: number): {labels: string[], physicalEnd: number} {
         const labels: string[] = []
         const visited: Set<number> = new Set()
         let o: number = offset
@@ -275,26 +334,72 @@ export class DNS extends BaseHeader {
             o = o + 1 + len
         }
         if (physicalEnd < 0) physicalEnd = o
-        const rawLength: number = physicalEnd - offset
-        //Physically read the local name bytes (non-dry-run) so headerLength/endPos cover them.
-        const raw: string = rawLength > 0 ? BufferToHex(this.readBytes(offset, rawLength)) : ''
-        return {name: {value: labels.join('.'), raw: raw}, next: physicalEnd}
+        return {labels: labels, physicalEnd: physicalEnd}
     }
 
     /**
-     * Write a name at `offset`. Re-emits the exact `raw` wire bytes when present (byte-perfect for a
-     * decoded name, including its compression pointer); otherwise builds an uncompressed encoding from
-     * the dotted `value` (for names crafted from scratch). Returns the offset past the written name.
+     * The name's `value` as this protocol shows it, from the dotted labels on the wire (NBNS decodes its
+     * first-level-encoded label)
+     * @param labels
+     * @protected
+     */
+    protected presentedName(labels: string): string {
+        return labels
+    }
+
+    /**
+     * Whether a name's `raw` wire bytes, written at `offset`, still stand for `value`: its local labels
+     * plus, after a compression pointer, the name already written where it points. A pointer forward
+     * (to bytes not written yet) cannot be told and counts as holding, as does a raw form that is not a
+     * name at all (a malformed capture), so a decoded name always re-emits as captured.
+     * @param offset
+     * @param raw
+     * @param value
+     * @private
+     */
+    #rawHolds(offset: number, raw: Buffer, value: string): boolean {
+        const labels: string[] = []
+        for (let index: number = 0; index < raw.length;) {
+            const len: number = raw[index]
+            if (len === 0) return index !== raw.length - 1 || this.presentedName(labels.join('.')) === value
+            if ((len & 0xc0) === 0xc0) {
+                if (index + 2 !== raw.length) return true
+                const pointer: number = ((len & 0x3f) << 8) | raw[index + 1]
+                if (pointer >= offset) return true
+                return this.presentedName([...labels, ...this.#resolveName(pointer).labels].join('.')) === value
+            }
+            if (index + 1 + len > raw.length) return true
+            labels.push(raw.subarray(index + 1, index + 1 + len).toString('latin1'))
+            index += 1 + len
+        }
+        return true
+    }
+
+    /**
+     * Write a name at `offset`. Re-emits the exact `raw` wire bytes while they still stand for `value`
+     * (byte-perfect for a decoded name, including its compression pointer); otherwise — `value` edited, or
+     * no raw — writes `value` uncompressed (see writeNameValue). Returns the offset past the written name.
      */
     protected writeName(offset: number, name: DnsName | undefined): number {
         const raw: string = name && name.raw ? name.raw : ''
         if (raw) {
             const rawBuffer: Buffer = Buffer.from(raw, 'hex')
-            this.writeBytes(offset, rawBuffer)
-            return offset + rawBuffer.length
+            if (!name || typeof name.value !== 'string' || this.#rawHolds(offset, rawBuffer, name.value)) {
+                this.writeBytes(offset, rawBuffer)
+                return offset + rawBuffer.length
+            }
         }
+        return this.writeNameValue(offset, name && name.value ? name.value : '')
+    }
+
+    /**
+     * Write the dotted `value` at `offset` as uncompressed labels and a null; the offset past it
+     * @param offset
+     * @param value
+     * @protected
+     */
+    protected writeNameValue(offset: number, value: string): number {
         let o: number = offset
-        const value: string = name && name.value ? name.value : ''
         if (value.length) {
             for (const label of value.split('.')) {
                 const labelBuffer: Buffer = Buffer.from(label, 'latin1')
