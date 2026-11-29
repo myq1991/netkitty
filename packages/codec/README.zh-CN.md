@@ -140,8 +140,9 @@ type CodecErrorInfo = {
      `tcp.hdrLen`、`ipv4.protocol`。给出的长度、计数或校验和与 encode 按实际写出的内容算出的值不同时,
      会在该字段路径上给一条 `warning`,保存前就能看到值已过时
      (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`)。
-     IPv4 上 UDP 校验和为 0(表示"不校验")不会提示。显式给出的分发字段(`etherType`、`protocol`、`nxt`、
-     `protocolType`)也不提示:与下一层不符的由 `checkConsistency()` 报告。
+     协议允许的、不同于计算值的取值不提示(IPv4 上 UDP 校验和为 0、RSVP 校验和为 0 等);IPv4 分片承载的层也不检查
+     (它的长度和校验和按整个数据报计)。TCP 上跨到下一段的 PDU 会提示:它的长度大于本帧携带的字节。显式给出的
+     分发字段(`etherType`、`protocol`、`nxt`、`protocolType`)也不提示:与下一层不符的由 `checkConsistency()` 报告。
    - `byteAlignment: N`——encode 会用 0 把该字段补齐到 N 字节的整数倍,例如 `ipv4.options`(4)、
      `tcp.options`(4)。
 
@@ -206,7 +207,9 @@ mMSString、array 等)保留为 `{dataType: 'Unknown', tag: '<标识字节 hex>'
 里嵌套的项也一样,所以能原样写回,也能按 hex 修改。其 tag 字节按给出的写;tag 不是单个完整的 BER 标识符
 (`0102`、`1f`),或构造类型的 tag 配上不是 BER 元素序列的 value 时,会给一条 warning,因为这一项解不回给出的样子。
 DNS(mDNS、LLMNR、NBNS)名字的线上字节(含压缩指针)保留在隐藏的 `raw` 里,只在它仍表示 `value` 时照写;
-改过的名字按 `value` 不压缩写出。
+改过的名字按 `value` 不压缩写出。加密发送的内容整段保留,不再当明文解:长度不是 2 的 TLS Alert 记录为
+`encryptedAlert`,同一段里 ChangeCipherSpec 之后的 TLS Handshake 记录(或内容读不成握手消息的记录)为
+`encryptedMessage`,设了加密位的 IKEv1 报文为 `encryptedPayloads`。
 
 ### 声明式外壳与命令式内核
 

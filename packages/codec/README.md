@@ -150,9 +150,12 @@ declaration plays four parts at once:
      or checksum that differs from the value encode calculates for what is actually written gets a
      `warning` at its path, so a stale value is visible before the frame is saved
      (`'Total Length 21 differs from 32, the value encode calculates for what is written; written as given'`).
-     A UDP checksum of 0 over IPv4 ("no checksum") is not flagged. A demux field (`etherType`, `protocol`,
-     `nxt`, `protocolType`) given explicitly is not flagged either: `checkConsistency()` reports one that
-     does not route to the next layer.
+     Values a protocol allows besides the calculated one are not flagged (a UDP checksum of 0 over IPv4,
+     an RSVP checksum of 0, …), nor is anything in a layer an IPv4 fragment carries (its lengths and
+     checksums count the whole datagram). A PDU over TCP that continues in the next segment is flagged:
+     its length counts more than the frame carries. A demux field (`etherType`, `protocol`, `nxt`,
+     `protocolType`) given explicitly is not flagged either: `checkConsistency()` reports one that does not
+     route to the next layer.
    - `byteAlignment: N` — encode zero-pads the field to a multiple of N bytes, e.g. `ipv4.options`
      (4) and `tcp.options` (4).
 
@@ -229,7 +232,10 @@ re-encodes as captured and can be edited as hex. Its tag octets are written as g
 BER identifier (`0102`, `1f`) or a constructed tag whose value is not a series of BER elements is reported
 with a warning, since the item would not decode back as given. A DNS (mDNS, LLMNR, NBNS) name keeps its
 wire bytes, compression pointer included, in a hidden `raw`, which is written while it still stands for
-`value`; an edited name is written from `value`, uncompressed.
+`value`; an edited name is written from `value`, uncompressed. Content sent encrypted is kept whole instead
+of being read as cleartext: a TLS Alert record of other than 2 octets is `encryptedAlert`, a TLS Handshake
+record after a ChangeCipherSpec in the same segment (or one whose content does not read as handshake
+messages) is `encryptedMessage`, and an IKEv1 message with the Encryption flag carries `encryptedPayloads`.
 
 ### The declarative shell vs. the imperative core
 
