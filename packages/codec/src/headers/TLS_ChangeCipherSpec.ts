@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {BufferToInt8, BufferToUInt16} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
@@ -169,6 +170,9 @@ export class TLS_ChangeCipherSpec extends BaseHeader {
     public id: string = 'tls-ccsp'
     public readonly matchKeys: string[] = ['tcpport:443']
     public readonly heuristicFallback: boolean = true
+
+    //Records follow one another in a TCP segment: any TLS record may follow another
+    public readonly heuristicParents: HeuristicParent[] = ['tls-handshake', 'tls-ccsp', 'tls-alert', 'tls-appdata', 'tls-heartbeat']
     public name: string = 'Transport Layer Security(ChangeCipherSpec Protocol)'
     public nickname: string = 'TLS-ChangeCipherSpec'
 

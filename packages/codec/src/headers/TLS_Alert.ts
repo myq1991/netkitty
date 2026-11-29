@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {BufferToInt8, BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
 import {UInt16ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -595,6 +596,9 @@ export class TLS_Alert extends BaseHeader {
     public id: string = 'tls-alert'
     public readonly matchKeys: string[] = ['tcpport:443']
     public readonly heuristicFallback: boolean = true
+
+    //Records follow one another in a TCP segment: any TLS record may follow another
+    public readonly heuristicParents: HeuristicParent[] = ['tls-handshake', 'tls-ccsp', 'tls-alert', 'tls-appdata', 'tls-heartbeat']
     public name: string = 'Transport Layer Security(Alert Protocol)'
     public nickname: string = 'TLS-Alert'
 

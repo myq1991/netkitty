@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {UInt16ToHex} from '../helper/NumberToHex'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
@@ -211,8 +212,11 @@ export class IPv6 extends BaseHeader {
         if (this.prevEtherType() === UInt16ToHex(0x86dd)) return true
         //Bare-IP tunnel path (GTP-U): no inner-protocol field, so match by the IPv6 version nibble. The
         //tunnel-parent id gate MUST come first — a 4-bit nibble alone is too weak a signature.
-        if (['gtp'].includes(this.prevCodecModule.id) && (this.readBytes(0, 1, true)[0] >> 4) === 6) return true
+        if (this.followsHeuristicParent() && (this.readBytes(0, 1, true)[0] >> 4) === 6) return true
         return false
     }
+
+    //Bare-IP tunnels: a GTP-U G-PDU (Message Type 255) carries the IP packet right after its header
+    public readonly heuristicParents: HeuristicParent[] = [{parent: 'gtp', discriminator: {field: 'msgType', value: 255}, required: true}]
 
 }

@@ -1,10 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert'
 import {Codec} from '../../src/Codec'
-import {LoadPacket} from '../lib/Fixtures'
+import {AllPacketFixtureNames, LoadPacket} from '../lib/Fixtures'
 import {writeJsonGolden, loadJsonGolden, goldenExists} from '../lib/Golden'
 import {NextLayer, ConsistencyIssue} from '../../src/types/LayerGraph'
 import {CodecDecodeResult} from '../../src/types/CodecDecodeResult'
+import {CodecEncodeInput} from '../../src/types/CodecEncodeInput'
 import {CodecSchema} from '../../src/types/CodecSchema'
 import {tsharkAvailable, tsharkFields} from '../lib/Tshark'
 
@@ -325,4 +326,56 @@ test('an inferred discriminator is not written back into the caller input', asyn
     const llc: {id: string, data: any}[] = [{id: 'eth', data: {}}, {id: 'llc', data: {dsap: 0x42, ssap: 0x42}}, {id: 'stp', data: {}}]
     await codec.encode(llc)
     assert.deepStrictEqual(llc[0].data, {})
+})
+
+// The menu lists what decode reads: every pair of adjacent layers any fixture decodes to is offered by
+// allowedNextLayers(parent, {ancestors}). Children matched by content declare the parents they follow
+// (heuristicParents), which their match() reads too: Ethernet in VXLAN, GRE and GENEVE, IP in a GTP-U
+// G-PDU, TLS records and IEC 104 APDUs after one another in a TCP segment.
+test('every pair of adjacent layers a fixture decodes to is listed by allowedNextLayers', async (): Promise<void> => {
+    const missing: Set<string> = new Set()
+    for (const name of AllPacketFixtureNames()) {
+        const ids: string[] = (await codec.decode(LoadPacket(name).buffer)).map((layer: CodecDecodeResult): string => layer.id)
+        for (let i: number = 1; i < ids.length; i++) {
+            if (!codec.allowedNextLayers(ids[i - 1], {ancestors: ids.slice(0, i - 1)}).some((next: NextLayer): boolean => next.id === ids[i])) missing.add(`${ids[i - 1]} → ${ids[i]} (${name})`)
+        }
+    }
+    assert.deepStrictEqual([...missing], [])
+})
+
+test('tunnels, TLS records and IEC 104 APDUs list the layers decode reads after them, with the value to set', (): void => {
+    const discriminator = (parent: string, child: string, ancestors: string[]): unknown => {
+        const next: NextLayer | undefined = codec.allowedNextLayers(parent, {ancestors: ancestors}).find((layer: NextLayer): boolean => layer.id === child)
+        return next ? next.discriminator : 'not listed'
+    }
+    assert.strictEqual(discriminator('vxlan', 'eth', ['eth', 'ipv4', 'udp']), null)
+    for (const tunnel of ['gre', 'geneve']) assert.deepStrictEqual(discriminator(tunnel, 'eth', ['eth', 'ipv4']), {field: 'protocolType', value: '6558'}, tunnel)
+    for (const ip of ['ipv4', 'ipv6']) assert.deepStrictEqual(discriminator('gtp', ip, ['eth', 'ipv4', 'udp']), {field: 'msgType', value: 255}, ip)
+    //MPLS keeps its payload as a field: nothing decodes after it
+    assert.strictEqual(discriminator('mpls', 'eth', ['eth']), 'not listed')
+    const tls: string[] = ['tls-handshake', 'tls-ccsp', 'tls-alert', 'tls-appdata', 'tls-heartbeat']
+    for (const parent of tls) for (const child of tls) assert.strictEqual(discriminator(parent, child, ['eth', 'ipv4', 'tcp']), null, `${parent} → ${child}`)
+    const iec104: string[] = ['IEC104_I_Frame', 'IEC104_S_Frame', 'IEC104_U_Frame']
+    for (const parent of iec104) for (const child of iec104) assert.strictEqual(discriminator(parent, child, ['eth', 'ipv4', 'tcp']), null, `${parent} → ${child}`)
+})
+
+// The value a content-matched child needs of its parent is set by encode when the parent leaves it out,
+// as a demux field is; one given that is not it is reported by checkConsistency()
+test('encode sets the parent value a content-matched child needs, and checkConsistency reports another one', async (): Promise<void> => {
+    const ipv4: CodecEncodeInput = {id: 'ipv4', data: {sip: '10.0.0.1', dip: '10.0.0.2'}}
+    const stacks: CodecEncodeInput[][] = [
+        [{id: 'eth', data: {}}, ipv4, {id: 'gre', data: {}}, {id: 'eth', data: {}}, ipv4],
+        [{id: 'eth', data: {}}, ipv4, {id: 'udp', data: {dstport: 6081}}, {id: 'geneve', data: {}}, {id: 'eth', data: {}}, ipv4],
+        [{id: 'eth', data: {}}, ipv4, {id: 'udp', data: {dstport: 2152}}, {id: 'gtp', data: {}}, ipv4, {id: 'icmp', data: {}}],
+        [{id: 'eth', data: {}}, ipv4, {id: 'udp', data: {dstport: 2152}}, {id: 'gtp', data: {}}, {id: 'ipv6', data: {sip: '::1', dip: '::2'}}, {id: 'icmpv6', data: {}}]
+    ]
+    for (const stack of stacks) {
+        const decoded: CodecDecodeResult[] = await codec.decode((await codec.encode(stack)).packet)
+        assert.deepStrictEqual(decoded.map((layer: CodecDecodeResult): string => layer.id), stack.map((layer: CodecEncodeInput): string => layer.id))
+        assert.deepStrictEqual(codec.checkConsistency(decoded), [])
+    }
+    const gre: ConsistencyIssue[] = codec.checkConsistency([{id: 'eth', data: {}}, ipv4, {id: 'gre', data: {protocolType: '0800'}}, {id: 'eth', data: {}}])
+    assert.deepStrictEqual(gre.map((issue: ConsistencyIssue): unknown[] => [issue.index, issue.field, issue.actual, issue.suggestion, issue.kind]), [[2, 'protocolType', '0800', {field: 'protocolType', value: '6558'}, 'discriminator']])
+    const gtp: ConsistencyIssue[] = codec.checkConsistency([{id: 'eth', data: {}}, ipv4, {id: 'udp', data: {dstport: 2152}}, {id: 'gtp', data: {msgType: 1}}, ipv4])
+    assert.deepStrictEqual(gtp.map((issue: ConsistencyIssue): unknown[] => [issue.index, issue.field, issue.actual, issue.suggestion]), [[3, 'msgType', 1, {field: 'msgType', value: 255}]])
 })

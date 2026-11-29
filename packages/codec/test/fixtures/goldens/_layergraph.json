@@ -327,10 +327,13 @@
       "trailer"
     ],
     "vxlan": [
+      "eth",
       "raw",
       "trailer"
     ],
     "gtp": [
+      "ipv4",
+      "ipv6",
       "raw",
       "trailer"
     ],
@@ -432,6 +435,7 @@
       "macsec",
       "wol",
       "vlan",
+      "eth",
       "raw",
       "trailer"
     ],
@@ -457,6 +461,7 @@
       "macsec",
       "wol",
       "vlan",
+      "eth",
       "raw",
       "trailer"
     ],
@@ -1094,34 +1099,68 @@
       "trailer"
     ],
     "tls-alert": [
+      "tls-alert",
+      "tls-appdata",
+      "tls-ccsp",
+      "tls-handshake",
+      "tls-heartbeat",
       "raw",
       "trailer"
     ],
     "tls-appdata": [
+      "tls-alert",
+      "tls-appdata",
+      "tls-ccsp",
+      "tls-handshake",
+      "tls-heartbeat",
       "raw",
       "trailer"
     ],
     "tls-ccsp": [
+      "tls-alert",
+      "tls-appdata",
+      "tls-ccsp",
+      "tls-handshake",
+      "tls-heartbeat",
       "raw",
       "trailer"
     ],
     "tls-handshake": [
+      "tls-alert",
+      "tls-appdata",
+      "tls-ccsp",
+      "tls-handshake",
+      "tls-heartbeat",
       "raw",
       "trailer"
     ],
     "tls-heartbeat": [
+      "tls-alert",
+      "tls-appdata",
+      "tls-ccsp",
+      "tls-handshake",
+      "tls-heartbeat",
       "raw",
       "trailer"
     ],
     "IEC104_I_Frame": [
+      "IEC104_I_Frame",
+      "IEC104_S_Frame",
+      "IEC104_U_Frame",
       "raw",
       "trailer"
     ],
     "IEC104_S_Frame": [
+      "IEC104_I_Frame",
+      "IEC104_S_Frame",
+      "IEC104_U_Frame",
       "raw",
       "trailer"
     ],
     "IEC104_U_Frame": [
+      "IEC104_I_Frame",
+      "IEC104_S_Frame",
+      "IEC104_U_Frame",
       "raw",
       "trailer"
     ]
@@ -2123,10 +2162,19 @@
       "trailer": null
     },
     "vxlan": {
+      "eth": null,
       "raw": null,
       "trailer": null
     },
     "gtp": {
+      "ipv4": {
+        "field": "msgType",
+        "value": 255
+      },
+      "ipv6": {
+        "field": "msgType",
+        "value": 255
+      },
       "raw": null,
       "trailer": null
     },
@@ -2291,6 +2339,10 @@
         "field": "protocolType",
         "value": "8100"
       },
+      "eth": {
+        "field": "protocolType",
+        "value": "6558"
+      },
       "raw": null,
       "trailer": null
     },
@@ -2378,6 +2430,10 @@
       "vlan": {
         "field": "protocolType",
         "value": "8100"
+      },
+      "eth": {
+        "field": "protocolType",
+        "value": "6558"
       },
       "raw": null,
       "trailer": null
@@ -3286,34 +3342,68 @@
       "trailer": null
     },
     "tls-alert": {
+      "tls-alert": null,
+      "tls-appdata": null,
+      "tls-ccsp": null,
+      "tls-handshake": null,
+      "tls-heartbeat": null,
       "raw": null,
       "trailer": null
     },
     "tls-appdata": {
+      "tls-alert": null,
+      "tls-appdata": null,
+      "tls-ccsp": null,
+      "tls-handshake": null,
+      "tls-heartbeat": null,
       "raw": null,
       "trailer": null
     },
     "tls-ccsp": {
+      "tls-alert": null,
+      "tls-appdata": null,
+      "tls-ccsp": null,
+      "tls-handshake": null,
+      "tls-heartbeat": null,
       "raw": null,
       "trailer": null
     },
     "tls-handshake": {
+      "tls-alert": null,
+      "tls-appdata": null,
+      "tls-ccsp": null,
+      "tls-handshake": null,
+      "tls-heartbeat": null,
       "raw": null,
       "trailer": null
     },
     "tls-heartbeat": {
+      "tls-alert": null,
+      "tls-appdata": null,
+      "tls-ccsp": null,
+      "tls-handshake": null,
+      "tls-heartbeat": null,
       "raw": null,
       "trailer": null
     },
     "IEC104_I_Frame": {
+      "IEC104_I_Frame": null,
+      "IEC104_S_Frame": null,
+      "IEC104_U_Frame": null,
       "raw": null,
       "trailer": null
     },
     "IEC104_S_Frame": {
+      "IEC104_I_Frame": null,
+      "IEC104_S_Frame": null,
+      "IEC104_U_Frame": null,
       "raw": null,
       "trailer": null
     },
     "IEC104_U_Frame": {
+      "IEC104_I_Frame": null,
+      "IEC104_S_Frame": null,
+      "IEC104_U_Frame": null,
       "raw": null,
       "trailer": null
     }

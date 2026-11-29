@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {BufferToUInt8, BufferToUInt16} from '../helper/BufferToNumber'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BufferToHex} from '../helper/BufferToHex'
@@ -254,6 +255,9 @@ export class TLS_Heartbeat extends BaseHeader {
     public id: string = 'tls-heartbeat'
     public readonly matchKeys: string[] = ['tcpport:443']
     public readonly heuristicFallback: boolean = true
+
+    //Records follow one another in a TCP segment: any TLS record may follow another
+    public readonly heuristicParents: HeuristicParent[] = ['tls-handshake', 'tls-ccsp', 'tls-alert', 'tls-appdata', 'tls-heartbeat']
     public name: string = 'Transport Layer Security(Heartbeat Protocol)'
     public nickname: string = 'TLS-Heartbeat'
 

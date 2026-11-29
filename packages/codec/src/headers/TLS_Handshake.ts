@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {
     BufferToInt8,
     BufferToUInt16,
@@ -888,6 +889,9 @@ export class TLS_Handshake extends BaseHeader {
     //port by its record content (0x16 + version), so TLS on e.g. tcp:8443 still decodes.
     public readonly matchKeys: string[] = ['tcpport:443']
     public readonly heuristicFallback: boolean = true
+
+    //Records follow one another in a TCP segment: any TLS record may follow another
+    public readonly heuristicParents: HeuristicParent[] = ['tls-handshake', 'tls-ccsp', 'tls-alert', 'tls-appdata', 'tls-heartbeat']
     public name: string = 'Transport Layer Security(Handshake Protocol)'
     public nickname: string = 'TLS-Handshake'
 

@@ -1,5 +1,6 @@
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {UInt16ToHex} from '../helper/NumberToHex'
 import {CodecModule} from '../types/CodecModule'
@@ -387,7 +388,10 @@ export class IPv4 extends BaseHeader {
         //Bare-IP tunnel path: GTP-U (and future discriminator-less IP tunnels) carry no inner-protocol
         //field, so match by the IPv4 version nibble. The tunnel-parent id gate MUST come first — a 4-bit
         //nibble alone is too weak a signature (many TCP/TLS payloads begin 0x4x).
-        if (['gtp'].includes(this.prevCodecModule.id) && (this.readBytes(0, 1, true)[0] >> 4) === 4) return true
+        if (this.followsHeuristicParent() && (this.readBytes(0, 1, true)[0] >> 4) === 4) return true
         return false
     }
+
+    //Bare-IP tunnels: a GTP-U G-PDU (Message Type 255) carries the IP packet right after its header
+    public readonly heuristicParents: HeuristicParent[] = [{parent: 'gtp', discriminator: {field: 'msgType', value: 255}, required: true}]
 }

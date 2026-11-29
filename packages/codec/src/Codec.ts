@@ -20,6 +20,9 @@ import {HeaderTreeNode} from './types/HeaderTreeNode'
 import {CodecSchemaValidateError} from './errors/CodecSchemaValidateError'
 import * as packetHeaders from './PacketHeaders'
 
+/** A content-heuristic child of a parent (BaseHeader.heuristicParents), for allowedNextLayers() and encode. */
+type HeuristicChild = {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null, required: boolean}
+
 /**
  * The schema-driven packet codec: the entry point a consumer uses to turn bytes into a
  * layered field tree and back.
@@ -74,7 +77,7 @@ export class Codec {
      * Editor graph: parent layer id → content-heuristic children that declare it in heuristicParents.
      * Read only by allowedNextLayers(); decode never consults it.
      */
-    readonly #heuristicChildren: Map<string, {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null}[]> = new Map()
+    readonly #heuristicChildren: Map<string, HeuristicChild[]> = new Map()
 
     /** Memoised childDiscriminator() for encode-time inference (parent\0child → discriminator). */
     readonly #discriminatorCache: Map<string, {field: string, value: string | number} | null> = new Map()
@@ -174,11 +177,12 @@ export class Codec {
             }
             for (const heuristicParent of codecModuleConstructor.HEURISTIC_PARENTS || []) {
                 const parentId: string = typeof heuristicParent === 'string' ? heuristicParent : heuristicParent.parent
-                const entry: {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null} = {
+                const entry: HeuristicChild = {
                     codecModuleConstructor: codecModuleConstructor,
-                    discriminator: typeof heuristicParent === 'string' ? null : heuristicParent.discriminator
+                    discriminator: typeof heuristicParent === 'string' ? null : heuristicParent.discriminator,
+                    required: typeof heuristicParent !== 'string' && !!heuristicParent.required
                 }
-                const children: {codecModuleConstructor: CodecModuleConstructor, discriminator: {field: string, value: string | number} | null}[] | undefined = this.#heuristicChildren.get(parentId)
+                const children: HeuristicChild[] | undefined = this.#heuristicChildren.get(parentId)
                 if (children) children.push(entry)
                 else this.#heuristicChildren.set(parentId, [entry])
             }
@@ -400,7 +404,14 @@ export class Codec {
         if (!next || !data || typeof data !== 'object') return data
         const fields: Record<string, unknown> = data as Record<string, unknown>
         const producers: DemuxProducer[] = codecModule.demuxProducers.filter((producer: DemuxProducer): boolean => Codec.#INFERRED_NAMESPACES.includes(producer.namespace))
-        if (!producers.length) return data
+        if (!producers.length) {
+            //A child matched by content that needs a value of this layer (an IP packet in a GTP-U G-PDU,
+            //Message Type 255): set when left out, as for a demux field
+            const needs: HeuristicChild | undefined = (this.#heuristicChildren.get(codecModule.id) || [])
+                .find((child: HeuristicChild): boolean => child.codecModuleConstructor.PROTOCOL_ID === next.id && !!child.discriminator && !child.discriminator.field.includes('.'))
+            if (!needs || !needs.discriminator || fields[needs.discriminator.field] !== undefined) return data
+            return {...data, [needs.discriminator.field]: needs.discriminator.value} as HeaderTreeNode
+        }
         if (producers.some((producer: DemuxProducer): boolean => fields[producer.field] !== undefined)) return data
         const discriminator: {field: string, value: string | number} | null = this.#childDiscriminatorCached(codecModule.id, next.id)
         if (!discriminator || !producers.some((producer: DemuxProducer): boolean => producer.field === discriminator.field)) return data
@@ -747,6 +758,19 @@ export class Codec {
             const parent: CodecEncodeInput = decoded[i]
             const child: CodecEncodeInput = decoded[i + 1]
             if (child.id === this.#rawDataCodec.PROTOCOL_ID || child.id === this.#trailerCodec.PROTOCOL_ID) continue
+            //A child matched by content that decode reads after this parent only with a value of it (Ethernet
+            //after GRE: Protocol Type 6558). Left out, encode sets it.
+            const needs: HeuristicChild | undefined = (this.#heuristicChildren.get(parent.id) || []).find((candidate: HeuristicChild): boolean => candidate.required && candidate.codecModuleConstructor.PROTOCOL_ID === child.id)
+            if (needs && needs.discriminator) {
+                const field: string = needs.discriminator.field
+                const expected: string | number = needs.discriminator.value
+                const actual: any = parent.data ? (parent.data as any)[field] : undefined
+                const same: boolean = typeof expected === 'string' ? String(actual).toLowerCase() === expected.toLowerCase() : Number(actual) === expected
+                if (actual !== undefined && actual !== null && !same) {
+                    issues.push({index: i, parentId: parent.id, childId: child.id, field: field, actual: actual, suggestion: {field: field, value: expected}, message: `${parent.id}.${field}=${actual} 与下一层 '${child.id}' 不符`, kind: 'discriminator'})
+                }
+                continue
+            }
             //A content-heuristic child (no matchKeys, or heuristicFallback dual) is legitimately
             //reachable off its well-known demux value (e.g. TLS on a non-443 port). Never flag it as
             //inconsistent with the parent's discriminator — it is matched by content, not by the key.

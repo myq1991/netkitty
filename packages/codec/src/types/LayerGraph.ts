@@ -1,9 +1,12 @@
 /**
  * A parent a content-heuristic header can follow (BaseHeader.heuristicParents): the parent layer id,
  * optionally with the parent field value the child needs (e.g. RDP needs COTP pduType 0xE0, a
- * Connection Request) — reported by allowedNextLayers() as that child's discriminator.
+ * Connection Request) — reported by allowedNextLayers() as that child's discriminator, and set by encode
+ * when the parent leaves that field out. `required`: decode reads the child after this parent only with
+ * that value (its match() checks it: Ethernet after GRE needs Protocol Type 6558), so checkConsistency()
+ * reports another one.
  */
-export type HeuristicParent = string | {parent: string, discriminator: {field: string, value: string | number}}
+export type HeuristicParent = string | {parent: string, discriminator: {field: string, value: string | number}, required?: boolean}
 
 /**
  * A layer that may follow a given parent layer in the editor's "add next layer" menu. `discriminator`

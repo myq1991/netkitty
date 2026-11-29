@@ -4,6 +4,7 @@ import {BufferToUInt16, BufferToUInt8} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {CodecModule} from '../types/CodecModule'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {
@@ -7784,6 +7785,10 @@ export class IEC104_I_Frame extends BaseHeader {
     //confirms the 0x68 start byte and the 2404 port, so a stray 0x68 on another port is not mis-decoded).
     public readonly matchKeys: string[] = ['tcpport:2404']
     public readonly heuristicFallback: boolean = true
+
+    //APDUs follow one another in a TCP segment: any I, S or U frame may follow another (its match() still
+    //requires TCP port 2404 beneath)
+    public readonly heuristicParents: HeuristicParent[] = ['IEC104_I_Frame', 'IEC104_S_Frame', 'IEC104_U_Frame']
     public name: string = 'IEC 60870-5-104'
     public nickname: string = 'iec60870_104'
 

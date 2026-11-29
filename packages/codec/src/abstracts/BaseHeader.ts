@@ -222,7 +222,9 @@ export abstract class BaseHeader {
      * parent only via heuristicFallback) — e.g. LLC after eth/vlan (802.3 length), COTP after TPKT.
      * allowedNextLayers(parent) lists such a child with a null discriminator — there is no parent field
      * to set, the child's own bytes (or a value encode derives, like the 802.3 length) route it — or,
-     * for an entry {parent, discriminator}, with that parent field value the child needs.
+     * for an entry {parent, discriminator}, with that parent field value the child needs (encode sets
+     * it when it is left out and this header is the next input layer). A match() that recognizes the
+     * header by its parent reads the same list with followsHeuristicParent(), so the menu and decode agree.
      */
     public readonly heuristicParents: HeuristicParent[] = []
 
@@ -866,6 +868,23 @@ export abstract class BaseHeader {
         if (typeof value === 'number' || typeof value === 'string') return value
         if (typeof value === 'bigint') return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString()
         return String(value)
+    }
+
+    /**
+     * Whether the layer beneath is one of heuristicParents, holding the field value the entry names when
+     * it names one (a hex string compared in either case)
+     * @protected
+     */
+    protected followsHeuristicParent(): boolean {
+        const prev: CodecModule | undefined = this.prevCodecModule
+        if (!prev) return false
+        return this.heuristicParents.some((heuristicParent: HeuristicParent): boolean => {
+            if (typeof heuristicParent === 'string') return heuristicParent === prev.id
+            if (heuristicParent.parent !== prev.id) return false
+            const expected: string | number = heuristicParent.discriminator.value
+            const value: unknown = heuristicParent.discriminator.field.split('.').reduce((node: any, key: string): any => node[key], prev.instance as any).getValue()
+            return typeof expected === 'string' ? typeof value === 'string' && value.toLowerCase() === expected.toLowerCase() : value === expected
+        })
     }
 
     /**

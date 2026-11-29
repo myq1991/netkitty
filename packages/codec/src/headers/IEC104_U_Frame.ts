@@ -3,6 +3,7 @@ import {BufferToUInt8} from '../helper/BufferToNumber'
 import {BufferToHex} from '../helper/BufferToHex'
 import {HexToBuffer} from '../helper/HexToBuffer'
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {CodecModule} from '../types/CodecModule'
 import {UInt32ToBuffer, UInt8ToBuffer} from '../helper/NumberToBuffer'
 
@@ -175,6 +176,10 @@ export class IEC104_U_Frame extends BaseHeader {
     public id: string = 'IEC104_U_Frame'
     public readonly matchKeys: string[] = ['tcpport:2404']
     public readonly heuristicFallback: boolean = true
+
+    //APDUs follow one another in a TCP segment: any I, S or U frame may follow another (its match() still
+    //requires TCP port 2404 beneath)
+    public readonly heuristicParents: HeuristicParent[] = ['IEC104_I_Frame', 'IEC104_S_Frame', 'IEC104_U_Frame']
     public name: string = 'IEC 60870-5-104'
     public nickname: string = 'iec60870_104'
 

@@ -91,7 +91,8 @@ export class GTPU extends BaseHeader {
                         pn: this.#flagBit('pn', 7, 'N-PDU Number Present')
                     }
                 },
-                msgType: this.fieldUInt('msgType', 1, 1, 'Message Type'),
+                //Left out before an IP layer, 255 (G-PDU), the one message that carries it (see IPv4/IPv6 heuristicParents)
+                msgType: {...this.fieldUInt('msgType', 1, 1, 'Message Type'), autoCalculated: true},
                 length: {
                     type: 'integer',
                     autoCalculated: true,

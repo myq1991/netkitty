@@ -1,4 +1,5 @@
 import {BaseHeader} from '../abstracts/BaseHeader'
+import {HeuristicParent} from '../types/LayerGraph'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {ProtocolJSONSchema} from '../schema/ProtocolJSONSchema'
 import {UInt16ToHex} from '../helper/NumberToHex'
@@ -114,14 +115,17 @@ export class EthernetII extends BaseHeader {
         //a whole header): leave them to raw so they round-trip byte-exact.
         if (this.packet.length - this.startPos < 14) return false
         if (!this.prevCodecModule) return true
-        //Tunnels that carry a bare Ethernet frame with no inner protocol-type field: claim their payload
-        //as Ethernet unconditionally.
-        const specialScenes: string[] = ['trill', 'vxlan', 'nvgre', 'mpls', 'qinq']
-        if (specialScenes.includes(this.prevCodecModule.id)) return true
-        //GENEVE and GRE carry a Protocol Type: only their Transparent Ethernet Bridging payload (0x6558)
-        //is an inner Ethernet frame. Other types route to IPv4/IPv6 (ethertype demux) or fall through to
-        //Raw — so an unknown type is not mislabeled as a fabricated Ethernet layer.
-        if (this.prevCodecModule.id === 'geneve' || this.prevCodecModule.id === 'gre') return this.prevCodecModule.instance.protocolType.getValue() === UInt16ToHex(0x6558)
-        return false
+        //The payload of a tunnel that carries a bare Ethernet frame (heuristicParents)
+        return this.followsHeuristicParent()
     }
+
+    //Tunnels whose payload is a bare Ethernet frame: those with no inner protocol-type field always,
+    //GENEVE and GRE when their Protocol Type is 0x6558 (Transparent Ethernet Bridging), as other types
+    //route to IPv4/IPv6 (ethertype demux) or fall through to Raw rather than to a fabricated Ethernet
+    //layer. MPLS keeps its payload as a field, so no layer follows it.
+    public readonly heuristicParents: HeuristicParent[] = [
+        'vxlan', 'trill', 'nvgre', 'qinq',
+        {parent: 'gre', discriminator: {field: 'protocolType', value: UInt16ToHex(0x6558)}, required: true},
+        {parent: 'geneve', discriminator: {field: 'protocolType', value: UInt16ToHex(0x6558)}, required: true}
+    ]
 }
