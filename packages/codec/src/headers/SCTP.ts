@@ -61,6 +61,11 @@ export class SCTP extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
+    //A padding size as warnIfGivenItemDiffers shows it: the octets matter, not their values
+    static #octets(count: number): string {
+        return `${count} octet${count === 1 ? '' : 's'}`
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -181,7 +186,7 @@ export class SCTP extends BaseHeader {
                             const calculatedLength: number = 4 + value.length
                             const lengthGiven: boolean = chunk.length !== undefined && chunk.length !== null
                             const chunkLength: number = lengthGiven ? chunk.length : calculatedLength
-                            if (lengthGiven && chunkLength !== calculatedLength) this.recordError(`chunks[${i}].length`, `Chunk Length ${chunkLength} differs from ${calculatedLength}, the value encode calculates for what is written; written as given`, 'warning')
+                            if (lengthGiven && chunkLength !== calculatedLength) this.warnIfGivenItemDiffers(`chunks[${i}].length`, chunkLength, calculatedLength)
                             this.writeBytes(offset, UInt8ToBuffer(type))
                             this.writeBytes(offset + 1, UInt8ToBuffer(flags))
                             this.writeBytes(offset + 2, UInt16ToBuffer(chunkLength))
@@ -192,7 +197,7 @@ export class SCTP extends BaseHeader {
                             const paddingLength: number = (4 - (chunkLength % 4)) % 4
                             const paddingGiven: boolean = chunk.padding !== undefined && chunk.padding !== null
                             const padding: Buffer = paddingGiven ? HexToBuffer(chunk.padding) : Buffer.alloc(paddingLength, 0)
-                            if (paddingGiven && padding.length !== paddingLength) this.recordError(`chunks[${i}].padding`, `Padding of ${padding.length} octet${padding.length === 1 ? '' : 's'} differs from ${paddingLength}, the value encode calculates for what is written; written as given`, 'warning')
+                            if (paddingGiven) this.warnIfGivenItemDiffers(`chunks[${i}].padding`, SCTP.#octets(padding.length), SCTP.#octets(paddingLength))
                             if (padding.length) this.writeBytes(offset + chunkLength, padding)
                             offset += chunkLength + padding.length
                         }

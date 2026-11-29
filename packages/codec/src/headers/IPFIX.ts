@@ -136,10 +136,9 @@ export class IPFIX extends BaseHeader {
                                 offset += body.length
                             }
                             if (!given) return
-                            //Array items are plain values, not FlexibleObject nodes: hold the given Set
-                            //Length in a node at its path (sets[i].setLength) for the warning.
+                            //An array item has no node of its own: the warning names the field by its path
                             const path: string = this.instance.sets.getPath(index)
-                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {setLength: set.setLength}})[path].setLength, calculated > 65535 ? 65535 : calculated)
+                            this.warnIfGivenItemDiffers(`${path}.setLength`, set.setLength, calculated > 65535 ? 65535 : calculated)
                         })
                     }
                 }

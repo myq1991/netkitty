@@ -295,10 +295,9 @@ export class ISOSession extends BaseHeader {
                             if (params.length) this.writeBytes(offset + 2, params)
                             offset += 2 + params.length
                             if (!given || ISOSession.#extendedLength(li, params)) return
-                            //Array items are plain values, not FlexibleObject nodes: hold the given LI in a
-                            //node at its path (spdus[i].li) for the warning.
+                            //An array item has no node of its own: the warning names the field by its path
                             const path: string = this.instance.spdus.getPath(index)
-                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {li: spdu.li}})[path].li, calculated)
+                            this.warnIfGivenItemDiffers(`${path}.li`, spdu.li, calculated)
                         })
                     }
                 },

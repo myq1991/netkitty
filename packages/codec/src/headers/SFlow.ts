@@ -227,10 +227,9 @@ export class SFlow extends BaseHeader {
                                 offset += body.length
                             }
                             if (!given) return
-                            //Array items are plain values, not FlexibleObject nodes: hold the given length
-                            //in a node at its path (samples[i].sampleLength) for the warning.
+                            //An array item has no node of its own: the warning names the field by its path
                             const path: string = this.instance.samples.getPath(index)
-                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {sampleLength: sample.sampleLength}})[path].sampleLength, body.length)
+                            this.warnIfGivenItemDiffers(`${path}.sampleLength`, sample.sampleLength, body.length)
                         })
                     }
                 }

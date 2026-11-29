@@ -119,7 +119,7 @@ export class GLBP extends BaseHeader {
                                     this.recordError(`tlvs[${i}].length`, 'Minimum value is 0')
                                     length = 0
                                 } else if (lengthGiven && length !== calculated) {
-                                    this.recordError(`tlvs[${i}].length`, `Length ${length} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
+                                    this.warnIfGivenItemDiffers(`tlvs[${i}].length`, length, calculated)
                                 }
                                 this.writeBytes(offset, Buffer.from([tlv.type ? tlv.type & 0xff : 0, length]))
                                 offset += 2

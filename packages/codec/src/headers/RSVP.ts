@@ -259,7 +259,7 @@ export class RSVP extends BaseHeader {
                             const calculated: number = 4 + dataBuffer.length
                             const lengthLeftOut: boolean = !object || object.length === undefined || object.length === null
                             const lengthValue: number = lengthLeftOut ? calculated : (Number(object.length) || 0)
-                            if (!lengthLeftOut && lengthValue !== calculated) this.recordError(`objects[${i}].length`, `Length ${lengthValue} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
+                            if (!lengthLeftOut && lengthValue !== calculated) this.warnIfGivenItemDiffers(`objects[${i}].length`, lengthValue, calculated)
                             const classNum: number = Number(object && object.classNum) || 0
                             const cType: number = Number(object && object.cType) || 0
                             this.writeBytes(offset, UInt16ToBuffer(lengthValue > 65535 ? 65535 : lengthValue))

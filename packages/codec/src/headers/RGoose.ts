@@ -320,10 +320,9 @@ export class RGoose extends BaseHeader {
                             //Advance by the actual bytes written so items stay contiguous.
                             offset += 6 + apdu.length
                             if (!given) return
-                            //Array items are plain values, not FlexibleObject nodes: hold the given APDU
-                            //length in a node at its path (payloadItems[i].apduLength) for the warning.
+                            //An array item has no node of its own: the warning names the field by its path
                             const path: string = this.instance.payloadItems.getPath(index)
-                            this.warnIfGivenDiffers(new FlexibleObject({[path]: {apduLength: item.apduLength}})[path].apduLength, apdu.length)
+                            this.warnIfGivenItemDiffers(`${path}.apduLength`, item.apduLength, apdu.length)
                         })
                     }
                 },

@@ -155,7 +155,7 @@ export class PPPoEDiscovery extends BaseHeader {
                                     this.recordError(`tags[${i}].length`, 'Maximum value is 65535')
                                     length = 65535
                                 } else if (lengthGiven && length !== value.length) {
-                                    this.recordError(`tags[${i}].length`, `Length ${length} differs from ${value.length}, the value encode calculates for what is written; written as given`, 'warning')
+                                    this.warnIfGivenItemDiffers(`tags[${i}].length`, length, value.length)
                                 }
                                 this.writeBytes(offset, UInt16ToBuffer(tag.type ? tag.type : 0))
                                 this.writeBytes(offset + 2, UInt16ToBuffer(length))

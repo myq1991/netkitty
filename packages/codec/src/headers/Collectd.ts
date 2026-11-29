@@ -122,10 +122,9 @@ export class Collectd extends BaseHeader {
                                 this.writeBytes(offset, UInt16ToBuffer(type))
                                 this.writeBytes(offset + 2, UInt16ToBuffer(length))
                                 if (given) {
-                                    //Array items are plain values, not FlexibleObject nodes: hold the given
-                                    //Length in a node at its path (parts[i].length) for the warning.
+                                    //An array item has no node of its own: the warning names the field by its path
                                     const path: string = this.instance.parts.getPath(i)
-                                    this.warnIfGivenDiffers(new FlexibleObject({[path]: {length: provided}})[path].length, calculated > 65535 ? 65535 : calculated)
+                                    this.warnIfGivenItemDiffers(`${path}.length`, provided, calculated > 65535 ? 65535 : calculated)
                                 }
                                 offset += 4
                                 if (value.length) {

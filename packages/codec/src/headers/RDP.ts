@@ -33,7 +33,7 @@ export class RDP extends BaseHeader {
                 //Default 1 (RDP_NEG_REQ): a type match() recognizes (1/2/3), so a fresh layer re-decodes as RDP.
                 negotiationType: {...this.fieldUInt('negotiationType', 0, 1, 'Negotiation Type'), default: 1},
                 flags: this.fieldUInt('flags', 1, 1, 'Flags'),
-                //2-byte LITTLE-ENDIAN length — always 8 for the Negotiation. Honored verbatim.
+                //2-byte LITTLE-ENDIAN length — always 8 for the Negotiation. Written as given, with a warning when not 8.
                 length: {
                     //Always 8 for the Negotiation structure; left out, encode writes 8.
                     autoCalculated: true,
@@ -47,6 +47,7 @@ export class RDP extends BaseHeader {
                         if (value > 65535) value = 65535
                         if (value < 0) value = 0
                         this.writeBytes(2, Buffer.from([value & 0xff, (value >> 8) & 0xff]))
+                        if (!this.isLeftOut(this.instance.length)) this.warnIfGivenDiffers(this.instance.length, 8)
                     }
                 },
                 //4-byte LITTLE-ENDIAN protocol bitmask (RDP/TLS/CredSSP/RDSTLS). >>> 0 keeps it unsigned.

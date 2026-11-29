@@ -157,7 +157,7 @@ export class EIGRP extends BaseHeader {
                                     this.recordError(`tlvs[${i}].length`, 'Maximum value is 65535')
                                     length = 65535
                                 } else if (lengthGiven && length !== calculated) {
-                                    this.recordError(`tlvs[${i}].length`, `Length ${length} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
+                                    this.warnIfGivenItemDiffers(`tlvs[${i}].length`, length, calculated)
                                 }
                                 if (length < 0) length = 0
                                 this.writeBytes(offset, UInt16ToBuffer(type))

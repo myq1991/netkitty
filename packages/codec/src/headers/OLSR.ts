@@ -194,7 +194,7 @@ export class OLSR extends BaseHeader {
                                 ? this.#clamp(`messages[${i}].messageSize`, message.messageSize, 65535)
                                 : calculated
                             //A clamped Size has its error recorded already
-                            if (sizeGiven && messageSize === message.messageSize && messageSize !== calculated) this.recordError(`messages[${i}].messageSize`, `Message Size ${messageSize} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
+                            if (sizeGiven && messageSize === message.messageSize && messageSize !== calculated) this.warnIfGivenItemDiffers(`messages[${i}].messageSize`, messageSize, calculated)
                             this.writeBytes(offset, UInt8ToBuffer(this.#clamp(`messages[${i}].messageType`, message.messageType, 255)))
                             this.writeBytes(offset + 1, UInt8ToBuffer(this.#clamp(`messages[${i}].vTime`, message.vTime, 255)))
                             this.writeBytes(offset + 2, UInt16ToBuffer(messageSize))

@@ -812,21 +812,43 @@ export abstract class BaseHeader {
      * from `calculated`, the value encode writes when the field is left out, worked out the same way
      * over what is actually written. The given value stays the one written. Call it where the left-out
      * branch calculates, once the bytes it covers are final. No warning is added when one is already
-     * recorded at the field's path (the header named the mismatch more precisely).
+     * recorded at the field's path (the header named the mismatch more precisely), nor in a layer carried
+     * by an IPv4 fragment (it holds part of a datagram its lengths and checksums count whole).
      * @param field the given field
      * @param calculated the value encode calculates for it
      * @protected
      */
     protected warnIfGivenDiffers(field: FlexibleObject, calculated: number | bigint | string): void {
-        const given: unknown = field.getValue()
+        this.warnIfGivenItemDiffers(field.getPath(), field.getValue(), calculated)
+    }
+
+    /**
+     * warnIfGivenDiffers for a field with no node of its own, such as one inside an array item (array
+     * items are plain values): the field's path (`tlvs[2].length`) and the value given
+     * @param path
+     * @param given
+     * @param calculated
+     * @protected
+     */
+    protected warnIfGivenItemDiffers(path: string, given: unknown, calculated: number | bigint | string): void {
         const same: boolean = typeof calculated === 'string'
             ? String(given).toLowerCase() === calculated.toLowerCase()
             : String(given) === String(calculated)
         if (same) return
-        const path: string = field.getPath()
         if (this.errors.some((error: CodecErrorInfo): boolean => error.path === path)) return
+        if (this.#inIPv4Fragment()) return
         const shown: string = typeof calculated === 'string' ? calculated.toLowerCase() : String(calculated)
         this.recordError(path, `${this.#labelAt(path)} ${String(given)} differs from ${shown}, the value encode calculates for what is written; written as given`, 'warning')
+    }
+
+    /**
+     * Whether an IPv4 layer beneath this one is a fragment (More Fragments set or a fragment offset): this
+     * layer then holds part of a datagram, and its lengths and checksums count the whole of it
+     * @private
+     */
+    #inIPv4Fragment(): boolean {
+        return (this.prevCodecModules || []).some((layer: CodecModule): boolean => layer.id === 'ipv4'
+            && (!!layer.instance.flags.mf.getValue(0) || !!layer.instance.fragOffset.getValue(0)))
     }
 
     /**
@@ -838,8 +860,9 @@ export abstract class BaseHeader {
      * @protected
      */
     protected withOctetsZeroed<T>(offset: number, length: number, calculate: () => T): T {
+        //Only the octets the layer has: zeroing past its end would make it longer
         const kept: Buffer = Buffer.from(this.readBytes(offset, length, true))
-        this.writeBytes(offset, Buffer.alloc(length))
+        this.writeBytes(offset, Buffer.alloc(kept.length))
         try {
             return calculate()
         } finally {

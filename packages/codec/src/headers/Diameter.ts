@@ -62,15 +62,6 @@ export class Diameter extends BaseHeader {
         return available < 0 ? 0 : available
     }
 
-    /**
-     * An AVP's given field as warnIfGivenDiffers reads it: array items are kept as plain values, with no
-     * field node of their own, so this stands in for one with the value and its path.
-     * @param path
-     * @param value
-     */
-    static #itemField(path: string, value: unknown): FlexibleObject {
-        return {getValue: (): unknown => value, getPath: (): string => path} as unknown as FlexibleObject
-    }
 
     static #buildSchema(): ProtocolJSONSchema {
         return {
@@ -208,7 +199,7 @@ export class Diameter extends BaseHeader {
                             this.writeBytes(offset, UInt32ToBuffer(avp.code ? avp.code : 0))
                             this.writeBytes(offset + 4, UInt8ToBuffer(flags))
                             this.writeBytes(offset + 5, Diameter.#uint24ToBuffer(avpLength))
-                            if (lengthGiven) this.warnIfGivenDiffers(Diameter.#itemField(`${path}.length`, avpLength), calculatedLength)
+                            if (lengthGiven) this.warnIfGivenItemDiffers(`${path}.length`, avpLength, calculatedLength)
                             let dataOffset: number = offset + 8
                             if (hasVendor) {
                                 this.writeBytes(offset + 8, UInt32ToBuffer(avp.vendorId ? avp.vendorId : 0))
@@ -226,7 +217,7 @@ export class Diameter extends BaseHeader {
                             //A given pad is compared by its length only: the AVP Length decides how many pad
                             //octets there are, not what they hold, so non-zero ones of the right length are fine.
                             const octets: (count: number) => string = (count: number): string => count === 1 ? '1 octet' : `${count} octets`
-                            if (paddingGiven) this.warnIfGivenDiffers(Diameter.#itemField(`${path}.padding`, octets(padding.length)), octets(paddingLength))
+                            if (paddingGiven) this.warnIfGivenItemDiffers(`${path}.padding`, octets(padding.length), octets(paddingLength))
                             if (padding.length) this.writeBytes(offset + avpLength, padding)
                             offset += avpLength + padding.length
                         }

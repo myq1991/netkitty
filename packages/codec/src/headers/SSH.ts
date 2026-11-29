@@ -204,6 +204,9 @@ export class SSH extends BaseHeader {
                         }
                         node.setValue(value)
                         this.writeBytes(4, Buffer.from([value]))
+                        //data is the payload and the padding: it cannot be split, but it must hold the padding
+                        const octets: number = HexToBuffer(this.instance.data.getValue('')).length
+                        if (value > octets) this.recordError(node.getPath(), `Padding Length ${value} is more than the ${octets} octets of payload and padding written`, 'warning')
                     }
                 },
                 //The payload + padding, kept verbatim. Bounded by packet_length (data ends at offset

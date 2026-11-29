@@ -170,7 +170,7 @@ export class Babel extends BaseHeader {
                                 const providedLength: number | undefined = tlv ? tlv.length : undefined
                                 const lengthGiven: boolean = providedLength !== undefined && providedLength !== null
                                 let length: number = lengthGiven ? providedLength as number : value.length
-                                if (lengthGiven && length !== value.length) this.recordError(`tlvs[${i}].length`, `Length ${length} differs from ${value.length}, the value encode calculates for what is written; written as given`, 'warning')
+                                if (lengthGiven && length !== value.length) this.warnIfGivenItemDiffers(`tlvs[${i}].length`, length, value.length)
                                 if (length > 255) length = 255
                                 if (length < 0) length = 0
                                 this.writeBytes(offset, UInt8ToBuffer(type))

@@ -131,7 +131,7 @@ export class CDP extends BaseHeader {
                             const calculated: number = 4 + valueBuffer.length
                             const lengthLeftOut: boolean = !tlv || tlv.length === undefined || tlv.length === null
                             const lengthValue: number = lengthLeftOut ? calculated : (Number(tlv.length) || 0)
-                            if (!lengthLeftOut && lengthValue !== calculated) this.recordError(`tlvs[${i}].length`, `Length ${lengthValue} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
+                            if (!lengthLeftOut && lengthValue !== calculated) this.warnIfGivenItemDiffers(`tlvs[${i}].length`, lengthValue, calculated)
                             const type: number = Number(tlv && tlv.type) || 0
                             this.writeBytes(offset, UInt16ToBuffer(type & 0xffff))
                             this.writeBytes(offset + 2, UInt16ToBuffer(lengthValue > 65535 ? 65535 : lengthValue))

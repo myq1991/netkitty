@@ -111,9 +111,9 @@ export class OPCUA extends BaseHeader {
                     },
                     encode: function (this: OPCUA): void {
                         const provided: number | undefined = this.instance.messageSize.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 8 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 8 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 4294967295) {
                             this.recordError(this.instance.messageSize.getPath(), 'Maximum value is 4294967295')
                             value = 4294967295
@@ -124,6 +124,7 @@ export class OPCUA extends BaseHeader {
                         }
                         this.instance.messageSize.setValue(value)
                         this.writeBytes(4, Buffer.from([value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >>> 24) & 0xff]))
+                        if (given) this.warnIfGivenDiffers(this.instance.messageSize, calculated)
                     }
                 },
                 //The message body after the 8-byte header, kept verbatim. Bounded by MessageSize (the body
