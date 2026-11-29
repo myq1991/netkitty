@@ -205,6 +205,9 @@ export class Goose extends BaseHeader {
                     const APPID: number = this.instance.appid.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.instance.appid.setValue(APPID)
                     this.writeBytes(0, UInt16ToBuffer(APPID))
+                    //A layer added with no goosePdu at all (a decoded one always has it) gets a complete
+                    //message, one dataset entry, which decodes with no field missing
+                    if (this.isLeftOut(this.instance.goosePdu)) this.instance.goosePdu.setValue(Goose.#defaultPdu())
                 }
             },
             length: {
@@ -214,7 +217,13 @@ export class Goose extends BaseHeader {
                 autoCalculated: true,
                 label: 'Length',
                 decode: (): void => {
-                    this.instance.length.setValue(BufferToUInt16(this.readBytes(2, 2)))
+                    const length: number = BufferToUInt16(this.readBytes(2, 2))
+                    this.instance.length.setValue(length)
+                    //Length counts the octets from APPID on. Fewer may follow it (Ethernet padding), but
+                    //not more: then the frame is cut short or the length is wrong.
+                    const present: number = this.packet.length - this.startPos
+                    if (length > present) this.recordError(this.instance.length.getPath(), `Length ${length} is more than the ${present} octets present from APPID on`)
+                    else if (length < 8) this.recordError(this.instance.length.getPath(), `Length ${length} is less than the 8 octets of APPID, Length and the reserved fields`)
                 },
                 encode: (): void => {
                     if (!this.isLeftOut(this.instance.length)) {
@@ -902,6 +911,12 @@ export class Goose extends BaseHeader {
                             const allData: DataItem[] = this.instance.goosePdu.allData.getValue([], (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                             const dataItemElements: Buffer[] = this.encodeDataTLVItem(allData)
                             if (dataItemElements.length || !this.instance.goosePdu.allData.isUndefined()) this.#encodeField('allData', 0xAB, Buffer.concat(dataItemElements))
+                            //numDatSetEntries counts the allData entries. Left out it is left out of the
+                            //goosePdu (as a decoded goosePdu without it re-encodes); given, it is written as given.
+                            const entries: unknown = this.instance.goosePdu.numDatSetEntries.getValue()
+                            if (typeof entries === 'number' && entries !== dataItemElements.length) {
+                                this.recordError(this.instance.goosePdu.numDatSetEntries.getPath(), `NumDatSetEntries ${entries} differs from the ${dataItemElements.length} allData item(s) written; written as given`, 'warning')
+                            }
                         }
                     },
                     raw: {
@@ -1476,7 +1491,11 @@ export class Goose extends BaseHeader {
                             this.recordError(`${errorNodePath}.value`, 'Invalid hex value, item ignored')
                             return null
                         }
-                        return EncodeBERElement(parseInt(tag, 16), Buffer.from(content, 'hex'), encoding.lengthOctets)
+                        //The tag octets as given, a leading 00 included (a tag number would drop it)
+                        const tagOctets: Buffer = Buffer.from(tag, 'hex')
+                        const element: Buffer = Buffer.concat([tagOctets, EncodeBERElement(0, Buffer.from(content, 'hex'), encoding.lengthOctets).subarray(1)])
+                        this.#checkUnknownItem(errorNodePath, tag, tagOctets, element)
+                        return element
                     }
                     default: {
                         this.recordError(errorNodePath, 'Invalid dataType, ignored')
@@ -1485,6 +1504,60 @@ export class Goose extends BaseHeader {
                 }
             })
             .filter((value: Buffer | null): value is Buffer => !!value)
+    }
+
+    /** The goosePdu of a GOOSE layer added with defaults */
+    static #defaultPdu(): Record<string, unknown> {
+        return {
+            gocbRef: 'LD0/LLN0$GO$gcb01',
+            timeAllowedtoLive: 2000,
+            datSet: 'LD0/LLN0$DataSet01',
+            goID: 'gcb01',
+            t: '0',
+            stNum: 1,
+            sqNum: 0,
+            simulation: false,
+            confRev: 1,
+            ndsCom: false,
+            numDatSetEntries: 1,
+            allData: [{dataType: ItemDataType.Boolean, value: false}]
+        }
+    }
+
+    /**
+     * Warn when an Unknown item, written as given, does not read back as the element it was given as: its
+     * tag octets are not one whole BER identifier (decode would read the rest as the length), or a
+     * constructed tag holds a value that is not a series of BER elements (decode keeps the goosePdu raw).
+     * @param errorNodePath
+     * @param tag the tag as given (hex)
+     * @param tagOctets
+     * @param element the item as written
+     * @private
+     */
+    #checkUnknownItem(errorNodePath: string, tag: string, tagOctets: Buffer, element: Buffer): void {
+        const identifier: string | undefined = Goose.#identifierProblem(tagOctets)
+        if (identifier) return this.recordError(`${errorNodePath}.tag`, `Tag ${tag} is not one BER identifier: ${identifier}; written as given, the item does not decode back as given`, 'warning')
+        const read: BERElement | undefined = ReadBERElement(element, 0)
+        if (!read || !read.constructed) return
+        const malformed: string | undefined = MalformedBER(read.value)
+        if (malformed) this.recordError(`${errorNodePath}.value`, `Tag ${tag} marks a constructed element, but the value is not a series of BER elements (${malformed}); written as given, the goosePdu decodes as raw`, 'warning')
+    }
+
+    /**
+     * Why the octets are not one BER identifier (X.690 8.1.2), or undefined when they are: a first octet
+     * whose tag bits are not all ones is the whole identifier; otherwise the octets after it carry bit 8
+     * on every one but the last. ReadBERElement takes at most three of them.
+     * @param octets
+     * @private
+     */
+    static #identifierProblem(octets: Buffer): string | undefined {
+        if ((octets[0] & 0x1f) !== 0x1f) return octets.length > 1 ? `the identifier ends after its first octet, ${octets.subarray(0, 1).toString('hex')}` : undefined
+        for (let index: number = 1; index < octets.length; index++) {
+            const last: boolean = index === octets.length - 1
+            if (!last && !(octets[index] & 0x80)) return `the identifier ends after octet ${index + 1}, ${octets.subarray(0, index + 1).toString('hex')}`
+            if (last && !(octets[index] & 0x80)) return undefined
+        }
+        return 'the identifier continues past its last octet'
     }
 
     /**

@@ -28,6 +28,12 @@
     "errors": [
       {
         "id": "sv",
+        "path": "length",
+        "message": "Length 1428 is more than the 309 octets present from APPID on",
+        "severity": "error"
+      },
+      {
+        "id": "sv",
         "path": "svPdu",
         "message": "Failed to parse Sampled Values PDU: Invalid length",
         "severity": "error"

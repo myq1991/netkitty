@@ -37,6 +37,12 @@
     "errors": [
       {
         "id": "goose",
+        "path": "length",
+        "message": "Length 116 is more than the 46 octets present from APPID on",
+        "severity": "error"
+      },
+      {
+        "id": "goose",
         "path": "goosePdu.gocbRef",
         "message": "Not Found",
         "severity": "error"

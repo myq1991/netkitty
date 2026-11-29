@@ -61,7 +61,7 @@ test('GOOSE edit workflow: set simulated=true must survive encode', async (): Pr
 test('BUG1 GOOSE VISIBLE-STRING data item shorter than 35 chars must survive encode', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/baseline').buffer)
     const goose: any = Layer(decoded, 'goose').data
-    goose.length = 0
+    delete goose.length
     goose.goosePdu.numDatSetEntries = 1
     goose.goosePdu.allData = [{dataType: 'VISIBLE-STRING', value: 'AnIn1'}]
     const encoded = await codec.encode(decoded)
@@ -79,7 +79,7 @@ test('BUG1 GOOSE VISIBLE-STRING data item shorter than 35 chars must survive enc
 test('BUG2 GOOSE allData TimeStamp must keep 8-byte precision through round-trip', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/baseline').buffer)
     const goose: any = Layer(decoded, 'goose').data
-    goose.length = 0
+    delete goose.length
     goose.goosePdu.numDatSetEntries = 1
     // Same magnitude as the baseline top-level timestamp; well beyond Number.MAX_SAFE_INTEGER.
     goose.goosePdu.allData = [{dataType: 'TimeStamp', value: '4066394167022397450'}]
@@ -98,7 +98,7 @@ test('BUG2 GOOSE allData TimeStamp must keep 8-byte precision through round-trip
 test('BUG3 GOOSE 12-byte OCTET-STRING must not be flagged too long', async (): Promise<void> => {
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/baseline').buffer)
     const goose: any = Layer(decoded, 'goose').data
-    goose.length = 0
+    delete goose.length
     goose.goosePdu.numDatSetEntries = 1
     goose.goosePdu.allData = [{dataType: 'OCTET-STRING', value: '0102030405060708090a0b0c'}] // 12 bytes
     const encoded = await codec.encode(decoded)
@@ -136,7 +136,7 @@ test('BUG4 GOOSE reserved1.reserved must survive encode without dropping its low
 async function RoundTripAllData(allData: any[]): Promise<CodecDecodeResult> {
     const decoded: CodecDecodeResult[] = await codec.decode(LoadPacket('goose/baseline').buffer)
     const goose: any = Layer(decoded, 'goose').data
-    goose.length = 0
+    delete goose.length
     goose.goosePdu.numDatSetEntries = allData.length
     goose.goosePdu.allData = allData
     const encoded = await codec.encode(decoded)

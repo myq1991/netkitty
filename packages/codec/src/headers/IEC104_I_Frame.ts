@@ -307,7 +307,12 @@ export class IEC104_I_Frame extends BaseHeader {
                 minimum: 0,
                 maximum: 255,
                 decode: (): void => {
-                    this.instance.apduLength.setValue(BufferToUInt8(this.readBytes(1, 1)))
+                    const apduLength: number = BufferToUInt8(this.readBytes(1, 1))
+                    this.instance.apduLength.setValue(apduLength)
+                    //The octets after the length field: fewer than it counts means the APDU is cut short
+                    //(at the end of the capture or of the TCP segment) or the length is wrong.
+                    const present: number = Math.max(this.packet.length - this.startPos - 2, 0)
+                    if (apduLength > present) this.recordError(this.instance.apduLength.getPath(), `APDU length ${apduLength} is more than the ${present} octets after it`)
                 },
                 encode: (): void => {
                     if (!this.isLeftOut(this.instance.apduLength)) {

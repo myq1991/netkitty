@@ -157,6 +157,10 @@ export class IEC61850SampledValues extends BaseHeader {
                     const APPID: number = this.instance.appid.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'Not Found'))
                     this.instance.appid.setValue(APPID)
                     this.writeBytes(0, UInt16ToBuffer(APPID))
+                    //A layer added with no svPdu at all (a decoded one always has it) gets one ASDU with the
+                    //IEC 61850-9-2 LE sample set (4 currents and 4 voltages, value and quality each: 64
+                    //octets), which decodes with no attribute missing
+                    if (this.isLeftOut(this.instance.svPdu)) this.instance.svPdu.setValue({seqASDU: [{svID: 'MU01', smpCnt: 0, confRev: 1, smpSynch: 0, sample: '00'.repeat(64)}]})
                 }
             },
             length: {
@@ -164,7 +168,13 @@ export class IEC61850SampledValues extends BaseHeader {
                 autoCalculated: true,
                 label: 'Length',
                 decode: (): void => {
-                    this.instance.length.setValue(BufferToUInt16(this.readBytes(2, 2)))
+                    const length: number = BufferToUInt16(this.readBytes(2, 2))
+                    this.instance.length.setValue(length)
+                    //Length counts the octets from APPID on. Fewer may follow it (Ethernet padding), but
+                    //not more: then the frame is cut short or the length is wrong.
+                    const present: number = this.packet.length - this.startPos
+                    if (length > present) this.recordError(this.instance.length.getPath(), `Length ${length} is more than the ${present} octets present from APPID on`)
+                    else if (length < 8) this.recordError(this.instance.length.getPath(), `Length ${length} is less than the 8 octets of APPID, Length and the reserved fields`)
                 },
                 encode: (): void => {
                     if (!this.isLeftOut(this.instance.length)) {
@@ -278,8 +288,10 @@ export class IEC61850SampledValues extends BaseHeader {
                     this.instance.length.setValue(2 + 2 + 2 + 2 + svPduBuffer.length)
                 },
                 properties: {
+                    //The number of ASDUs in seqASDU: left out, the number written; given, written as given
                     noASDU: {
                         type: 'integer',
+                        autoCalculated: true,
                         minimum: 0,
                         maximum: 65535,
                         label: 'Number of ASDU',
@@ -292,7 +304,12 @@ export class IEC61850SampledValues extends BaseHeader {
                         },
                         encode: (): void => {
                             if (this.svPduRawFallbackActive()) return
-                            const noASDU: number = this.instance.svPdu.noASDU.getValue(0, (nodePath: string): void => this.recordError(nodePath, 'noASDU is not set'))
+                            const seqASDU: unknown = this.instance.svPdu.seqASDU.getValue()
+                            const written: number = Array.isArray(seqASDU) ? seqASDU.length : 0
+                            const given: boolean = !this.isLeftOut(this.instance.svPdu.noASDU)
+                            const noASDU: number = given ? this.instance.svPdu.noASDU.getValue(0) : written
+                            if (given) this.warnIfGivenDiffers(this.instance.svPdu.noASDU, written)
+                            else this.instance.svPdu.noASDU.setValue(noASDU)
                             this.#encodedChildren.push(EncodeBERElement(0x80, Buffer.from(UInt16ToBERHex(noASDU), 'hex'), this.instance.svPdu.encoding.noASDU.getValue()))
                         }
                     },
