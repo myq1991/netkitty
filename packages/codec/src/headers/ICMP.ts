@@ -9,14 +9,14 @@ import {BufferToHex} from '../helper/BufferToHex'
 export class ICMP extends BaseHeader {
 
     /**
-     * Calculate ICMPv4 checksum
+     * Calculate ICMPv4 checksum, over the message with the checksum field as zero
      * @protected
      */
     protected calculateIcmpChecksum(): number {
         const icmpHeader: Buffer = Buffer.concat([
             UInt8ToBuffer(this.instance.type.getValue(0)),
             UInt8ToBuffer(this.instance.code.getValue(0)),
-            UInt16ToBuffer(this.instance.checksum.getValue(0)),
+            UInt16ToBuffer(0),
             UInt16ToBuffer(this.instance.ident.getValue(0)),
             UInt16ToBuffer(this.instance.seq.getValue(0)),
             Buffer.from(this.instance.message.getValue(''), 'hex')
@@ -84,15 +84,15 @@ export class ICMP extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                 },
                 encode: (): void => {
-                    const leftOut: boolean = this.isLeftOut(this.instance.checksum)
+                    const given: boolean = !this.isLeftOut(this.instance.checksum)
                     let checksum: number = this.instance.checksum.getValue(0)
                     this.instance.checksum.setValue(checksum)
                     this.writeBytes(2, UInt16ToBuffer(checksum))
-                    if (leftOut) {
-                        checksum = this.calculateIcmpChecksum()
-                        this.instance.checksum.setValue(checksum)
-                        this.writeBytes(2, UInt16ToBuffer(checksum))
-                    }
+                    //Calculated from the field values, which are what the fields after this one write
+                    checksum = this.calculateIcmpChecksum()
+                    if (given) return this.warnIfGivenDiffers(this.instance.checksum, checksum)
+                    this.instance.checksum.setValue(checksum)
+                    this.writeBytes(2, UInt16ToBuffer(checksum))
                 }
             },
             ident: {

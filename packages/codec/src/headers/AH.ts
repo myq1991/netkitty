@@ -60,8 +60,9 @@ export class AH extends BaseHeader {
                 //inner layer and TCP/UDP's `nxt`-aware match() accepts AH as a parent.
                 //Left out with nothing after it to infer from: 59, No Next Header (RFC 8200 4.7).
                 nxt: {...this.fieldUInt('nxt', 0, 1, 'Next Header', 59), autoCalculated: true},
-                //AH total length in 4-octet words minus 2. Honored-else-derived: a supplied value is
-                //kept verbatim, an absent (0) one is recomputed from the encoded ICV length.
+                //AH total length in 4-octet words minus 2. Honored-else-derived: an absent one is
+                //recomputed from the encoded ICV length; a supplied value is kept verbatim, with a
+                //warning when it differs from that.
                 payloadLen: {
                     type: 'integer',
                     autoCalculated: true,
@@ -72,19 +73,18 @@ export class AH extends BaseHeader {
                         this.instance.payloadLen.setValue(BufferToUInt8(this.readBytes(1, 1)))
                     },
                     encode: function (this: AH): void {
-                        const leftOut: boolean = this.isLeftOut(this.instance.payloadLen)
+                        const given: boolean = !this.isLeftOut(this.instance.payloadLen)
                         const payloadLen: number = this.instance.payloadLen.getValue(0)
                         this.instance.payloadLen.setValue(payloadLen)
                         this.writeBytes(1, UInt8ToBuffer(payloadLen))
-                        if (leftOut) {
-                            this.addPostSelfEncodeHandler((): void => {
-                                //Fixed prefix is 12 octets (3 words); total = 12 + ICV octets, and
-                                //Payload Len = totalWords - 2 = (12 + icvBytes)/4 - 2 = icvBytes/4 + 1.
-                                const derived: number = Math.max(0, Math.ceil((12 + this.#icvByteLength) / 4) - 2)
-                                this.instance.payloadLen.setValue(derived)
-                                this.writeBytes(1, UInt8ToBuffer(derived))
-                            })
-                        }
+                        this.addPostSelfEncodeHandler((): void => {
+                            //Fixed prefix is 12 octets (3 words); total = 12 + ICV octets, and
+                            //Payload Len = totalWords - 2 = (12 + icvBytes)/4 - 2 = icvBytes/4 + 1.
+                            const derived: number = Math.max(0, Math.ceil((12 + this.#icvByteLength) / 4) - 2)
+                            if (given) return this.warnIfGivenDiffers(this.instance.payloadLen, derived)
+                            this.instance.payloadLen.setValue(derived)
+                            this.writeBytes(1, UInt8ToBuffer(derived))
+                        })
                     }
                 },
                 reserved: this.fieldHex('reserved', 2, 2, 'Reserved'),

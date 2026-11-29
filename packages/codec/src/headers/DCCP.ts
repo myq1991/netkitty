@@ -72,14 +72,16 @@ export class DCCP extends BaseHeader {
      * The DCCP checksum (RFC 4340 §9): the Internet checksum of the nearest IP layer's pseudo-header
      * (protocol 33, length = the whole DCCP packet), the DCCP header and the application data Checksum
      * Coverage selects — all of it when CsCov is 0, else the first (CsCov - 1) × 4 bytes after the Data
-     * Offset × 4 header, capped at the packet. Called once every field is written, checksum still zero.
+     * Offset × 4 header, capped at the packet. Called once every field is written, checksum zero.
+     * @param record whether to record that there is no IP layer to calculate it over
+     * @returns undefined when there is no IP layer beneath
      */
-    #calculateChecksum(): number {
+    #calculateChecksum(record: boolean = true): number | undefined {
         const packet: Buffer = this.packet.subarray(this.startPos, this.endPos)
         const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(33, packet.length)
         if (!pseudoHeader) {
-            this.recordError(this.instance.checksum.getPath(), 'Cannot compute DCCP checksum: no IP layer beneath DCCP')
-            return 0
+            if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute DCCP checksum: no IP layer beneath DCCP')
+            return undefined
         }
         const cscov: number = this.instance.cscov.getValue(0)
         let covered: number = packet.length
@@ -120,7 +122,8 @@ export class DCCP extends BaseHeader {
                 srcPort: this.fieldUInt('srcPort', 0, 2, 'Source Port'),
                 dstPort: this.fieldUInt('dstPort', 2, 2, 'Destination Port'),
                 //Data Offset (32-bit words) = the length of the whole DCCP header incl. options. Honored
-                //when supplied (a crafted datagram may lie); else derived from the fixed 9-byte prefix
+                //when supplied (a crafted datagram may lie, warned when the header written is not that
+                //long); else derived from the fixed 9-byte prefix
                 //plus the verbatim headerOptions bytes, rounded up to a word, and the header is
                 //zero-filled up to that word so it is as long as the Data Offset says.
                 dataOffset: {
@@ -144,12 +147,14 @@ export class DCCP extends BaseHeader {
                             this.instance.headerOptions.setValue('00' + '000000000001' + '00000000')
                         }
                         const provided: number | undefined = this.instance.dataOffset.getValue()
+                        const given: boolean = provided !== undefined && provided !== null
+                        const headerBytes: number = 9 + HexToBuffer(this.instance.headerOptions.getValue('')).length
+                        const calculated: number = Math.ceil(headerBytes / 4)
                         let value: number
-                        if (provided !== undefined && provided !== null) {
-                            value = provided
+                        if (given) {
+                            value = provided as number
                         } else {
-                            const headerBytes: number = 9 + HexToBuffer(this.instance.headerOptions.getValue('')).length
-                            value = Math.ceil(headerBytes / 4)
+                            value = calculated
                             if (value * 4 > headerBytes) this.writeBytes(headerBytes, Buffer.alloc(value * 4 - headerBytes, 0))
                         }
                         if (value > 255) {
@@ -157,6 +162,11 @@ export class DCCP extends BaseHeader {
                             value = 255
                         }
                         if (value < 0) value = 0
+                        //A payload goes where the given Data Offset puts it: past the prefix and options, the
+                        //octets in between stay zero, and zero octets are DCCP Padding options (RFC 4340
+                        //§5.8), so what is written is a header as long as given.
+                        const padded: boolean = !!this.instance.payload.getValue('') && value * 4 >= headerBytes
+                        if (given && !padded) this.warnIfGivenDiffers(this.instance.dataOffset, calculated)
                         this.instance.dataOffset.setValue(value)
                         this.writeBytes(4, UInt8ToBuffer(value))
                     }
@@ -176,16 +186,22 @@ export class DCCP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(6, 2)))
                     },
                     encode: function (this: DCCP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(6, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(6, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(6, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = this.#calculateChecksum()
+                            if (given) {
+                                const calculated: number | undefined = this.withOctetsZeroed(6, 2, (): number | undefined => this.#calculateChecksum(false))
+                                if (calculated !== undefined) this.warnIfGivenDiffers(this.instance.checksum, calculated)
+                                return
+                            }
+                            const checksum: number = this.#calculateChecksum() ?? 0
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(6, UInt16ToBuffer(checksum))
                         })

@@ -103,25 +103,28 @@ export class GTPU extends BaseHeader {
                     },
                     encode: function (this: GTPU): void {
                         const length: number | undefined = this.instance.length.getValue()
-                        if (length !== undefined && length !== null) {
+                        const given: boolean = length !== undefined && length !== null
+                        if (given) {
                             this.instance.length.setValue(length)
-                            this.writeBytes(2, UInt16ToBuffer(length))
+                            this.writeBytes(2, UInt16ToBuffer(length as number))
                         } else {
                             this.writeBytes(2, UInt16ToBuffer(0))
-                            //GTP-U Length = every byte after the mandatory 8-byte header (optional field +
-                            //extension headers + inner payload). Compute it after the whole packet encodes.
-                            this.addPostPacketEncodeHandler((): void => {
-                                let started: boolean = false
-                                let total: number = 0
-                                this.codecModules.forEach((codecModule: CodecModule): void => {
-                                    if (codecModule === this) started = true
-                                    if (started) total += codecModule.length
-                                })
-                                const value: number = total - 8 < 0 ? 0 : total - 8
-                                this.instance.length.setValue(value)
-                                this.writeBytes(2, UInt16ToBuffer(value))
-                            }, 1)
                         }
+                        //GTP-U Length = every byte after the mandatory 8-byte header (optional field +
+                        //extension headers + inner payload). Compute it after the whole packet encodes; a
+                        //given one is written as given, warned when it differs.
+                        this.addPostPacketEncodeHandler((): void => {
+                            let started: boolean = false
+                            let total: number = 0
+                            this.codecModules.forEach((codecModule: CodecModule): void => {
+                                if (codecModule === this) started = true
+                                if (started) total += codecModule.length
+                            })
+                            const value: number = total - 8 < 0 ? 0 : total - 8
+                            if (given) return this.warnIfGivenDiffers(this.instance.length, value)
+                            this.instance.length.setValue(value)
+                            this.writeBytes(2, UInt16ToBuffer(value))
+                        }, 1)
                     }
                 },
                 teid: this.fieldHex('teid', 4, 4, 'TEID'),

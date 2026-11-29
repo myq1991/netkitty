@@ -24,10 +24,11 @@ import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
  *  - v3 Membership Report (Type 0x22): 2 reserved bytes + Number of Group Records (2) + the group
  *    records, kept verbatim as `records` hex (bounded by the IP payload).
  *
- * The Checksum is computed over the whole IGMP message when left out, else written as given; a
- * well-formed message round-trips byte-for-byte. The message is bounded by the enclosing IPv4 datagram
- * (total length − IP header length) so trailing padding is left to the codec's recursion / RawData. The
- * v3 source count is honor-else-derive; the v3 record structures are kept as bounded hex.
+ * The Checksum is computed over the whole IGMP message when left out, else written as given (with a
+ * warning when it differs from the computed one); a well-formed message round-trips byte-for-byte. The
+ * message is bounded by the enclosing IPv4 datagram (total length − IP header length) so trailing padding
+ * is left to the codec's recursion / RawData. The v3 source and group record counts are honor-else-derive;
+ * the v3 record structures are kept as bounded hex.
  */
 export class IGMP extends BaseHeader {
 
@@ -80,6 +81,25 @@ export class IGMP extends BaseHeader {
         return type === 0x22
     }
 
+    /**
+     * The number of whole group records in `records` (RFC 3376 §4.2.4): each is Record Type (1), Aux Data
+     * Len (1, in 32-bit words), Number of Sources (2) and Multicast Address (4), then that many 4-byte
+     * sources and the auxiliary data. Bytes left over that do not make up a whole record are not counted.
+     * @param records
+     * @private
+     */
+    static #groupRecordCount(records: Buffer): number {
+        let count: number = 0
+        let offset: number = 0
+        while (offset + 8 <= records.length) {
+            const recordLength: number = 8 + records.readUInt16BE(offset + 2) * 4 + records[offset + 1] * 4
+            if (offset + recordLength > records.length) break
+            count++
+            offset += recordLength
+        }
+        return count
+    }
+
     static #buildSchema(): ProtocolJSONSchema {
         return {
             type: 'object',
@@ -128,16 +148,19 @@ export class IGMP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: IGMP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(2, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(2, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            const calculate: () => number = (): number => InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            if (given) return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(2, 2, calculate))
+                            const checksum: number = calculate()
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
                         })
@@ -204,16 +227,17 @@ export class IGMP extends BaseHeader {
                     },
                     encode: function (this: IGMP): void {
                         if (!this.#encodesV3Query()) return
-                        //honor-else-derive: honored when supplied (a crafted message may lie); else the
-                        //number of 4-byte source addresses carried in the `sources` hex.
-                        let value: number = this.isLeftOut(this.instance.numSources)
-                            ? Math.floor(HexToBuffer(this.instance.sources.getValue('')).length / 4)
-                            : this.instance.numSources.getValue(0)
+                        //honor-else-derive: honored when supplied (a crafted message may lie, warned when
+                        //it does); else the number of 4-byte source addresses carried in the `sources` hex.
+                        const given: boolean = !this.isLeftOut(this.instance.numSources)
+                        const calculated: number = Math.floor(HexToBuffer(this.instance.sources.getValue('')).length / 4)
+                        let value: number = given ? this.instance.numSources.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.numSources.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         if (value < 0) value = 0
+                        if (given) this.warnIfGivenDiffers(this.instance.numSources, calculated)
                         this.instance.numSources.setValue(value)
                         this.writeBytes(10, UInt16ToBuffer(value))
                     }
@@ -256,6 +280,7 @@ export class IGMP extends BaseHeader {
                 },
                 numGroupRecords: {
                     type: 'integer',
+                    autoCalculated: true,
                     label: 'Number of Group Records',
                     minimum: 0,
                     maximum: 65535,
@@ -265,14 +290,17 @@ export class IGMP extends BaseHeader {
                     },
                     encode: function (this: IGMP): void {
                         if (!this.#isV3Report()) return
-                        //Honored verbatim (a group record is variable-length, so the count is not derived
-                        //from the bounded `records` hex); defaults to 0 when not supplied.
-                        let value: number = this.instance.numGroupRecords.getValue(0)
+                        //honor-else-derive: honored when supplied (a crafted message may lie, warned when
+                        //it does); else the number of whole group records the `records` hex carries.
+                        const given: boolean = !this.isLeftOut(this.instance.numGroupRecords)
+                        const calculated: number = IGMP.#groupRecordCount(HexToBuffer(this.instance.records.getValue('')))
+                        let value: number = given ? this.instance.numGroupRecords.getValue(0) : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.numGroupRecords.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
                         if (value < 0) value = 0
+                        if (given) this.warnIfGivenDiffers(this.instance.numGroupRecords, calculated)
                         this.instance.numGroupRecords.setValue(value)
                         this.writeBytes(6, UInt16ToBuffer(value))
                     }

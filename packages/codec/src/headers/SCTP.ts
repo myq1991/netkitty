@@ -82,15 +82,34 @@ export class SCTP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToHex(this.readBytes(8, 4)))
                     },
                     encode: function (this: SCTP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             this.writeBytes(8, HexToBuffer(this.instance.checksum.getValue('00000000')))
-                            return
+                        } else {
+                            this.instance.checksum.setValue('00000000')
+                            this.writeBytes(8, Buffer.alloc(4, 0))
                         }
-                        this.instance.checksum.setValue('00000000')
-                        this.writeBytes(8, Buffer.alloc(4, 0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: Buffer = Buffer.alloc(4)
-                            checksum.writeUInt32LE(CRC32c(this.packet.subarray(this.startPos, this.endPos)))
+                            const calculate: (message: Buffer) => Buffer = (message: Buffer): Buffer => {
+                                const checksum: Buffer = Buffer.alloc(4)
+                                checksum.writeUInt32LE(CRC32c(message))
+                                return checksum
+                            }
+                            const written: () => Buffer = (): Buffer => this.packet.subarray(this.startPos, this.endPos)
+                            if (given) {
+                                //RFC 9653 §5.2: an association that negotiated Zero Checksum may send a zero
+                                //checksum, but never in a packet carrying an INIT, COOKIE ECHO or ASCONF chunk
+                                const chunks: SCTPChunk[] = this.instance.chunks.getValue([])
+                                const zero: boolean = HexToBuffer(this.instance.checksum.getValue('')).equals(Buffer.alloc(4, 0))
+                                if (zero && !(chunks || []).some((chunk: SCTPChunk): boolean => !!chunk && (chunk.type === 1 || chunk.type === 10 || chunk.type === 0xc1))) return
+                                //A given checksum shorter than its 4 octets can end the layer inside the field,
+                                //where zeroing all 4 in place would lengthen the layer: zero a copy then
+                                const calculated: Buffer = this.length >= 12
+                                    ? this.withOctetsZeroed(8, 4, (): Buffer => calculate(written()))
+                                    : calculate(Buffer.from(written()).fill(0, 8))
+                                return this.warnIfGivenDiffers(this.instance.checksum, BufferToHex(calculated))
+                            }
+                            const checksum: Buffer = calculate(written())
                             this.instance.checksum.setValue(BufferToHex(checksum))
                             this.writeBytes(8, checksum)
                         })
@@ -150,25 +169,30 @@ export class SCTP extends BaseHeader {
                         const chunks: SCTPChunk[] = this.instance.chunks.getValue([])
                         if (!chunks) return
                         let offset: number = 12
-                        for (const chunk of chunks) {
+                        for (let i: number = 0; i < chunks.length; i++) {
+                            const chunk: SCTPChunk = chunks[i]
                             const type: number = chunk.type ? chunk.type : 0
                             const flags: number = chunk.flags ? chunk.flags : 0
                             const value: Buffer = HexToBuffer(chunk.value ? chunk.value : '')
-                            //Honor an explicit Chunk Length (a crafted chunk may lie / a decoded one carries
-                            //its on-wire value); else derive it from the 4-byte header + value. For a decoded
-                            //chunk these agree exactly, so the walk advances identically to decode.
-                            const chunkLength: number = (chunk.length !== undefined && chunk.length !== null)
-                                ? chunk.length
-                                : 4 + value.length
+                            //Honor an explicit Chunk Length (a crafted chunk may lie, warned when it does /
+                            //a decoded one carries its on-wire value); else derive it from the 4-byte header
+                            //+ value. For a decoded chunk these agree exactly, so the walk advances
+                            //identically to decode.
+                            const calculatedLength: number = 4 + value.length
+                            const lengthGiven: boolean = chunk.length !== undefined && chunk.length !== null
+                            const chunkLength: number = lengthGiven ? chunk.length : calculatedLength
+                            if (lengthGiven && chunkLength !== calculatedLength) this.recordError(`chunks[${i}].length`, `Chunk Length ${chunkLength} differs from ${calculatedLength}, the value encode calculates for what is written; written as given`, 'warning')
                             this.writeBytes(offset, UInt8ToBuffer(type))
                             this.writeBytes(offset + 1, UInt8ToBuffer(flags))
                             this.writeBytes(offset + 2, UInt16ToBuffer(chunkLength))
                             if (value.length) this.writeBytes(offset + 4, value)
-                            //Padding kept verbatim so a non-zero/truncated pad round-trips; when absent
+                            //Padding kept verbatim so a non-zero/truncated pad round-trips, warned when it is
+                            //not the length the chunk needs (non-zero pad octets are not); when absent
                             //(crafting) it is derived as zero bytes to the next 4-byte boundary.
-                            const padding: Buffer = (chunk.padding !== undefined && chunk.padding !== null)
-                                ? HexToBuffer(chunk.padding)
-                                : Buffer.alloc((4 - (chunkLength % 4)) % 4, 0)
+                            const paddingLength: number = (4 - (chunkLength % 4)) % 4
+                            const paddingGiven: boolean = chunk.padding !== undefined && chunk.padding !== null
+                            const padding: Buffer = paddingGiven ? HexToBuffer(chunk.padding) : Buffer.alloc(paddingLength, 0)
+                            if (paddingGiven && padding.length !== paddingLength) this.recordError(`chunks[${i}].padding`, `Padding of ${padding.length} octet${padding.length === 1 ? '' : 's'} differs from ${paddingLength}, the value encode calculates for what is written; written as given`, 'warning')
                             if (padding.length) this.writeBytes(offset + chunkLength, padding)
                             offset += chunkLength + padding.length
                         }

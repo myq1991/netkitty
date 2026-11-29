@@ -18,10 +18,10 @@ import {CodecModule} from '../types/CodecModule'
  * stops at the fixed header: `nxt` is published as an `ipproto` demux key, so extension headers and the
  * upper-layer protocol (TCP/UDP/ICMPv6/OSPF…) are decoded by the next module.
  *
- * Payload Length is honor-else-derive: a supplied value is written as-is, but when it is 0 on encode a
- * post-packet-encode handler sums the byte length of this header and everything after it, subtracts the
- * 40-octet header, and writes the result (falling back to 0 when it exceeds 65535, as a Hop-by-Hop Jumbo
- * Payload would). match() accepts the normal `ethertype:86dd` path, and — being in the heuristic chain —
+ * Payload Length is honor-else-derive: when it is left out on encode a post-packet-encode handler sums
+ * the byte length of this header and everything after it, subtracts the 40-octet header, and writes the
+ * result (falling back to 0 when it exceeds 65535, as a Hop-by-Hop Jumbo Payload would); a supplied value
+ * is written as-is, with a warning when it differs from that result. match() accepts the normal `ethertype:86dd` path, and — being in the heuristic chain —
  * also an IPv6 payload inside a bare-IP GTP-U tunnel (parent id `gtp` with a version nibble of 6) or a
  * GENEVE/GRE tunnel whose Protocol Type is 0x86dd.
  */
@@ -103,26 +103,24 @@ export class IPv6 extends BaseHeader {
                     this.instance.plen.setValue(BufferToUInt16(this.readBytes(4, 2)))
                 },
                 encode: (): void => {
-                    const leftOut: boolean = this.isLeftOut(this.instance.plen)
+                    const given: boolean = !this.isLeftOut(this.instance.plen)
                     const plen: number = this.instance.plen.getValue(0)
                     this.instance.plen.setValue(plen)
                     this.writeBytes(4, UInt16ToBuffer(plen))
-                    if (leftOut) {
-                        this.addPostPacketEncodeHandler((): void => {
-                            let startCount: boolean = false
-                            let totalLength: number = 0
-                            this.codecModules.forEach((codecModule: CodecModule): void => {
-                                if (codecModule === this) startCount = true
-                                if (startCount) totalLength += codecModule.length
-                            })
-                            let payloadLength: number = totalLength - 40
-                            //The length is set to zero when a Hop-by-Hop extension header carries a Jumbo Payload option
-                            if (payloadLength > 65535) payloadLength = 0
-                            this.instance.plen.setValue(payloadLength)
-                            this.writeBytes(4, UInt16ToBuffer(payloadLength))
-
+                    this.addPostPacketEncodeHandler((): void => {
+                        let startCount: boolean = false
+                        let totalLength: number = 0
+                        this.codecModules.forEach((codecModule: CodecModule): void => {
+                            if (codecModule === this) startCount = true
+                            if (startCount) totalLength += codecModule.length
                         })
-                    }
+                        let payloadLength: number = totalLength - 40
+                        //The length is set to zero when a Hop-by-Hop extension header carries a Jumbo Payload option
+                        if (payloadLength > 65535) payloadLength = 0
+                        if (given) return this.warnIfGivenDiffers(this.instance.plen, payloadLength)
+                        this.instance.plen.setValue(payloadLength)
+                        this.writeBytes(4, UInt16ToBuffer(payloadLength))
+                    })
                 }
             },
             nxt: {

@@ -81,24 +81,22 @@ export class PPPoEDiscovery extends BaseHeader {
                     },
                     encode: function (this: PPPoEDiscovery): void {
                         //Length counts only the tag payload (not the 6-byte header). Honored when supplied
-                        //(a crafted frame may lie); else derived from the actual on-wire tag bytes, which is
-                        //what the tags field emits — sum of (4-byte tag header + value byte count) per tag.
+                        //(a crafted frame may lie, warned when it does); else derived from the actual on-wire
+                        //tag bytes, which is what the tags field emits — sum of (4-byte tag header + value
+                        //byte count) per tag.
                         const provided: number | undefined = this.instance.length.getValue()
-                        let value: number
-                        if (provided !== undefined && provided !== null) {
-                            value = provided
-                        } else {
-                            const tags: PPPoETag[] = this.instance.tags.getValue([])
-                            let total: number = 0
-                            for (const tag of (tags ? tags : [])) {
-                                total += 4 + HexToBuffer(tag.value ? tag.value : '').length
-                            }
-                            value = total
+                        const given: boolean = provided !== undefined && provided !== null
+                        const tags: PPPoETag[] = this.instance.tags.getValue([])
+                        let total: number = 0
+                        for (const tag of (tags ? tags : [])) {
+                            total += 4 + HexToBuffer(tag.value ? tag.value : '').length
                         }
+                        let value: number = given ? provided as number : total
                         if (value > 65535) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
+                        if (given) this.warnIfGivenDiffers(this.instance.length, total)
                         this.instance.length.setValue(value)
                         this.writeBytes(4, UInt16ToBuffer(value))
                     }
@@ -147,12 +145,17 @@ export class PPPoEDiscovery extends BaseHeader {
                                 const tag: PPPoETag = tags[i]
                                 const value: Buffer = HexToBuffer(tag.value ? tag.value : '')
                                 //Per-tag Length is honored when supplied (a crafted tag may lie about its
-                                //declared length); else derived from the actual value byte count. The value
-                                //bytes are always written verbatim regardless of the declared Length.
-                                let length: number = (tag.length !== undefined && tag.length !== null) ? tag.length : value.length
+                                //declared length, warned when it does); else derived from the actual value
+                                //byte count. The value bytes are always written verbatim regardless of the
+                                //declared Length.
+                                const providedLength: number | undefined = tag.length
+                                const lengthGiven: boolean = providedLength !== undefined && providedLength !== null
+                                let length: number = lengthGiven ? providedLength as number : value.length
                                 if (length > 65535) {
                                     this.recordError(`tags[${i}].length`, 'Maximum value is 65535')
                                     length = 65535
+                                } else if (lengthGiven && length !== value.length) {
+                                    this.recordError(`tags[${i}].length`, `Length ${length} differs from ${value.length}, the value encode calculates for what is written; written as given`, 'warning')
                                 }
                                 this.writeBytes(offset, UInt16ToBuffer(tag.type ? tag.type : 0))
                                 this.writeBytes(offset + 2, UInt16ToBuffer(length))

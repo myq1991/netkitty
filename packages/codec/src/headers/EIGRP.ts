@@ -76,16 +76,19 @@ export class EIGRP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: EIGRP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(2, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(2, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            const calculate: () => number = (): number => InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            if (given) return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(2, 2, calculate))
+                            const checksum: number = calculate()
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
                         })
@@ -144,14 +147,17 @@ export class EIGRP extends BaseHeader {
                                     type = 65535
                                 }
                                 if (type < 0) type = 0
-                                //Length is honored when supplied (a crafted TLV may lie about its size),
-                                //else derived from the 4-byte header + the actual value byte count.
-                                let length: number = (tlv.length !== undefined && tlv.length !== null)
-                                    ? tlv.length
-                                    : 4 + value.length
+                                //Length is honored when supplied (a crafted TLV may lie about its size,
+                                //warned when it does), else derived from the 4-byte header + the actual
+                                //value byte count.
+                                const calculated: number = 4 + value.length
+                                const lengthGiven: boolean = tlv.length !== undefined && tlv.length !== null
+                                let length: number = lengthGiven ? tlv.length : calculated
                                 if (length > 65535) {
                                     this.recordError(`tlvs[${i}].length`, 'Maximum value is 65535')
                                     length = 65535
+                                } else if (lengthGiven && length !== calculated) {
+                                    this.recordError(`tlvs[${i}].length`, `Length ${length} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
                                 }
                                 if (length < 0) length = 0
                                 this.writeBytes(offset, UInt16ToBuffer(type))

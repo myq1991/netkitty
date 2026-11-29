@@ -85,15 +85,17 @@ export class NHRP extends BaseHeader {
                     },
                     encode: function (this: NHRP): void {
                         //Packet Length counts the whole NHRP packet = 20-byte Fixed Header + body.
-                        //Honored when supplied (a crafted packet may lie); else derived from the body.
+                        //Honored when supplied (a crafted packet may lie, warned when it does); else
+                        //derived from the body.
                         const provided: number | undefined = this.instance.packetSize.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : 20 + HexToBuffer(this.instance.body.getValue('')).length
+                        const given: boolean = provided !== undefined && provided !== null
+                        const calculated: number = 20 + HexToBuffer(this.instance.body.getValue('')).length
+                        let value: number = given ? provided as number : calculated
                         if (value > 65535) {
                             this.recordError(this.instance.packetSize.getPath(), 'Maximum value is 65535')
                             value = 65535
                         }
+                        if (given) this.warnIfGivenDiffers(this.instance.packetSize, calculated)
                         this.instance.packetSize.setValue(value)
                         this.writeBytes(10, UInt16ToBuffer(value))
                     }
@@ -110,16 +112,19 @@ export class NHRP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(12, 2)))
                     },
                     encode: function (this: NHRP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(12, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(12, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(12, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            const calculate: () => number = (): number => InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            if (given) return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(12, 2, calculate))
+                            const checksum: number = calculate()
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(12, UInt16ToBuffer(checksum))
                         })

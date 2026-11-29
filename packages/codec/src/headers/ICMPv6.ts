@@ -9,24 +9,26 @@ import {CodecModule} from '../types/CodecModule'
 export class ICMPv6 extends BaseHeader {
 
     /**
-     * Calculate ICMPv6 checksum
+     * Calculate ICMPv6 checksum, over the message with the checksum field as zero
+     * @param record whether to record that there is no IPv6 layer to calculate it over
+     * @returns undefined when there is no IPv6 layer beneath
      * @protected
      */
-    protected calculateIcmpv6Checksum(): number {
+    protected calculateIcmpv6Checksum(record: boolean = true): number | undefined {
         //The pseudo-header comes from the nearest IPv6 layer beneath (past extension headers or an
         //IPv6-in-IPv6 tunnel's outer header).
         const messageBody: Buffer = Buffer.from(this.instance.message.getValue(''), 'hex')
         const ip: CodecModule | undefined = this.nearestIPModule()
         const pseudoHeader: Buffer | undefined = ip && ip.id === 'ipv6' ? this.ipPseudoHeader(0x3a, messageBody.length + 4) : undefined
         if (!pseudoHeader) {
-            this.recordError(this.instance.checksum.getPath(), 'Cannot compute ICMPv6 checksum: no IPv6 layer beneath ICMPv6')
-            return 0
+            if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute ICMPv6 checksum: no IPv6 layer beneath ICMPv6')
+            return undefined
         }
 
         const icmpHeader: Buffer = Buffer.concat([
             UInt8ToBuffer(this.instance.type.getValue(0)),
             UInt8ToBuffer(this.instance.code.getValue(0)),
-            UInt16ToBuffer(this.instance.checksum.getValue(0))
+            UInt16ToBuffer(0)
         ])
         const buffer: Buffer = Buffer.concat([
             pseudoHeader,
@@ -90,15 +92,19 @@ export class ICMPv6 extends BaseHeader {
                     this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                 },
                 encode: (): void => {
-                    const leftOut: boolean = this.isLeftOut(this.instance.checksum)
+                    const given: boolean = !this.isLeftOut(this.instance.checksum)
                     let checksum: number = this.instance.checksum.getValue(0)
                     this.instance.checksum.setValue(checksum)
                     this.writeBytes(2, UInt16ToBuffer(checksum))
-                    if (leftOut) {
-                        checksum = this.calculateIcmpv6Checksum()
-                        this.instance.checksum.setValue(checksum)
-                        this.writeBytes(2, UInt16ToBuffer(checksum))
+                    //Calculated from the field values, which are what the field after this one writes
+                    const calculated: number | undefined = this.calculateIcmpv6Checksum(!given)
+                    if (given) {
+                        if (calculated !== undefined) this.warnIfGivenDiffers(this.instance.checksum, calculated)
+                        return
                     }
+                    checksum = calculated ?? 0
+                    this.instance.checksum.setValue(checksum)
+                    this.writeBytes(2, UInt16ToBuffer(checksum))
                 }
             },
             message: {

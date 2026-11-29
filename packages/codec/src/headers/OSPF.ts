@@ -112,15 +112,17 @@ export class OSPF extends BaseHeader {
                         this.instance.packetLength.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: OSPF): void {
-                        if (!this.isLeftOut(this.instance.packetLength)) {
+                        const given: boolean = !this.isLeftOut(this.instance.packetLength)
+                        if (given) {
                             const packetLength: number = this.instance.packetLength.getValue(0)
                             this.instance.packetLength.setValue(packetLength)
                             this.writeBytes(2, UInt16ToBuffer(packetLength))
-                            return
+                        } else {
+                            this.instance.packetLength.setValue(0)
+                            this.writeBytes(2, UInt16ToBuffer(0))
                         }
-                        this.instance.packetLength.setValue(0)
-                        this.writeBytes(2, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
+                            if (given) return this.warnIfGivenDiffers(this.instance.packetLength, this.length)
                             this.instance.packetLength.setValue(this.length)
                             this.writeBytes(2, UInt16ToBuffer(this.length))
                         }, 1)
@@ -168,15 +170,17 @@ export class OSPF extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(12, 2)))
                     },
                     encode: function (this: OSPF): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(12, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(12, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(12, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
+                            if (given) return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(12, 2, (): number => this.#calculateChecksum()))
                             const checksum: number = this.#calculateChecksum()
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(12, UInt16ToBuffer(checksum))

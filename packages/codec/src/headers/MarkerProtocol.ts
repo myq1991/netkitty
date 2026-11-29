@@ -101,18 +101,20 @@ export class MarkerProtocol extends BaseHeader {
                                 const tlv: MarkerTlv = tlvs[i]
                                 const type: number = tlv.type ? tlv.type : 0
                                 const value: Buffer = HexToBuffer(tlv.value ? tlv.value : '')
-                                //Length is honored verbatim when supplied (a crafted PDU may lie), else derived:
-                                //value bytes + the 2 header octets (0 for the Terminator, which carries no value).
-                                let length: number = (tlv.length !== undefined && tlv.length !== null)
-                                    ? tlv.length
-                                    : (type === 0 ? 0 : value.length + 2)
+                                //Length is honored verbatim when supplied (a crafted PDU may lie, warned when it
+                                //does), else derived: value bytes + the 2 header octets (0 for the Terminator,
+                                //which carries no value).
+                                const calculated: number = type === 0 ? 0 : value.length + 2
+                                const lengthGiven: boolean = tlv.length !== undefined && tlv.length !== null
+                                let length: number = lengthGiven ? tlv.length : calculated
                                 if (length > 255) {
                                     this.recordError(`tlvs[${i}].length`, 'Maximum value is 255')
                                     length = 255
-                                }
-                                if (length < 0) {
+                                } else if (length < 0) {
                                     this.recordError(`tlvs[${i}].length`, 'Minimum value is 0')
                                     length = 0
+                                } else if (lengthGiven && length !== calculated) {
+                                    this.recordError(`tlvs[${i}].length`, `Length ${length} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
                                 }
                                 this.writeBytes(offset, UInt8ToBuffer(type & 0xff))
                                 this.writeBytes(offset + 1, UInt8ToBuffer(length))

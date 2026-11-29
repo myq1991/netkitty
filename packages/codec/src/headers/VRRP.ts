@@ -3,7 +3,7 @@ import {CodecModule} from '../types/CodecModule'
 import {BaseHeader} from '../abstracts/BaseHeader'
 import {DemuxProducer} from '../types/DemuxProducer'
 import {BufferToUInt8, BufferToUInt16} from '../helper/BufferToNumber'
-import {UInt16ToBuffer} from '../helper/NumberToBuffer'
+import {UInt8ToBuffer, UInt16ToBuffer} from '../helper/NumberToBuffer'
 import {StringContentEncodingEnum} from '../lib/StringContentEncodingEnum'
 import {BufferToIPv4} from '../helper/BufferToIP'
 import {IPv4ToBuffer} from '../helper/IPToBuffer'
@@ -54,18 +54,20 @@ export class VRRP extends BaseHeader {
      * over IPv4); v3 over IPv6 prepends the IPv6 pseudo-header (protocol 112, upper-layer length = the
      * message length). RFC 5798 was ambiguous for v3 over IPv4 and some implementations added an IPv4
      * pseudo-header; RFC 9568, which obsoletes it, says there is none, as Wireshark checks by default.
-     * Called once every field is written, with the checksum still zero.
+     * Called once every field is written, with the checksum zero.
+     * @param record whether to record that there is no IP layer to calculate a v3 checksum over
+     * @returns undefined when a v3 checksum has no usable IP layer beneath
      * @private
      */
-    #calculateChecksum(): number {
+    #calculateChecksum(record: boolean = true): number | undefined {
         const message: Buffer = this.packet.subarray(this.startPos, this.endPos)
         const version: number = this.instance.version.getValue(2)
         const ip: CodecModule | undefined = this.nearestIPModule()
         if (version !== 3 || (ip && ip.id === 'ipv4')) return InternetChecksum(message)
         const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(112, message.length)
         if (!pseudoHeader) {
-            this.recordError(this.instance.checksum.getPath(), 'Cannot compute VRRP v3 checksum: no IP layer beneath VRRP')
-            return 0
+            if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute VRRP v3 checksum: no IP layer beneath VRRP')
+            return undefined
         }
         return InternetChecksum(pseudoHeader, message)
     }
@@ -122,7 +124,30 @@ export class VRRP extends BaseHeader {
                 },
                 vrid: this.fieldUInt('vrid', 1, 1, 'Virtual Router ID'),
                 priority: this.fieldUInt('priority', 2, 1, 'Priority'),
-                count: this.fieldUInt('count', 3, 1, 'Count IP Addrs'),
+                //The number of addresses carried, which also places the v2 authentication data after
+                //them. Left out, the number of addresses written; a given value is written as given,
+                //with a warning when it differs.
+                count: {
+                    ...this.fieldUInt('count', 3, 1, 'Count IP Addrs'),
+                    autoCalculated: true,
+                    encode: function (this: VRRP): void {
+                        const given: boolean = !this.isLeftOut(this.instance.count)
+                        const addresses: string[] | undefined = this.instance.addresses.getValue()
+                        const calculated: number = Array.isArray(addresses) ? addresses.length : 0
+                        let count: number = given ? this.instance.count.getValue(0) : calculated
+                        if (count > 255) {
+                            this.recordError(this.instance.count.getPath(), 'Maximum value is 255')
+                            count = 255
+                        }
+                        if (count < 0) {
+                            this.recordError(this.instance.count.getPath(), 'Minimum value is 0')
+                            count = 0
+                        }
+                        if (given) this.warnIfGivenDiffers(this.instance.count, calculated)
+                        this.instance.count.setValue(count)
+                        this.writeBytes(3, UInt8ToBuffer(count))
+                    }
+                },
                 authType: {
                     type: 'integer',
                     label: 'Auth Type',
@@ -234,18 +259,24 @@ export class VRRP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(6, 2)))
                     },
                     encode: function (this: VRRP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             let checksum: number = this.instance.checksum.getValue(0)
                             checksum = checksum > 65535 ? 65535 : checksum
                             checksum = checksum < 0 ? 0 : checksum
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(6, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(6, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(6, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = this.#calculateChecksum()
+                            if (given) {
+                                const calculated: number | undefined = this.withOctetsZeroed(6, 2, (): number | undefined => this.#calculateChecksum(false))
+                                if (calculated !== undefined) this.warnIfGivenDiffers(this.instance.checksum, calculated)
+                                return
+                            }
+                            const checksum: number = this.#calculateChecksum() ?? 0
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(6, UInt16ToBuffer(checksum))
                         })

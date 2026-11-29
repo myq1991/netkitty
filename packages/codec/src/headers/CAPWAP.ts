@@ -120,9 +120,10 @@ export class CAPWAP extends BaseHeader {
                     },
                     encode: function (this: CAPWAP): void {
                         const provided: number | undefined = this.instance.hlen.getValue()
-                        let value: number = (provided !== undefined && provided !== null)
-                            ? provided
-                            : Math.ceil((8 + HexToBuffer(this.instance.headerRemainder.getValue('')).length) / 4)
+                        const given: boolean = provided !== undefined && provided !== null
+                        const headerBytes: number = 8 + HexToBuffer(this.instance.headerRemainder.getValue('')).length
+                        const calculated: number = Math.ceil(headerBytes / 4)
+                        let value: number = given ? provided as number : calculated
                         if (value > 31) {
                             this.recordError(this.instance.hlen.getPath(), 'Maximum value is 31')
                             value = 31
@@ -131,6 +132,9 @@ export class CAPWAP extends BaseHeader {
                             this.recordError(this.instance.hlen.getPath(), 'Minimum value is 0')
                             value = 0
                         }
+                        //Compared with the header bytes given even when a payload sits further out: the zero
+                        //octets a larger HLEN leaves before it are no optional header (RFC 5415 §4.3)
+                        if (given) this.warnIfGivenDiffers(this.instance.hlen, calculated)
                         this.instance.hlen.setValue(value)
                         this.writeBits(1, 3, 0, 5, value)
                     }

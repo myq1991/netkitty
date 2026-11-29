@@ -217,8 +217,12 @@ export class L2TP extends BaseHeader {
                             this.writeBytes(offset, UInt16ToBuffer(this.instance.nr.getValue(0))); offset += 2
                         }
                         if (hasOffset) {
+                            //Offset Size left out is the Offset Pad octets written; a given one is written
+                            //as given, warned when it differs.
                             const offsetPad: Buffer = HexToBuffer(this.instance.offsetPad.getValue(''))
+                            const offsetSizeGiven: boolean = !this.isLeftOut(this.instance.offsetSize)
                             this.writeBytes(offset, UInt16ToBuffer(this.instance.offsetSize.getValue(offsetPad.length))); offset += 2
+                            if (offsetSizeGiven) this.warnIfGivenDiffers(this.instance.offsetSize, offsetPad.length)
                             if (offsetPad.length) { this.writeBytes(offset, offsetPad); offset += offsetPad.length }
                         }
                         if (isControl) {
@@ -240,8 +244,10 @@ export class L2TP extends BaseHeader {
                         }
                         const payload: Buffer = HexToBuffer(this.instance.payload.getValue(''))
                         if (payload.length) { this.writeBytes(offset, payload); offset += payload.length }
-                        //Fill in the L2TP Length (whole message from the flags byte) if it was not set.
-                        if (hasLength && lengthOffset >= 0 && (this.instance.length.getValue() === undefined || this.instance.length.getValue() === null)) {
+                        //Fill in the L2TP Length (whole message from the flags byte) if it was not set; a
+                        //given one is written as given, warned when it differs.
+                        if (hasLength && lengthOffset >= 0) {
+                            const given: boolean = this.instance.length.getValue() !== undefined && this.instance.length.getValue() !== null
                             const lengthPos: number = lengthOffset
                             this.addPostPacketEncodeHandler((): void => {
                                 let started: boolean = false
@@ -250,6 +256,7 @@ export class L2TP extends BaseHeader {
                                     if (codecModule === this) started = true
                                     if (started) total += codecModule.length
                                 })
+                                if (given) return this.warnIfGivenDiffers(this.instance.length, total)
                                 this.instance.length.setValue(total)
                                 this.writeBytes(lengthPos, UInt16ToBuffer(total))
                             }, 1)

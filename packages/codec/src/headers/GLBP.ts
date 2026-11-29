@@ -104,20 +104,22 @@ export class GLBP extends BaseHeader {
                             for (let i: number = 0; i < tlvs.length; i++) {
                                 const tlv: GlbpTlv = tlvs[i]
                                 const value: Buffer = HexToBuffer(tlv.value ? tlv.value : '')
-                                //Length is honored when supplied (a crafted TLV may carry any Length),
-                                //else derived as the whole TLV size = 2-byte header + value bytes. It is a
-                                //1-byte field, so clamp to [0, 255] (recording an error, never throwing).
+                                //Length is honored when supplied (a crafted TLV may carry any Length, warned
+                                //when it differs), else derived as the whole TLV size = 2-byte header + value
+                                //bytes. It is a 1-byte field, so clamp to [0, 255] (recording an error, never
+                                //throwing).
+                                const calculated: number = value.length + 2
                                 const providedLength: number | undefined = tlv.length
-                                let length: number = (providedLength !== undefined && providedLength !== null)
-                                    ? providedLength
-                                    : value.length + 2
+                                const lengthGiven: boolean = providedLength !== undefined && providedLength !== null
+                                let length: number = lengthGiven ? providedLength : calculated
                                 if (length > 255) {
                                     this.recordError(`tlvs[${i}].length`, 'Maximum value is 255')
                                     length = 255
-                                }
-                                if (length < 0) {
+                                } else if (length < 0) {
                                     this.recordError(`tlvs[${i}].length`, 'Minimum value is 0')
                                     length = 0
+                                } else if (lengthGiven && length !== calculated) {
+                                    this.recordError(`tlvs[${i}].length`, `Length ${length} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
                                 }
                                 this.writeBytes(offset, Buffer.from([tlv.type ? tlv.type & 0xff : 0, length]))
                                 offset += 2

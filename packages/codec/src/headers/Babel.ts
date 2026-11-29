@@ -76,21 +76,17 @@ export class Babel extends BaseHeader {
                     },
                     encode: function (this: Babel): void {
                         const provided: number | undefined = this.instance.bodyLength.getValue()
-                        let value: number
-                        if (provided !== undefined && provided !== null) {
-                            value = provided
-                        } else {
-                            const tlvs: BabelTlv[] = this.instance.tlvs.getValue([])
-                            let total: number = 0
-                            if (tlvs) {
-                                for (const tlv of tlvs) {
-                                    //Pad1 (Type 0) is a single byte; every other TLV is Type + Length + Value.
-                                    if (tlv && tlv.type === 0) total += 1
-                                    else total += 2 + HexToBuffer(tlv && tlv.value ? tlv.value : '').length
-                                }
+                        const given: boolean = provided !== undefined && provided !== null
+                        const tlvs: BabelTlv[] = this.instance.tlvs.getValue([])
+                        let total: number = 0
+                        if (tlvs) {
+                            for (const tlv of tlvs) {
+                                //Pad1 (Type 0) is a single byte; every other TLV is Type + Length + Value.
+                                if (tlv && tlv.type === 0) total += 1
+                                else total += 2 + HexToBuffer(tlv && tlv.value ? tlv.value : '').length
                             }
-                            value = total
                         }
+                        let value: number = given ? provided as number : total
                         if (value > 65535) {
                             this.recordError(this.instance.bodyLength.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -99,6 +95,7 @@ export class Babel extends BaseHeader {
                             this.recordError(this.instance.bodyLength.getPath(), 'Minimum value is 0')
                             value = 0
                         }
+                        if (given) this.warnIfGivenDiffers(this.instance.bodyLength, total)
                         this.instance.bodyLength.setValue(value)
                         this.writeBytes(2, UInt16ToBuffer(value))
                     }
@@ -168,10 +165,12 @@ export class Babel extends BaseHeader {
                                     this.recordError(`tlvs[${i}].value`, 'Maximum TLV value length is 255 bytes')
                                     value = value.subarray(0, 255)
                                 }
-                                //Length honored when supplied (a crafted TLV may lie) else derived from the
-                                //value byte count.
+                                //Length honored when supplied (a crafted TLV may lie, warned when it does) else
+                                //derived from the value byte count.
                                 const providedLength: number | undefined = tlv ? tlv.length : undefined
-                                let length: number = (providedLength !== undefined && providedLength !== null) ? providedLength : value.length
+                                const lengthGiven: boolean = providedLength !== undefined && providedLength !== null
+                                let length: number = lengthGiven ? providedLength as number : value.length
+                                if (lengthGiven && length !== value.length) this.recordError(`tlvs[${i}].length`, `Length ${length} differs from ${value.length}, the value encode calculates for what is written; written as given`, 'warning')
                                 if (length > 255) length = 255
                                 if (length < 0) length = 0
                                 this.writeBytes(offset, UInt8ToBuffer(type))

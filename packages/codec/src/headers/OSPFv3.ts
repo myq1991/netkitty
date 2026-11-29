@@ -77,19 +77,21 @@ export class OSPFv3 extends BaseHeader {
     /**
      * The OSPFv3 checksum (RFC 5340 §A.3.1): the Internet checksum of the whole packet with the IPv6
      * pseudo-header (Next Header 89, Upper-Layer Packet Length = the Packet Length field) prepended.
-     * Called once every field is written, with the checksum still zero.
+     * Called once every field is written, with the checksum zero.
+     * @param record whether to record that there is no usable IPv6 layer to calculate it over
+     * @returns undefined when there is no usable IPv6 layer beneath
      * @private
      */
-    #calculateChecksum(): number {
+    #calculateChecksum(record: boolean = true): number | undefined {
         const ip: CodecModule | undefined = this.nearestIPModule()
         if (!ip || ip.id !== 'ipv6') {
-            this.recordError(this.instance.checksum.getPath(), 'Cannot compute OSPFv3 checksum: no IPv6 layer beneath OSPFv3')
-            return 0
+            if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute OSPFv3 checksum: no IPv6 layer beneath OSPFv3')
+            return undefined
         }
         const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(89, this.instance.packetLength.getValue(0))
         if (!pseudoHeader) {
-            this.recordError(this.instance.checksum.getPath(), 'Cannot compute OSPFv3 checksum: the IPv6 addresses beneath are unusable')
-            return 0
+            if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute OSPFv3 checksum: the IPv6 addresses beneath are unusable')
+            return undefined
         }
         return InternetChecksum(pseudoHeader, this.packet.subarray(this.startPos, this.endPos))
     }
@@ -172,15 +174,17 @@ export class OSPFv3 extends BaseHeader {
                         this.instance.packetLength.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: OSPFv3): void {
-                        if (!this.isLeftOut(this.instance.packetLength)) {
+                        const given: boolean = !this.isLeftOut(this.instance.packetLength)
+                        if (given) {
                             const packetLength: number = this.instance.packetLength.getValue(0)
                             this.instance.packetLength.setValue(packetLength)
                             this.writeBytes(2, UInt16ToBuffer(packetLength))
-                            return
+                        } else {
+                            this.instance.packetLength.setValue(0)
+                            this.writeBytes(2, UInt16ToBuffer(0))
                         }
-                        this.instance.packetLength.setValue(0)
-                        this.writeBytes(2, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
+                            if (given) return this.warnIfGivenDiffers(this.instance.packetLength, this.length)
                             this.instance.packetLength.setValue(this.length)
                             this.writeBytes(2, UInt16ToBuffer(this.length))
                         }, 1)
@@ -200,16 +204,22 @@ export class OSPFv3 extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(12, 2)))
                     },
                     encode: function (this: OSPFv3): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(12, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(12, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(12, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = this.#calculateChecksum()
+                            if (given) {
+                                const calculated: number | undefined = this.withOctetsZeroed(12, 2, (): number | undefined => this.#calculateChecksum(false))
+                                if (calculated !== undefined) this.warnIfGivenDiffers(this.instance.checksum, calculated)
+                                return
+                            }
+                            const checksum: number = this.#calculateChecksum() ?? 0
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(12, UInt16ToBuffer(checksum))
                         }, 2)

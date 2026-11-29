@@ -125,16 +125,23 @@ export class RSVP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: RSVP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(2, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(2, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            const calculate: () => number = (): number => InternetChecksum(this.packet.subarray(this.startPos, this.endPos))
+                            if (given) {
+                                //0 is "no checksum transmitted" (RFC 2205 §3.1.1), a value of its own
+                                if (this.instance.checksum.getValue(0) === 0) return
+                                return this.warnIfGivenDiffers(this.instance.checksum, this.withOctetsZeroed(2, 2, calculate))
+                            }
+                            const checksum: number = calculate()
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
                         }, 2)
@@ -155,8 +162,10 @@ export class RSVP extends BaseHeader {
                     },
                     encode: function (this: RSVP): void {
                         //RSVP Length counts the whole message = 8-byte common header + all objects. A given
-                        //value is written as given (a crafted message may lie; flagged below the header).
-                        if (!this.isLeftOut(this.instance.length)) {
+                        //value is written as given (a crafted message may lie; flagged below the header,
+                        //warned when it differs from the bytes written).
+                        const given: boolean = !this.isLeftOut(this.instance.length)
+                        if (given) {
                             let value: number = this.instance.length.getValue(0)
                             if (value > 65535) {
                                 this.recordError(this.instance.length.getPath(), 'Maximum value is 65535')
@@ -165,12 +174,13 @@ export class RSVP extends BaseHeader {
                             if (value < 8) this.recordError(this.instance.length.getPath(), 'Length should be at least 8')
                             this.instance.length.setValue(value)
                             this.writeBytes(6, UInt16ToBuffer(value))
-                            return
+                        } else {
+                            this.instance.length.setValue(0)
+                            this.writeBytes(6, UInt16ToBuffer(0))
                         }
                         //Left out: the bytes actually written, known once every object is encoded.
-                        this.instance.length.setValue(0)
-                        this.writeBytes(6, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
+                            if (given) return this.warnIfGivenDiffers(this.instance.length, this.length)
                             this.instance.length.setValue(this.length)
                             this.writeBytes(6, UInt16ToBuffer(this.length))
                         }, 1)
@@ -241,12 +251,15 @@ export class RSVP extends BaseHeader {
                         const objects: any[] | undefined = this.instance.objects.getValue()
                         if (!Array.isArray(objects)) return
                         let offset: number = 8
-                        for (const object of objects) {
+                        for (let i: number = 0; i < objects.length; i++) {
+                            const object: any = objects[i]
                             const dataBuffer: Buffer = HexToBuffer(object && object.data ? String(object.data) : '')
-                            //Object Length written as given, 0 included (may lie); left out, derived from
-                            //the 4-byte header + contents.
+                            //Object Length written as given, 0 included (may lie, warned when it does);
+                            //left out, derived from the 4-byte header + contents.
+                            const calculated: number = 4 + dataBuffer.length
                             const lengthLeftOut: boolean = !object || object.length === undefined || object.length === null
-                            const lengthValue: number = lengthLeftOut ? 4 + dataBuffer.length : (Number(object.length) || 0)
+                            const lengthValue: number = lengthLeftOut ? calculated : (Number(object.length) || 0)
+                            if (!lengthLeftOut && lengthValue !== calculated) this.recordError(`objects[${i}].length`, `Length ${lengthValue} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
                             const classNum: number = Number(object && object.classNum) || 0
                             const cType: number = Number(object && object.cType) || 0
                             this.writeBytes(offset, UInt16ToBuffer(lengthValue > 65535 ? 65535 : lengthValue))

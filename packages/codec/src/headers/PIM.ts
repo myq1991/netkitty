@@ -56,19 +56,22 @@ export class PIM extends BaseHeader {
      * The PIM checksum (RFC 7761 §4.9): the Internet checksum of the whole PIM message, except that a
      * Register (type 1) covers only its 8-byte header, not the encapsulated data packet. Over IPv6 the
      * IPv6 pseudo-header (next header 103, upper-layer length = the bytes covered) is prepended; over
-     * IPv4 there is none. Called once every field is written, with the checksum field still zero.
+     * IPv4 there is none. Called once every field is written, with the checksum field zero.
+     * @param record whether to record that the IPv6 addresses beneath are unusable
+     * @param wholeMessage cover the whole message, a Register's included
+     * @returns undefined when the IPv6 addresses beneath are unusable
      * @private
      */
-    #calculateChecksum(): number {
+    #calculateChecksum(record: boolean = true, wholeMessage: boolean = false): number | undefined {
         const message: Buffer = this.packet.subarray(this.startPos, this.endPos)
         const type: number = this.instance.type.getValue(0)
-        const covered: Buffer = type === 1 ? message.subarray(0, 8) : message
+        const covered: Buffer = type === 1 && !wholeMessage ? message.subarray(0, 8) : message
         const ip: CodecModule | undefined = this.nearestIPModule()
         if (!ip || ip.id !== 'ipv6') return InternetChecksum(covered)
         const pseudoHeader: Buffer | undefined = this.ipPseudoHeader(103, covered.length)
         if (!pseudoHeader) {
-            this.recordError(this.instance.checksum.getPath(), 'Cannot compute PIM checksum: the IPv6 addresses beneath are unusable')
-            return 0
+            if (record) this.recordError(this.instance.checksum.getPath(), 'Cannot compute PIM checksum: the IPv6 addresses beneath are unusable')
+            return undefined
         }
         return InternetChecksum(pseudoHeader, covered)
     }
@@ -123,16 +126,26 @@ export class PIM extends BaseHeader {
                         this.instance.checksum.setValue(BufferToUInt16(this.readBytes(2, 2)))
                     },
                     encode: function (this: PIM): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             const checksum: number = this.instance.checksum.getValue(0)
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
-                            return
+                        } else {
+                            this.instance.checksum.setValue(0)
+                            this.writeBytes(2, UInt16ToBuffer(0))
                         }
-                        this.instance.checksum.setValue(0)
-                        this.writeBytes(2, UInt16ToBuffer(0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: number = this.#calculateChecksum()
+                            if (given) {
+                                const calculated: number | undefined = this.withOctetsZeroed(2, 2, (): number | undefined => this.#calculateChecksum(false))
+                                if (calculated === undefined) return
+                                //RFC 7761 §4.9: a Register whose checksum covers the entire message
+                                //should also be accepted, for interoperability
+                                const type: number = this.instance.type.getValue(0)
+                                if (type === 1 && this.instance.checksum.getValue(0) === this.withOctetsZeroed(2, 2, (): number | undefined => this.#calculateChecksum(false, true))) return
+                                return this.warnIfGivenDiffers(this.instance.checksum, calculated)
+                            }
+                            const checksum: number = this.#calculateChecksum() ?? 0
                             this.instance.checksum.setValue(checksum)
                             this.writeBytes(2, UInt16ToBuffer(checksum))
                         })

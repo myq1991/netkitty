@@ -97,22 +97,19 @@ export class OLSR extends BaseHeader {
                     },
                     encode: function (this: OLSR): void {
                         //Packet Length counts the whole packet = 4-byte header + every message. Honored
-                        //when supplied (a crafted packet may lie); else derived from the actual message
-                        //bytes (12-byte header + body each), matching what the `messages` field writes.
+                        //when supplied (a crafted packet may lie, warned when it does); else derived from
+                        //the actual message bytes (12-byte header + body each), matching what the
+                        //`messages` field writes.
                         const provided: number | undefined = this.instance.packetLength.getValue()
-                        let value: number
-                        if (provided !== undefined && provided !== null) {
-                            value = provided
-                        } else {
-                            const messages: OlsrMessage[] = this.instance.messages.getValue([])
-                            let total: number = 4
-                            if (messages) {
-                                for (const message of messages) {
-                                    total += 12 + HexToBuffer(message.body ? message.body : '').length
-                                }
+                        const given: boolean = provided !== undefined && provided !== null
+                        const messages: OlsrMessage[] = this.instance.messages.getValue([])
+                        let total: number = 4
+                        if (messages) {
+                            for (const message of messages) {
+                                total += 12 + HexToBuffer(message.body ? message.body : '').length
                             }
-                            value = total
                         }
+                        let value: number = given ? provided as number : total
                         if (value > 65535) {
                             this.recordError(this.instance.packetLength.getPath(), 'Maximum value is 65535')
                             value = 65535
@@ -121,6 +118,7 @@ export class OLSR extends BaseHeader {
                             this.recordError(this.instance.packetLength.getPath(), 'Minimum value is 0')
                             value = 0
                         }
+                        if (given) this.warnIfGivenDiffers(this.instance.packetLength, total)
                         this.instance.packetLength.setValue(value)
                         this.writeBytes(0, UInt16ToBuffer(value))
                     }
@@ -187,12 +185,16 @@ export class OLSR extends BaseHeader {
                             const message: OlsrMessage = messages[i]
                             const bodyBuffer: Buffer = HexToBuffer(message.body ? message.body : '')
                             //Message Size counts the 12-byte header + body. Honored when supplied (a crafted
-                            //message may lie); else derived from the header + body actually written. The walk
-                            //advances by the bytes actually written so a lying Size cannot shift the next
-                            //message.
-                            const messageSize: number = (message.messageSize !== undefined && message.messageSize !== null)
+                            //message may lie, warned when it does); else derived from the header + body
+                            //actually written. The walk advances by the bytes actually written so a lying Size
+                            //cannot shift the next message.
+                            const calculated: number = 12 + bodyBuffer.length
+                            const sizeGiven: boolean = message.messageSize !== undefined && message.messageSize !== null
+                            const messageSize: number = sizeGiven
                                 ? this.#clamp(`messages[${i}].messageSize`, message.messageSize, 65535)
-                                : 12 + bodyBuffer.length
+                                : calculated
+                            //A clamped Size has its error recorded already
+                            if (sizeGiven && messageSize === message.messageSize && messageSize !== calculated) this.recordError(`messages[${i}].messageSize`, `Message Size ${messageSize} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
                             this.writeBytes(offset, UInt8ToBuffer(this.#clamp(`messages[${i}].messageType`, message.messageType, 255)))
                             this.writeBytes(offset + 1, UInt8ToBuffer(this.#clamp(`messages[${i}].vTime`, message.vTime, 255)))
                             this.writeBytes(offset + 2, UInt16ToBuffer(messageSize))

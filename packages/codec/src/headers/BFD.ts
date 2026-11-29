@@ -20,8 +20,9 @@ import {UInt8ToBuffer} from '../helper/NumberToBuffer'
  * If the A (Authentication Present) flag is set an optional Authentication Section follows the
  * mandatory 24 bytes (Auth Type, Auth Len, then type-specific auth data). It is kept verbatim as
  * `authSection` hex so any auth variant round-trips byte-for-byte; when A is clear it is empty. The
- * Length field is written as given (so a captured packet re-encodes byte-for-byte); left out, it is the
- * 24 mandatory bytes plus the authentication section.
+ * Length field is written as given (so a captured packet re-encodes byte-for-byte), with a warning when
+ * it differs from the bytes written; left out, it is the 24 mandatory bytes plus the authentication
+ * section.
  * BFD Control is a leaf — nothing rides on top of it.
  */
 export class BFD extends BaseHeader {
@@ -120,11 +121,11 @@ export class BFD extends BaseHeader {
                         this.instance.length.setValue(BufferToUInt8(this.readBytes(3, 1)))
                     },
                     encode: function (this: BFD): void {
+                        let length: number = 24 + HexToBuffer(this.instance.authSection.getValue('')).length
                         if (!this.isLeftOut(this.instance.length)) {
                             this.writeBytes(3, UInt8ToBuffer(this.instance.length.getValue(0)))
-                            return
+                            return this.warnIfGivenDiffers(this.instance.length, length)
                         }
-                        let length: number = 24 + HexToBuffer(this.instance.authSection.getValue('')).length
                         if (length > 255) {
                             this.recordError(this.instance.length.getPath(), 'Maximum value is 255')
                             length = 255

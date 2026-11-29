@@ -60,14 +60,25 @@ export class CDP extends BaseHeader {
                         this.instance.checksum.setValue(BufferToHex(this.readBytes(2, 2)))
                     },
                     encode: function (this: CDP): void {
-                        if (!this.isLeftOut(this.instance.checksum)) {
+                        const given: boolean = !this.isLeftOut(this.instance.checksum)
+                        if (given) {
                             this.writeBytes(2, HexToBuffer(this.instance.checksum.getValue('0000')))
-                            return
+                        } else {
+                            this.instance.checksum.setValue('0000')
+                            this.writeBytes(2, Buffer.alloc(2, 0))
                         }
-                        this.instance.checksum.setValue('0000')
-                        this.writeBytes(2, Buffer.alloc(2, 0))
                         this.addPostSelfEncodeHandler((): void => {
-                            const checksum: Buffer = UInt16ToBuffer(CDP.#checksum(this.packet.subarray(this.startPos, this.endPos)))
+                            const calculate: (message: Buffer) => Buffer = (message: Buffer): Buffer => UInt16ToBuffer(CDP.#checksum(message))
+                            const written: () => Buffer = (): Buffer => this.packet.subarray(this.startPos, this.endPos)
+                            if (given) {
+                                //A given checksum shorter than its 2 octets can end the layer inside the field,
+                                //where zeroing both in place would lengthen the layer: zero a copy then
+                                const calculated: Buffer = this.length >= 4
+                                    ? this.withOctetsZeroed(2, 2, (): Buffer => calculate(written()))
+                                    : calculate(Buffer.from(written()).fill(0, 2))
+                                return this.warnIfGivenDiffers(this.instance.checksum, BufferToHex(calculated))
+                            }
+                            const checksum: Buffer = calculate(written())
                             this.instance.checksum.setValue(BufferToHex(checksum))
                             this.writeBytes(2, checksum)
                         })
@@ -112,12 +123,15 @@ export class CDP extends BaseHeader {
                         const tlvs: any[] | undefined = this.instance.tlvs.getValue()
                         if (!Array.isArray(tlvs)) return
                         let offset: number = 4
-                        for (const tlv of tlvs) {
+                        for (let i: number = 0; i < tlvs.length; i++) {
+                            const tlv: any = tlvs[i]
                             const valueBuffer: Buffer = HexToBuffer(tlv && tlv.value ? String(tlv.value) : '')
-                            //Length written as given, 0 included (a crafted TLV may lie); left out, derived
-                            //from the 4-byte header + value.
+                            //Length written as given, 0 included (a crafted TLV may lie, warned when it does);
+                            //left out, derived from the 4-byte header + value.
+                            const calculated: number = 4 + valueBuffer.length
                             const lengthLeftOut: boolean = !tlv || tlv.length === undefined || tlv.length === null
-                            const lengthValue: number = lengthLeftOut ? 4 + valueBuffer.length : (Number(tlv.length) || 0)
+                            const lengthValue: number = lengthLeftOut ? calculated : (Number(tlv.length) || 0)
+                            if (!lengthLeftOut && lengthValue !== calculated) this.recordError(`tlvs[${i}].length`, `Length ${lengthValue} differs from ${calculated}, the value encode calculates for what is written; written as given`, 'warning')
                             const type: number = Number(tlv && tlv.type) || 0
                             this.writeBytes(offset, UInt16ToBuffer(type & 0xffff))
                             this.writeBytes(offset + 2, UInt16ToBuffer(lengthValue > 65535 ? 65535 : lengthValue))
