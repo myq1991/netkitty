@@ -63,7 +63,16 @@ export class TPKT extends BaseHeader {
                                 if (codecModule === this) startCount = true
                                 if (startCount) total += codecModule.length
                             })
-                            if (given) return this.warnIfGivenDiffers(this.instance.length, total > 65535 ? 65535 : total)
+                            if (given) {
+                                //Several PDUs in one segment decode as this one followed by raw: a Length ending
+                                //right where that raw tail starts is the next PDU, not a mismatch
+                                const layers: CodecModule[] = this.codecModules.slice(this.codecModules.indexOf(this))
+                                let tail: number = layers.length
+                                while (tail > 1 && ['raw', 'trailer'].includes(layers[tail - 1].id)) tail--
+                                const pdu: number = layers.slice(0, tail).reduce((sum: number, layer: CodecModule): number => sum + layer.length, 0)
+                                if (tail < layers.length && length === pdu) return
+                                return this.warnIfGivenDiffers(this.instance.length, total > 65535 ? 65535 : total)
+                            }
                             //The Length is a 16-bit field; a total beyond 65535 cannot be represented.
                             //Clamp and record rather than silently wrapping (mirrors the Ajv guard on
                             //the honored path). A real TPKT PDU physically cannot exceed 65535, so this
